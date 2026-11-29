@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -63,7 +64,9 @@ func TestTheSecretIsSealedWithAKeyOfItsOwn(t *testing.T) {
 	if strings.Contains(sealed, e.Secret) || !strings.HasPrefix(sealed, "v1:") {
 		t.Fatalf("the secret is in the store in the clear: %s", sealed)
 	}
-	if fi, err := os.Stat(mfaKeyPath()); err != nil || fi.Mode().Perm() != 0o600 {
+	// Windows has no Unix modes (a file reads 0666 there): the key must exist,
+	// and is its owner's only where modes exist.
+	if fi, err := os.Stat(mfaKeyPath()); err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) {
 		t.Fatalf("the key: %v %v", err, fi)
 	}
 }
