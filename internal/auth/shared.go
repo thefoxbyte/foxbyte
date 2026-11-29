@@ -132,6 +132,13 @@ var mirrored = []mirror{
 	// document from a node older than the tables leaves this node's as they are.
 	{table: "install_settings", cols: []string{"key", "value"}, pk: []string{"key"}, optional: true},
 	{table: "main_writers", cols: []string{"user_id", "granted", "granted_by"}, pk: []string{"user_id"}, optional: true},
+	// Second factors (point 15), so a peer that takes over still asks for
+	// them: the authenticator secrets sealed (a peer needs the same mfa.key
+	// to check their codes), recovery codes as hashes, passkeys as public
+	// keys. Optional, so a document from an older node leaves these alone.
+	{table: "mfa_totp", cols: []string{"user_id", "sealed", "confirmed", "created", "last_step"}, pk: []string{"user_id"}, optional: true, volatile: []string{"last_step"}},
+	{table: "mfa_recovery", cols: []string{"user_id", "code_hash", "created", "used"}, pk: []string{"user_id", "code_hash"}, optional: true},
+	{table: "mfa_passkeys", cols: []string{"id", "user_id", "name", "credential", "created", "last_used"}, pk: []string{"id"}, optional: true, volatile: []string{"last_used"}},
 }
 
 // sharedDoc is what crosses between machines.

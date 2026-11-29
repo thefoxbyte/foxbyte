@@ -254,7 +254,17 @@ const (
 	// The safeguards evidence (point 11.4): produced, and a declaration made
 	// or withdrawn. Counts and the item, never the statement.
 	EvSafeguardEvidence = "safeguards.evidence"
-	EvSafeguardDeclare  = "safeguards.declare"
+	// A second factor (point 15): set up or removed, given at sign-in or for
+	// a step-up (and which kind), refused, reset by an admin or the operator,
+	// and the policy changed. Never a code or a secret.
+	EvMFAEnrolled      = "mfa.enrolled"
+	EvMFARemoved       = "mfa.removed"
+	EvMFAOK            = "mfa.ok"
+	EvMFAFailed        = "mfa.failed"
+	EvMFAReset         = "mfa.reset"
+	EvMFAPolicy        = "mfa.policy"
+	EvMFARecovery      = "mfa.recovery_codes"
+	EvSafeguardDeclare = "safeguards.declare"
 )
 
 // LicenseKindPrefix is what every licence event kind starts with. The licence

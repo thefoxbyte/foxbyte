@@ -68,6 +68,11 @@ func registerVault(mux *http.ServeMux) {
 				writeErr(w, 400, errors.New("the body is too large: at most 4 MB a call"))
 				return
 			}
+			// Reading values back, and rotating the keys, ask a fresh second
+			// factor of a session (point 15).
+			if (path == "detokenise" || path == "rotate") && !stepUp(w, r) {
+				return
+			}
 			u, _ := auth.UserFrom(r.Context())
 			caller := branch.VaultCaller{Email: u.Email, Admin: isAdmin(r), IP: remoteIP(r)}
 			reply, code, err := branch.VaultCallAs(secLog, caller, path, body)
@@ -129,7 +134,7 @@ func registerVault(mux *http.ServeMux) {
 	})
 
 	mux.HandleFunc("POST /api/vault/grants", func(w http.ResponseWriter, r *http.Request) {
-		if !gate(w, r) {
+		if !gate(w, r) || !stepUp(w, r) {
 			return
 		}
 		var b struct {
@@ -158,7 +163,7 @@ func registerVault(mux *http.ServeMux) {
 	})
 
 	mux.HandleFunc("DELETE /api/vault/grants/{id}", func(w http.ResponseWriter, r *http.Request) {
-		if !gate(w, r) {
+		if !gate(w, r) || !stepUp(w, r) {
 			return
 		}
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)

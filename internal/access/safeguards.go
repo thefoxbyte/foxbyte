@@ -16,5 +16,6 @@ func SafeguardAccessOf(store *auth.Store) *branch.SafeguardAccess {
 		return &branch.SafeguardAccess{DormantDays: 90, Err: err.Error()}
 	}
 	s := r.Summary
-	return &branch.SafeguardAccess{Accounts: s.Accounts, Admins: s.Admins, Dormant: s.Dormant, Keys: s.Keys, StaleKeys: s.StaleKeys, DormantDays: r.DormantDays}
+	return &branch.SafeguardAccess{Accounts: s.Accounts, Admins: s.Admins, Dormant: s.Dormant, Keys: s.Keys, StaleKeys: s.StaleKeys,
+		DormantDays: r.DormantDays, AdminsNoMFA: s.AdminsNoMFA}
 }

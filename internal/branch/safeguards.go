@@ -117,7 +117,9 @@ type SafeguardRule struct {
 type SafeguardAccess struct {
 	Accounts, Admins, Dormant, Keys, StaleKeys int
 	DormantDays                                int
-	Err                                        string
+	// AdminsNoMFA counts the admins with no second factor (point 15).
+	AdminsNoMFA int
+	Err         string
 }
 
 // SafeguardsOptions are what the evidence is made with.
@@ -364,7 +366,9 @@ func (f safeguardFacts) ruleB() SafeguardRule {
 			sgCheck(fmt.Sprintf("No account unused for %d days", a.DormantDays), a.Dormant == 0, BasisChecked,
 				fmt.Sprintf("%d account(s), %d admin(s), %d dormant", a.Accounts, a.Admins, a.Dormant)),
 			sgCheck(fmt.Sprintf("No key unused for %d days", a.DormantDays), a.StaleKeys == 0, BasisChecked,
-				fmt.Sprintf("%d key(s), %d stale", a.Keys, a.StaleKeys)))
+				fmt.Sprintf("%d key(s), %d stale", a.Keys, a.StaleKeys)),
+			sgCheck("Every admin signs in with a second factor", a.AdminsNoMFA == 0, BasisChecked,
+				fmt.Sprintf("%d admin(s), %d with no second factor (%s user mfa status)", a.Admins, a.AdminsNoMFA, brand.CLI)))
 	}
 	reviewed := f.reviewed != nil && f.now.Sub(*f.reviewed) <= 90*24*time.Hour
 	d := "no access review is recorded"
@@ -374,9 +378,8 @@ func (f safeguardFacts) ruleB() SafeguardRule {
 	cs = append(cs, sgCheck("The access review was read in the last 90 days", reviewed, BasisChecked, d))
 	r := f.rule("6(1)(b)", "appropriate measures to control access to the computer resources used by such Data Fiduciary or such a Data Processor, wherever applicable",
 		"An account or key left behind by someone who left, or never used, being used by someone else.",
-		"Access to the machines themselves, around FoxByte; a stolen password, FoxByte having no second factor yet (point 15).",
+		"Access to the machines themselves, around FoxByte; a key, which is a credential of its own and asks no second factor.",
 		cs, "host-access")
-	r.Notes = append(r.Notes, "FoxByte has no second factor of its own yet (point 15): sign-in through a provider that enforces one, or keep the console on this machine.")
 	return r
 }
 

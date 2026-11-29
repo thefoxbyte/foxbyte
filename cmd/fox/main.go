@@ -624,6 +624,8 @@ func main() {
 		nodeCmd(os.Args[2:])
 	case "user":
 		userCmd(os.Args[2:])
+	case "mfa":
+		mfaCmd(os.Args[2:])
 	case "setup-token":
 		setupTokenCmd()
 	case "audit":
@@ -1308,6 +1310,8 @@ func openStore() *auth.Store {
 	s, err := auth.OpenFromEnv()
 	must(err)
 	s.OnFirstUser = func(u auth.User) { branch.AdminForFirstAccount(u.Email) }
+	// The second factor's policy asks who is an admin (point 15).
+	s.IsAdmin = func(u auth.User) bool { ok, _ := branch.IsAdmin("main", u.Email); return ok }
 	return s
 }
 
@@ -1634,13 +1638,15 @@ func accountOwnsBranch(name string) bool {
 // userCmd is `fox user`: accounts, for whoever runs the engine (audit v2 G16).
 func userCmd(args []string) {
 	usage := func() {
-		fmt.Printf("usage: %[1]s user create <email>\n       %[1]s user list\n       %[1]s user passwd <email>\n       %[1]s user delete <email>\n", brand.CLI)
+		fmt.Printf("usage: %[1]s user create <email>\n       %[1]s user list\n       %[1]s user passwd <email>\n       %[1]s user delete <email>\n       %[1]s user mfa status [<email>] | reset <email> --reason \"…\"\n", brand.CLI)
 		os.Exit(2)
 	}
 	if len(args) == 0 {
 		usage()
 	}
 	switch args[0] {
+	case "mfa":
+		userMFA(args[1:])
 	case "create":
 		if len(args) < 2 {
 			usage()

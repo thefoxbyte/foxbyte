@@ -67,6 +67,11 @@ type Store struct {
 	// out on a fresh install. This package cannot reach the database engine
 	// itself, so the hook belongs to whoever opens the store.
 	OnFirstUser func(User)
+
+	// IsAdmin says whether an account is an admin, which is the engine's to
+	// say (a role on main): the second factor's policy asks it (mfa.go).
+	// Nil reads as no admin.
+	IsAdmin func(User) bool
 }
 
 const schema = `
@@ -235,6 +240,10 @@ func initSchemaOnce(db *sql.DB) error {
 		return err
 	}
 	if _, err := conn.ExecContext(ctx, retentionSchema); err != nil {
+		_, _ = conn.ExecContext(ctx, "ROLLBACK")
+		return err
+	}
+	if _, err := conn.ExecContext(ctx, mfaSchema); err != nil {
 		_, _ = conn.ExecContext(ctx, "ROLLBACK")
 		return err
 	}

@@ -13,6 +13,9 @@ set -uo pipefail
 . "$(cd "$(dirname "$0")" && pwd)/lib/brand.sh"
 
 S="${FOX_BIN:-/tmp/fox}"
+# A step-up stands this long here, not five minutes, so §11bg can see one
+# asked again (point 15). Only accounts with a second factor ask for one.
+export FOX_MFA_STEPUP=20s
 # The Gateway authenticates with an API key, passed via PGPASSWORD where used.
 GATEWAY="postgresql://dbadmin@127.0.0.1:6432"
 PASS=0
@@ -135,6 +138,11 @@ assert_eq "sign-up is closed by default, even with the old token" \
   "$(reg "{\"email\":\"y@foxbyte.dev\",\"password\":\"password123\",\"setup_token\":\"$SETUP_TOKEN\"}")|$(curl -sk https://localhost:8080/auth/providers | jget signup)" "403|False"
 assert_eq "the first account may override the guardrail" \
   "$(pg pg-main "SELECT pg_has_role('test@foxbyte.dev','$DB_ADMIN_ROLE','member')")" "t"
+# Point 15: a fresh install requires admins to have a second factor. The
+# sign-ins below are a password's and nothing more: the second factor is
+# §11bg's, which puts the policy back for its own checks.
+assert_eq "(point 15) a fresh install requires a second factor of admins" "$($S mfa policy 2>&1 | grep -c '^second factor required for: admins (the default')" "1"
+$S mfa policy none --reason "the integration suite's own accounts" >/dev/null 2>&1
 KEY="$($S apikey create test@foxbyte.dev ci 2>/dev/null | grep -o 'key_[A-Za-z0-9_-]*')"
 AUTH="Authorization: Bearer $KEY"
 assert_eq "unauthenticated API is rejected" "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost:8080/api/status)" "401"
@@ -586,7 +594,7 @@ assert_eq "…and the standby has the same document, through replication" "$SB" 
 # failover would refuse every application's tokens.
 assert_eq "…carrying the tables a second machine needs" \
   "$(sudo docker exec pg-main psql -U dbadmin -d statedb -tAc "SELECT string_agg(k, ',' ORDER BY k) FROM shared, jsonb_object_keys(payload->'tables') k WHERE id=1" 2>/dev/null)" \
-  "api_keys,app_keys,apps,branch_owners,change_request_meta,change_requests,change_request_uids,install_info,install_settings,main_writers,oauth_identities,pipelines,pipeline_targets,unproven_emails,users"
+  "api_keys,app_keys,apps,branch_owners,change_request_meta,change_requests,change_request_uids,install_info,install_settings,main_writers,mfa_passkeys,mfa_recovery,mfa_totp,oauth_identities,pipelines,pipeline_targets,unproven_emails,users"
 # Sessions are deliberately absent: a browser session is minutes old and cheap
 # to replace, and carrying bearer tokens between machines would widen what a
 # stolen document is worth for the convenience of not signing in again.
@@ -5749,6 +5757,78 @@ assert_eq "GET /api/dpdp/evidence and the declarations for admins (403 otherwise
   "$(code "$KEY" https://localhost:8080/api/dpdp/evidence)|$(code "$KA" https://localhost:8080/api/dpdp/evidence)|$(code "$KEY" https://localhost:8080/api/dpdp/declarations)|$($S audit --limit 300 2>/dev/null | grep -c 'safeguards.evidence' | awk '{print ($1 >= 3)}')|$($S audit --limit 300 2>/dev/null | grep -c 'safeguards.declare' | awk '{print ($1 >= 2)}')" \
   "200|403|200|1|1"
 RTOFF
+
+echo "### 11bg. a second factor: an authenticator app, recovery codes, the policy, the step-up, a reset (point 15)"
+# A synthetic admin of its own. The suite's other accounts sign in with a
+# password only (the policy was set to none at the start); this one is held
+# to setting a factor up, then signs in with codes, steps up, and is reset.
+MU=mfa.user@foxbyte.dev; MJ=/tmp/mfa-jar.txt; MP=password123
+TOTP() { python3 -c 'import base64,hmac,hashlib,struct,time,sys
+s=base64.b32decode(sys.argv[1]+"="*(-len(sys.argv[1])%8)); t=int(time.time())//30
+h=hmac.new(s,struct.pack(">Q",t),hashlib.sha1).digest(); o=h[-1]&15
+print("%06d"%((struct.unpack(">I",h[o:o+4])[0]&0x7fffffff)%1000000))' "$1"; }
+# A code is used once a step: wait for the next one.
+NEXTSTEP() { local s=$(( $(date +%s) / 30 )); while [ $(( $(date +%s) / 30 )) -eq "$s" ]; do sleep 1; done; }
+MC() { curl -sk -b "$MJ" -c "$MJ" -H 'Content-Type: application/json' "$@"; }
+MCODE() { curl -sk -o /dev/null -w '%{http_code}' -b "$MJ" -c "$MJ" -H 'Content-Type: application/json' "$@"; }
+MLOGIN() { rm -f "$MJ"; MC -X POST -d "{\"email\":\"$MU\",\"password\":\"$MP\"}" https://localhost:8080/auth/login; }
+$S user delete "$MU" >/dev/null 2>&1
+printf '%s\n' "$MP" | $S user create "$MU" >/dev/null 2>&1
+$S admin grant "$MU" >/dev/null 2>&1
+$S mfa policy admins --reason "§11bg" >/dev/null 2>&1
+
+OUT="$(MLOGIN)"
+assert_eq "an admin with no second factor is signed in, but held to setting one up; a key is not held" \
+  "$(hjson "print(d['user']['email'], d['mfa']['enrol'])" <<<"$OUT")|$(MCODE https://localhost:8080/api/branches)|$(MC https://localhost:8080/api/branches | hjson "print(d.get('mfa'))")|$(code "$KEY" https://localhost:8080/api/branches)" \
+  "$MU True|403|enrol|200"
+SEC="$(MC -X POST https://localhost:8080/api/mfa/totp | hjson "print(d['secret'])")"
+OUT="$(MC -X POST -d "{\"code\":\"$(TOTP "$SEC")\"}" https://localhost:8080/api/mfa/totp/confirm)"
+RCODE="$(hjson "print(d['recovery'][0])" <<<"$OUT")"
+assert_eq "an authenticator app set up with a code from it gives ten recovery codes, and the account is let through" \
+  "$(hjson "print(len(d['recovery']))" <<<"$OUT")|$(MCODE https://localhost:8080/api/branches)|$(MC https://localhost:8080/api/mfa | hjson "print(d['totp'], d['recovery'], d['methods'])")" \
+  "10|200|True 10 ['totp', 'recovery']"
+assert_eq "the secret is not in the store in the clear; its key is the install owner's only" \
+  "$(sudo grep -c "$SEC" "$HOME/$BRAND_STATE_DIR/auth.db" 2>/dev/null || true)|$(stat -c %a "$HOME/$BRAND_STATE_DIR/mfa.key")" "0|600"
+
+# Signing in again: the password gives a pending sign-in, and a code the session.
+OUT="$(MLOGIN)"
+assert_eq "with a factor, the password alone gives no session: the sign-in waits for the second factor" \
+  "$(hjson "print('user' in d, d['mfa']['methods'])" <<<"$OUT")|$(MCODE https://localhost:8080/api/branches)|$(MCODE -X POST -d '{"code":"000000"}' https://localhost:8080/auth/mfa/verify)" \
+  "False ['totp', 'recovery']|401|401"
+NEXTSTEP; MCD="$(TOTP "$SEC")"
+assert_eq "…a code from the app signs in; the same code a second time does not" \
+  "$(MCODE -X POST -d "{\"code\":\"$MCD\"}" https://localhost:8080/auth/mfa/verify)|$(MCODE https://localhost:8080/api/branches)|$(MLOGIN >/dev/null; MCODE -X POST -d "{\"code\":\"$MCD\"}" https://localhost:8080/auth/mfa/verify)" \
+  "200|200|401"
+assert_eq "…a recovery code signs in, once" \
+  "$(MLOGIN >/dev/null; MCODE -X POST -d "{\"code\":\"$RCODE\"}" https://localhost:8080/auth/mfa/verify)|$(MLOGIN >/dev/null; MCODE -X POST -d "{\"code\":\"$RCODE\"}" https://localhost:8080/auth/mfa/verify)|$(MC https://localhost:8080/api/mfa 2>/dev/null | hjson "print(d.get('recovery'))")" \
+  "200|401|None"
+
+# The step-up: a fresh code stands 20 seconds here (FOX_MFA_STEPUP).
+MLOGIN >/dev/null; NEXTSTEP; MCODE -X POST -d "{\"code\":\"$(TOTP "$SEC")\"}" https://localhost:8080/auth/mfa/verify >/dev/null
+SETP() { MC -X PUT -d '{"policy":"admins","reason":"§11bg step-up"}' "$@" https://localhost:8080/api/mfa/policy; }
+assert_eq "a sensitive action right after a code needs nothing more" "$(SETP -o /dev/null -w '%{http_code}')" "200"
+sleep 21
+assert_eq "…once the step-up has lapsed, it is refused, asking for a fresh code; a wrong one is refused" \
+  "$(SETP -o /dev/null -w '%{http_code}')|$(SETP | hjson "print(d.get('stepup'))")|$(MCODE -X POST -d '{"code":"000000"}' https://localhost:8080/api/mfa/stepup)" "403|True|401"
+NEXTSTEP
+assert_eq "…a fresh code steps up, and the action goes through" \
+  "$(MCODE -X POST -d "{\"code\":\"$(TOTP "$SEC")\"}" https://localhost:8080/api/mfa/stepup)|$(SETP -o /dev/null -w '%{http_code}')" "200|200"
+assert_eq "the last factor stays while the policy requires one" \
+  "$(MCODE -X DELETE https://localhost:8080/api/mfa/totp)" "409"
+assert_eq "the access review shows the second factor, and counts the admins with none" \
+  "$(as "$KEY" "https://localhost:8080/api/access-review" | hjson "a=[a for a in d['accounts'] if a['email']=='$MU'][0]; print(a['mfa'], d['summary']['adminsNoMfa'] >= 1)")|$(as "$KEY" "https://localhost:8080/api/access-review?format=csv&section=accounts" | head -1 | grep -c 'second_factor$')" \
+  "authenticator app True|1"
+
+# The operator's reset, on the machine: every factor off, and the sessions.
+assert_eq "fox user mfa status shows it; reset takes it off and ends its sessions; signed in again, it is held to set one up" \
+  "$($S user mfa status "$MU" 2>/dev/null | grep -cE "^$MU +yes +0 +[0-9]+ +yes")|$($S user mfa reset "$MU" 2>&1 | grep -c 'say why')|$($S user mfa reset "$MU" --reason 'lost phone (§11bg)' 2>&1 | grep -c 'asked to set one up at its next sign-in')|$(MCODE https://localhost:8080/api/branches)|$(MLOGIN | hjson "print(d['mfa']['enrol'])")" \
+  "1|1|1|401|True"
+assert_eq "the security log has each step, and no code or secret" \
+  "$($S audit --limit 300 2>/dev/null | grep -cE 'mfa\.(enrolled|ok|failed|reset|policy|recovery_codes)' | awk '{print ($1 >= 8)}')|$($S audit --limit 300 2>/dev/null | grep -E 'mfa\.' | grep -cE "$SEC|$RCODE")" "1|0"
+assert_eq "the policy is the operator's to set too; a policy that is none of them is refused" \
+  "$($S mfa policy sometimes --reason x 2>&1 | grep -c 'none, admins, grants or everyone')|$($S mfa policy none 2>&1 | grep -c 'say why')" "1|1"
+$S mfa policy none --reason "the integration suite's own accounts" >/dev/null 2>&1
+$S user delete "$MU" >/dev/null 2>&1; rm -f "$MJ"
 
 echo "### 12. fox uninstall (B1)"
 # Removal used to be a list of commands to run by hand. This runs last: it takes

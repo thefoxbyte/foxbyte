@@ -779,7 +779,35 @@ fox apikey revoke <email> <id>
 fox user create <email>            # create an account (prompts for a password)
 fox user passwd <email>            # forgotten password: set a new one
 fox user list | delete <email>     # accounts: list, delete
+fox user mfa status [<email>]      # second factors: an authenticator app, passkeys, recovery codes left
+fox user mfa reset <email> --reason "…"   # lost a second factor: take them all off (on the machine)
+fox mfa policy [none|admins|grants|everyone] --reason "…"   # who must have one (admins by default)
 ```
+
+**A second factor.** In every edition, a console sign-in can ask for a second
+factor after the password (or after GitHub or Google): a code from an
+authenticator app (TOTP, any app), or a passkey or security key, with ten
+recovery codes for when neither is at hand. Each account sets its own up on the
+console's **Security** page. By default **admins must**: an admin with none is
+asked to set one up at its next sign-in, and reaches nothing else until it
+has. The policy can require it of nobody, admins, admins and accounts that may
+read values back from the vault (`grants`), or everyone.
+
+A fresh code (a **step-up**) is asked again, within a signed-in session, before
+reading values back from the vault, giving or removing vault grants, rotating
+the masking or vault keys, unmasking an account, making or removing an admin,
+resetting someone's second factor and changing the policy; a code stands five
+minutes. API and agent keys are credentials of their own: they are not asked
+for a second factor, so guard them as you guard a password.
+
+**Lost the second factor?** A recovery code signs in once in its place. Without
+one, an admin resets it from the Security page, or, on the machine, `fox user
+mfa reset you@example.com --reason "…"`, which takes every factor off and signs
+the account out everywhere; the operator on the machine is never asked for a
+second factor, so nobody is locked out. The authenticator secrets are kept
+encrypted, with a key in the state directory (`mfa.key`); an HA peer needs the
+same file to check their codes (passkeys and recovery codes work there without
+it).
 
 **Giving a key to an AI agent?** Mint an agent key (`--agent`, or "for an AI agent"
 on the console's Keys page). It opens your branches through the Gateway, but as an

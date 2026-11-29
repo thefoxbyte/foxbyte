@@ -1,6 +1,6 @@
 import React from 'react'
 import { createRoot } from 'react-dom/client'
-import { createBrowserRouter, RouterProvider, NavLink, Outlet, Link, Navigate } from 'react-router-dom'
+import { createBrowserRouter, RouterProvider, NavLink, Outlet, Link, Navigate, useLocation } from 'react-router-dom'
 import './fonts'
 import './styles.css'
 import { AuthProvider, useAuth } from './auth-context'
@@ -33,6 +33,8 @@ import VaultEvidence from './pages/VaultEvidence'
 import Sessions from './pages/Sessions'
 import PipelineEditor from './pages/PipelineEditor'
 import { ConfirmProvider } from './confirm'
+import { StepUpProvider } from './components/StepUp'
+import Security from './pages/Security'
 import Dashboard from './pages/Dashboard'
 import Console from './pages/Console'
 import Login from './pages/Login'
@@ -90,9 +92,13 @@ function Home() {
 
 // The app's pages: signed in, inside the sidebar layout; otherwise to Log in.
 function SignedInLayout() {
-  const { user, loading } = useAuth()
+  const { user, loading, enrol } = useAuth()
+  const where = useLocation()
   if (loading) return <Loading />
   if (!user) return <Navigate to="/login" replace />
+  // The policy requires a second factor and the account has none: Security
+  // only, until one is set up (point 15).
+  if (enrol && where.pathname !== '/security') return <Navigate to="/security?enrol=1" replace />
   return <AppLayout />
 }
 
@@ -149,6 +155,7 @@ const router = createBrowserRouter([
       { path: 'pipelines/:id', element: <PipelineEditor /> },
       { path: 'console', element: <Console /> },
       { path: 'keys', element: <ApiKeys /> },
+      { path: 'security', element: <Security /> },
       { path: 'license', element: <LicensePage /> },
     ],
   },
@@ -158,7 +165,9 @@ createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <AuthProvider>
       <ConfirmProvider>
-        <RouterProvider router={router} />
+        <StepUpProvider>
+          <RouterProvider router={router} />
+        </StepUpProvider>
       </ConfirmProvider>
     </AuthProvider>
   </React.StrictMode>,

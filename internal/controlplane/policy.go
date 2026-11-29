@@ -213,7 +213,7 @@ func registerPolicy(mux *http.ServeMux, store *auth.Store) {
 
 	mux.HandleFunc("POST /api/branches/{name}/admins", func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("name")
-		if !running(w, name) {
+		if !running(w, name) || !stepUp(w, r) {
 			return
 		}
 		if _, ok := admin(w, r, name, "granting override permission"); !ok {
@@ -255,7 +255,7 @@ func registerPolicy(mux *http.ServeMux, store *auth.Store) {
 
 	mux.HandleFunc("DELETE /api/branches/{name}/admins/{email}", func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("name")
-		if !running(w, name) {
+		if !running(w, name) || !stepUp(w, r) {
 			return
 		}
 		if _, ok := admin(w, r, name, "revoking override permission"); !ok {

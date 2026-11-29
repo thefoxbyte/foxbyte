@@ -101,8 +101,14 @@ func TestSafeguardsReadWhatIsMissing(t *testing.T) {
 	f.masked, f.unmasked = 2, 4
 	f.seclogDays = 30 * 24 * time.Hour
 	ev := reckonSafeguards(f)
-	if r := rule(ev, "6(1)(b)"); r.Verdict != VaultNotMet || len(r.Notes) != 1 || !strings.Contains(r.Notes[0], "point 15") {
+	if r := rule(ev, "6(1)(b)"); r.Verdict != VaultNotMet {
 		t.Fatalf("(b): %+v", r)
+	}
+	// An admin with no second factor fails (b) (point 15).
+	g := goodSafeguards()
+	g.access.Admins, g.access.AdminsNoMFA = 2, 1
+	if r := rule(reckonSafeguards(g), "6(1)(b)"); r.Verdict != VaultNotMet || !strings.Contains(r.Checks[len(r.Checks)-2].Detail, "1 with no second factor") {
+		t.Fatalf("(b) with an admin without a factor: %+v", r)
 	}
 	c := rule(ev, "6(1)(c)")
 	if c.Verdict != VaultNotMet || !strings.Contains(c.Checks[1].Detail, "public.people") {

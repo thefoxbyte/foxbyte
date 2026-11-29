@@ -3902,6 +3902,212 @@ paths:
         "409": { description: That email is already registered. }
         "429": { description: Too many failed setup-token attempts from this address; see Retry-After. }
 
+  /auth/mfa/verify:
+    post:
+      tags: [auth]
+      security: []
+      summary: "A pending sign-in's second factor: a code from the authenticator app, or a recovery code ({code}); sets the session cookie (point 15)."
+      requestBody:
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "200":
+          description: Signed in.
+          content: { application/json: { schema: { type: object } } }
+        "401": { description: The code is wrong, used, or the pending sign-in expired. }
+
+  /auth/mfa/passkey/begin:
+    post:
+      tags: [auth]
+      security: []
+      summary: "A pending sign-in's passkey: the browser's question (WebAuthn assertion options)."
+      responses:
+        "200":
+          description: The options.
+          content: { application/json: { schema: { type: object } } }
+        "401": { description: No pending sign-in. }
+
+  /auth/mfa/passkey/finish:
+    post:
+      tags: [auth]
+      security: []
+      summary: "A pending sign-in's passkey: the browser's answer; sets the session cookie."
+      requestBody:
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "200":
+          description: Signed in.
+          content: { application/json: { schema: { type: object } } }
+        "401": { description: The passkey was not accepted. }
+
+  /api/mfa:
+    get:
+      tags: [auth]
+      summary: "The session's account's second factors: authenticator app, passkeys, recovery codes left, whether the policy requires one."
+      responses:
+        "200":
+          description: The status.
+          content: { application/json: { schema: { type: object } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/mfa/totp:
+    post:
+      tags: [auth]
+      summary: "Set up an authenticator app: a new secret and its otpauth address, in force once confirmed (replacing one needs a step-up)."
+      responses:
+        "200":
+          description: The secret.
+          content: { application/json: { schema: { type: object } } }
+        "403": { description: "A step-up is needed ({stepup: true}), or the policy requires a second factor first ({mfa: enrol})." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    delete:
+      tags: [auth]
+      summary: "Remove the authenticator app (a step-up; refused while it is the last factor the policy requires)."
+      responses:
+        "200":
+          description: Removed.
+          content: { application/json: { schema: { type: object } } }
+        "403": { description: "A step-up is needed ({stepup: true}), or the policy requires a second factor first ({mfa: enrol})." }
+        "409": { description: It is the last factor the policy requires. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/mfa/totp/confirm:
+    post:
+      tags: [auth]
+      summary: "Confirm the authenticator app with a code from it ({code}); answers with ten recovery codes, shown once."
+      requestBody:
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "200":
+          description: Set up.
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: The code is wrong. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/mfa/recovery:
+    post:
+      tags: [auth]
+      summary: "Replace the recovery codes with ten new ones, shown once (a step-up)."
+      responses:
+        "200":
+          description: The codes.
+          content: { application/json: { schema: { type: object } } }
+        "403": { description: "A step-up is needed ({stepup: true}), or the policy requires a second factor first ({mfa: enrol})." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/mfa/passkeys/begin:
+    post:
+      tags: [auth]
+      summary: "Add a passkey: the browser's question (WebAuthn creation options). Beside a factor in force, a step-up first."
+      responses:
+        "200":
+          description: The options.
+          content: { application/json: { schema: { type: object } } }
+        "403": { description: "A step-up is needed ({stepup: true}), or the policy requires a second factor first ({mfa: enrol})." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/mfa/passkeys/finish:
+    post:
+      tags: [auth]
+      summary: "Add a passkey: the browser's answer; ?name= names it. The first factor also gives ten recovery codes."
+      parameters:
+        - { name: name, in: query, schema: { type: string } }
+      requestBody:
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "200":
+          description: Added.
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: The passkey was not accepted. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/mfa/passkeys/{id}:
+    delete:
+      tags: [auth]
+      summary: "Remove a passkey (a step-up; refused while it is the last factor the policy requires)."
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Removed.
+          content: { application/json: { schema: { type: object } } }
+        "403": { description: "A step-up is needed ({stepup: true}), or the policy requires a second factor first ({mfa: enrol})." }
+        "409": { description: It is the last factor the policy requires. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/mfa/stepup:
+    post:
+      tags: [auth]
+      summary: "A step-up: a fresh code ({code}) stands five minutes for the sensitive actions (vault detokenise and grants, key rotation, unmask, admin changes, resetting a second factor)."
+      requestBody:
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "200":
+          description: Until when.
+          content: { application/json: { schema: { type: object } } }
+        "401": { description: The code is wrong. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/mfa/stepup/passkey/begin:
+    post:
+      tags: [auth]
+      summary: "A step-up with a passkey: the browser's question."
+      responses:
+        "200":
+          description: The options.
+          content: { application/json: { schema: { type: object } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/mfa/stepup/passkey/finish:
+    post:
+      tags: [auth]
+      summary: "A step-up with a passkey: the browser's answer."
+      requestBody:
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "200":
+          description: Until when.
+          content: { application/json: { schema: { type: object } } }
+        "401": { description: The passkey was not accepted. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/mfa/policy:
+    get:
+      tags: [auth]
+      summary: "Who must have a second factor: none, admins (the default), grants (admins and vault detokenise holders) or everyone."
+      responses:
+        "200":
+          description: The policy.
+          content: { application/json: { schema: { type: object } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    put:
+      tags: [auth]
+      summary: "Set the policy ({policy, reason}) (admins; a step-up)."
+      requestBody:
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "200":
+          description: Set.
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: Not a policy, or no reason. }
+        "403": { description: "A step-up is needed ({stepup: true}), or the policy requires a second factor first ({mfa: enrol})." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/users/{id}/mfa/reset:
+    post:
+      tags: [auth]
+      summary: "An admin's reset of someone's second factors ({reason}): every factor and recovery code off, their sessions ended (a step-up)."
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "200":
+          description: Reset.
+          content: { application/json: { schema: { type: object } } }
+        "403": { description: "A step-up is needed ({stepup: true}), or the policy requires a second factor first ({mfa: enrol})." }
+        "404": { description: No such account. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
   /auth/login:
     post:
       tags: [auth]
@@ -3919,10 +4125,10 @@ paths:
                 password: { type: string }
       responses:
         "200":
-          description: Signed in; the session cookie is set.
+          description: "Signed in; the session cookie is set. For an account with a second factor, no session yet: {mfa: {methods}} and a pending cookie for /auth/mfa/verify (point 15). For one the policy requires a factor of, with none, {mfa: {enrol: true}}: the session reaches only /api/mfa until one is set up."
           content:
             application/json:
-              schema: { type: object, properties: { user: { type: object } } }
+              schema: { type: object, properties: { user: { type: object }, mfa: { type: object } } }
         "401": { description: Invalid credentials. }
         "429": { description: "Too many failed sign-ins for this address or this email (10 in 15 minutes); see Retry-After." }
 
