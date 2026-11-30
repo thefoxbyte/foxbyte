@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/thefoxbyte/foxbyte/internal/auth"
 	"github.com/thefoxbyte/foxbyte/internal/branch"
@@ -21,7 +23,7 @@ import (
 //	PUT  /api/privacy/controller                        {name, contact, dpo, representative, measures, reason} (gdpr)
 //	GET  /api/branches/{name}/privacy/record[?format=csv]   the Article 30 record (gdpr)
 //	POST /api/branches/{name}/privacy/access            {values: [{category, value}], format: json|csv, note}: the person's rows (dpdp or gdpr)
-func registerPrivacy(mux *http.ServeMux) {
+func registerPrivacy(mux *http.ServeMux, store *auth.Store) {
 	admin := func(w http.ResponseWriter, r *http.Request) (string, bool) {
 		if !isAdmin(r) {
 			writeErr(w, 403, fmt.Errorf("the privacy settings and requests are for admins"))
@@ -34,6 +36,8 @@ func registerPrivacy(mux *http.ServeMux) {
 		switch {
 		case errors.Is(err, branch.ErrInvalidRequest), errors.Is(err, branch.ErrNotGDPR):
 			writeErr(w, 400, err)
+		case errors.Is(err, auth.ErrNoPrivacyRequest):
+			writeErr(w, 404, err)
 		case errors.Is(err, branch.ErrNotLicensed):
 			writeErr(w, 403, err)
 		default:
@@ -157,6 +161,159 @@ func registerPrivacy(mux *http.ServeMux) {
 		default:
 			writeErr(w, 400, fmt.Errorf("format is json or csv, not %q", b.Format))
 		}
+	})
+	registerPrivacyRights(mux, store, admin, fail, audit)
+}
+
+// registerPrivacyRights serves a person's restriction and correction (point
+// 16.3), admins:
+//
+//	GET  /api/privacy/requests[/{id}]                 the restrictions and corrections: refs and counts, no value
+//	POST /api/privacy/restrictions                    {values, ground: 18a…18d, note}: main and every branch
+//	POST /api/privacy/requests/{id}/lift              {reason}
+//	POST /api/privacy/requests/{id}/export            {ground: consent|claims|rights|public-interest, reason, branch, format}: a step-up
+//	POST /api/privacy/rectifications                  {values, sets: ["schema.table.column=value"], note}: main and every branch
+func registerPrivacyRights(mux *http.ServeMux, store *auth.Store, admin func(http.ResponseWriter, *http.Request) (string, bool),
+	fail func(http.ResponseWriter, error), audit func(*http.Request, string, string, string, string)) {
+	id := func(w http.ResponseWriter, r *http.Request) (int64, bool) {
+		n, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil {
+			writeErr(w, 400, fmt.Errorf("a request's id is a number"))
+			return 0, false
+		}
+		return n, true
+	}
+	mux.HandleFunc("GET /api/privacy/requests", func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := admin(w, r); !ok {
+			return
+		}
+		rs, err := branch.PrivacyRequests(store)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"requests": rs, "restrictGrounds": branch.RestrictGrounds, "useGrounds": branch.UseGrounds})
+	})
+	mux.HandleFunc("GET /api/privacy/requests/{id}", func(w http.ResponseWriter, r *http.Request) {
+		n, ok := id(w, r)
+		if _, ok2 := admin(w, r); !ok || !ok2 {
+			return
+		}
+		v, err := branch.PrivacyRequestOf(store, n)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		writeJSON(w, 200, v)
+	})
+	mux.HandleFunc("POST /api/privacy/restrictions", func(w http.ResponseWriter, r *http.Request) {
+		by, ok := admin(w, r)
+		if !ok {
+			return
+		}
+		var b struct {
+			Values []branch.ErasureValue `json:"values"`
+			Ground string                `json:"ground"`
+			Note   string                `json:"note"`
+		}
+		if json.NewDecoder(r.Body).Decode(&b) != nil {
+			writeErr(w, 400, fmt.Errorf(`{"values": [{"category", "value"}], "ground": "18a|18b|18c|18d", "note"}`))
+			return
+		}
+		v, err := branch.NewRestriction(store, b.Values, b.Ground, b.Note, by)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		audit(r, auth.EvPrivacyRestrict, by, "", v.Ground+": "+branch.PrivacySummary(v))
+		writeJSON(w, 201, v)
+	})
+	mux.HandleFunc("POST /api/privacy/requests/{id}/lift", func(w http.ResponseWriter, r *http.Request) {
+		n, ok := id(w, r)
+		by, ok2 := admin(w, r)
+		if !ok || !ok2 {
+			return
+		}
+		var b struct{ Reason string }
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		v, err := branch.LiftRestriction(store, n, b.Reason, by)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		audit(r, auth.EvPrivacyLift, by, "", branch.PrivacySummary(v)+": "+strings.TrimSpace(b.Reason))
+		writeJSON(w, 200, v)
+	})
+	mux.HandleFunc("POST /api/privacy/requests/{id}/export", func(w http.ResponseWriter, r *http.Request) {
+		n, ok := id(w, r)
+		by, ok2 := admin(w, r)
+		if !ok || !ok2 {
+			return
+		}
+		// Restricted data read back is as sensitive as a value read from
+		// the vault: a fresh second factor (point 15).
+		if err := store.StepUp(r); err != nil {
+			auth.WriteStepUp(w, err)
+			return
+		}
+		var b struct{ Ground, Reason, Branch, Format string }
+		if json.NewDecoder(r.Body).Decode(&b) != nil || strings.TrimSpace(b.Reason) == "" {
+			writeErr(w, 400, fmt.Errorf(`{"ground": "consent|claims|rights|public-interest", "reason", "branch", "format": "json|csv"}: say why`))
+			return
+		}
+		ts, v, err := branch.ExportRestricted(store, n, b.Branch, b.Ground)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		rows := 0
+		for _, t := range ts {
+			rows += len(t.Rows)
+		}
+		br := b.Branch
+		if br == "" {
+			br = "main"
+		}
+		audit(r, auth.EvPrivacyRead18, by, br, fmt.Sprintf("#%d on %s: %d row(s) read: %s", v.ID, b.Ground, rows, strings.TrimSpace(b.Reason)))
+		x := branch.AccessExport{Branch: br, Made: time.Now().UTC(), By: by, Refs: v.Refs, Tables: ts, Rows: rows, Elsewhere: []branch.AccessElsewhere{}}
+		if b.Format == "csv" {
+			w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+			w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="restricted-%d.csv"`, v.ID))
+			_ = branch.WriteAccessCSV(w, x)
+			return
+		}
+		writeJSON(w, 200, x)
+	})
+	mux.HandleFunc("POST /api/privacy/rectifications", func(w http.ResponseWriter, r *http.Request) {
+		by, ok := admin(w, r)
+		if !ok {
+			return
+		}
+		var b struct {
+			Values []branch.ErasureValue `json:"values"`
+			Sets   []string              `json:"sets"`
+			Note   string                `json:"note"`
+		}
+		if json.NewDecoder(r.Body).Decode(&b) != nil {
+			writeErr(w, 400, fmt.Errorf(`{"values": [{"category", "value"}], "sets": ["schema.table.column=value"], "note"}`))
+			return
+		}
+		var sets []branch.RectifySet
+		for _, s := range b.Sets {
+			set, err := branch.ParseRectifySet(s)
+			if err != nil {
+				fail(w, err)
+				return
+			}
+			sets = append(sets, set)
+		}
+		v, err := branch.Rectify(store, b.Values, sets, b.Note, by)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		audit(r, auth.EvPrivacyRectify, by, "", branch.PrivacySummary(v))
+		writeJSON(w, 201, v)
 	})
 }
 

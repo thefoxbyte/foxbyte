@@ -5,8 +5,10 @@ package main
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/thefoxbyte/foxbyte/internal/auth"
 	"github.com/thefoxbyte/foxbyte/internal/branch"
@@ -32,10 +34,15 @@ func privacyCmd(args []string) {
   %[1]s privacy controller --name "…" [--contact "…"] [--dpo "…"] [--representative "…"] [--measures "…"] --reason "…"
   %[1]s privacy record [--branch b] [--json | --csv]
   %[1]s privacy access --value [category:]value … [--branch b] [--csv] [--note "…"]
+  %[1]s privacy restrict --value [category:]value … --ground 18a|18b|18c|18d [--note "…"]
+  %[1]s privacy restriction [list] | show <id> | lift <id> --reason "…"
+  %[1]s privacy restriction export <id> --ground consent|claims|rights|public-interest --reason "…" [--branch b] [--csv]
+  %[1]s privacy rectify --value [category:]value … --set schema.table.column=value … [--note "…"]
 `, brand.CLI)
 		os.Exit(2)
 	}
-	ps := positionals(args, "--reason", "--name", "--contact", "--dpo", "--representative", "--measures", "--branch", "--value", "--note")
+	ps := positionals(args, "--reason", "--name", "--contact", "--dpo", "--representative", "--measures", "--branch", "--value", "--note",
+		"--ground", "--set")
 	sub := "show"
 	if len(ps) > 0 {
 		sub = ps[0]
@@ -152,7 +159,148 @@ func privacyCmd(args []string) {
 				fmt.Fprintf(os.Stderr, "  %s: %s\n", e.Branch, e.Note)
 			}
 		}
+	case "restrict", "restriction", "rectify":
+		privacyRightsCmd(sub, ps, args, audit)
 	default:
 		usage()
+	}
+}
+
+// privacyRightsCmd is a person's restriction and correction (point 16.3).
+func privacyRightsCmd(sub string, ps, args []string, audit func(kind, subject, detail string)) {
+	st := openStore()
+	defer st.Close()
+	values := func() []branch.ErasureValue {
+		var vals []branch.ErasureValue
+		for _, v := range optValues(args, "--value") {
+			vals = append(vals, branch.ParseErasureValue(v))
+		}
+		return vals
+	}
+	show := func(v branch.PrivacyView) {
+		var refs []string
+		for _, r := range v.Refs {
+			refs = append(refs, r.String())
+		}
+		what := "restriction"
+		if v.Kind == auth.PrivacyRectify {
+			what = "correction"
+		}
+		fmt.Printf("#%d %s, %s, for %s: %d row(s)\n", v.ID, what, v.State, strings.Join(refs, ", "), v.Rows)
+		if v.Ground != "" {
+			fmt.Printf("  ground: %s\n", branch.DPDPLabel(branch.RestrictGrounds, v.Ground))
+		}
+		for _, p := range v.Places {
+			fmt.Printf("  corrected: %s\n", p)
+		}
+		for _, b := range v.Branches {
+			line := fmt.Sprintf("  %s: %d row(s)", b.Branch, b.Rows)
+			if len(b.Tables) > 0 {
+				line += " in " + strings.Join(b.Tables, ", ")
+			}
+			if len(b.Skipped) > 0 {
+				line += "; not named, so not done: " + strings.Join(b.Skipped, ", ")
+			}
+			if b.Note != "" {
+				line += "; " + b.Note
+			}
+			fmt.Println(line)
+		}
+		if v.LiftedAt != nil {
+			fmt.Printf("  lifted by %s: %s\n", v.LiftedBy, v.LiftWhy)
+		}
+	}
+	reason := func() string {
+		r := strings.TrimSpace(optValue(args, "--reason"))
+		if r == "" {
+			must(fmt.Errorf("say why with --reason"))
+		}
+		return r
+	}
+	reqID := func() int64 {
+		if len(ps) < 3 {
+			must(fmt.Errorf("name the request: %s privacy restriction %s <id>", brand.CLI, ps[1]))
+		}
+		n, err := strconv.ParseInt(ps[2], 10, 64)
+		must(err)
+		return n
+	}
+	switch sub {
+	case "restrict":
+		v, err := branch.NewRestriction(st, values(), optValue(args, "--ground"), optValue(args, "--note"), cliActor())
+		must(err)
+		audit(auth.EvPrivacyRestrict, "", v.Ground+": "+branch.PrivacySummary(v))
+		show(v)
+		fmt.Printf("no SQL session reads or changes these rows now; an Article 18(2) use is %s privacy restriction export %d --ground …\n", brand.CLI, v.ID)
+	case "rectify":
+		var sets []branch.RectifySet
+		for _, s := range optValues(args, "--set") {
+			set, err := branch.ParseRectifySet(s)
+			must(err)
+			sets = append(sets, set)
+		}
+		v, err := branch.Rectify(st, values(), sets, optValue(args, "--note"), cliActor())
+		must(err)
+		audit(auth.EvPrivacyRectify, "", branch.PrivacySummary(v))
+		show(v)
+	case "restriction":
+		action := "list"
+		if len(ps) > 1 {
+			action = ps[1]
+		}
+		switch action {
+		case "list":
+			vs, err := branch.PrivacyRequests(st)
+			must(err)
+			if hasFlag(args, "--json") {
+				printJSON(vs)
+				return
+			}
+			if len(vs) == 0 {
+				fmt.Println("no restriction or correction has been made")
+			}
+			for _, v := range vs {
+				show(v)
+			}
+		case "show":
+			v, err := branch.PrivacyRequestOf(st, reqID())
+			must(err)
+			if hasFlag(args, "--json") {
+				printJSON(v)
+				return
+			}
+			show(v)
+		case "lift":
+			n := reqID()
+			r := reason()
+			v, err := branch.LiftRestriction(st, n, r, cliActor())
+			must(err)
+			audit(auth.EvPrivacyLift, "", branch.PrivacySummary(v)+": "+r)
+			show(v)
+		case "export":
+			n := reqID()
+			r := reason()
+			b := optValue(args, "--branch")
+			if b == "" {
+				b = "main"
+			}
+			ground := optValue(args, "--ground")
+			ts, v, err := branch.ExportRestricted(st, n, b, ground)
+			must(err)
+			rows := 0
+			for _, t := range ts {
+				rows += len(t.Rows)
+			}
+			audit(auth.EvPrivacyRead18, b, fmt.Sprintf("#%d on %s: %d row(s) read: %s", v.ID, ground, rows, r))
+			x := branch.AccessExport{Branch: b, Made: time.Now().UTC(), By: cliActor(), Refs: v.Refs, Tables: ts, Rows: rows, Elsewhere: []branch.AccessElsewhere{}}
+			if hasFlag(args, "--csv") {
+				must(branch.WriteAccessCSV(os.Stdout, x))
+			} else {
+				printJSON(x)
+			}
+			fmt.Fprintf(os.Stderr, "%d restricted row(s) read on %s, under %s; recorded in the security log\n", rows, b, ground)
+		default:
+			must(fmt.Errorf("usage: %s privacy restriction [list] | show <id> | lift <id> --reason … | export <id> --ground … --reason …", brand.CLI))
+		}
 	}
 }

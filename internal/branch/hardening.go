@@ -646,7 +646,7 @@ const (
   'extensions', (SELECT coalesce(json_agg(extname || ' ' || extversion ORDER BY extname), '[]'::json) FROM pg_extension),
   'definer_super', (SELECT coalesce(json_agg(p.oid::regprocedure::text ORDER BY 1), '[]'::json)
      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace JOIN pg_roles r ON r.oid = p.proowner
-    WHERE p.prosecdef AND r.rolsuper AND n.nspname NOT IN ('pg_catalog', 'information_schema', 'bb', 'bb_f1')
+    WHERE p.prosecdef AND r.rolsuper AND n.nspname NOT IN ('pg_catalog', 'information_schema', 'bb', 'bb_f1', 'bb_rls')
       AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')))`
 )
 

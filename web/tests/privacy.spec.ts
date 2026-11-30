@@ -4,8 +4,9 @@
 // chooses the GDPR beside the DPDP Act on the Privacy page and names the
 // controller; the inventory page then asks the GDPR's fields and offers the
 // record of processing; a person's access request finds their data and
-// downloads it, keeping nothing. The laws go back to the DPDP Act alone
-// before the test ends, whatever happens.
+// downloads it, keeping nothing; a restriction is made, used under Article
+// 18(2) and lifted, and a correction made (16.3). Nothing is left restricted
+// and the laws go back to the DPDP Act alone before the test ends.
 import { test, expect, type Page } from '@playwright/test'
 
 const email = process.env.FOX_E2E_EMAIL ?? 'e2e@foxbyte.dev'
@@ -22,8 +23,8 @@ async function signIn(page: Page) {
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
 }
 
-test('the GDPR chosen, the controller named, the record offered, and a person’s data found and downloaded', async ({ page }) => {
-  test.setTimeout(120_000)
+test('the GDPR chosen, the controller named, the record offered, a person’s data found and downloaded, restricted, used, lifted and corrected', async ({ page }) => {
+  test.setTimeout(240_000)
   await signIn(page)
   try {
     await page.getByRole('link', { name: 'Privacy', exact: true }).click()
@@ -61,7 +62,47 @@ test('the GDPR chosen, the controller named, the record offered, and a person’
     expect(dl.suggestedFilename()).toBe(`access-${branch}.json`)
     await result.getByRole('button', { name: 'Clear' }).click()
     await expect(result).toHaveCount(0)
+
+    // A restriction (16.3): made on a ground, used under Article 18(2) with
+    // a reason (a download), lifted with one.
+    const restrict = page.getByTestId('restrict-form')
+    await restrict.getByLabel('Values to restrict').fill('email:a@example.com')
+    await restrict.getByLabel('Restriction ground').selectOption('18a')
+    await restrict.getByRole('button', { name: 'Restrict' }).click()
+    await expect(page.getByTestId('rights-msg')).toContainText('Restricted:')
+    const req = page.locator('[data-testid^="privacy-request-"]').first()
+    await expect(req).toContainText('restriction, active')
+    await req.getByRole('button', { name: 'Use under Art. 18(2)…' }).click()
+    const action = page.getByTestId('request-action')
+    await action.getByLabel('Use ground').selectOption('claims')
+    await action.getByLabel('Why').fill('privacy.spec legal claim')
+    const [restricted] = await Promise.all([page.waitForEvent('download'), action.getByRole('button', { name: /^Read #/ }).click()])
+    expect(restricted.suggestedFilename()).toMatch(/^restricted-\d+\.json$/)
+    await expect(page.getByTestId('rights-msg')).toContainText('read under claims, and recorded')
+    await req.getByRole('button', { name: 'Lift…' }).click()
+    await page.getByTestId('request-action').getByLabel('Why').fill('privacy.spec accuracy confirmed')
+    await page.getByTestId('request-action').getByRole('button', { name: /^Lift #/ }).click()
+    await expect(page.getByTestId('rights-msg')).toContainText('is lifted.')
+    await expect(req).toContainText('lifted: privacy.spec accuracy confirmed')
+
+    // A correction: recorded with its place, no value.
+    const rectify = page.getByTestId('rectify-form')
+    await rectify.getByLabel('Values to correct').fill('email:a@example.com')
+    await rectify.getByLabel('Corrections').fill('public.pii_people.status=reviewed')
+    await rectify.getByRole('button', { name: 'Correct' }).click()
+    await expect(page.getByTestId('rights-msg')).toContainText('Corrected:')
+    await expect(page.locator('[data-testid^="privacy-request-"]').first()).toContainText('public.pii_people.status')
+    await expect(page.getByTestId('privacy-requests')).not.toContainText('reviewed')
   } finally {
+    // Nothing left restricted, and the DPDP Act alone again, for the specs after this one.
+    const rs = await page.request.get('/api/privacy/requests')
+    if (rs.ok()) {
+      for (const r of (await rs.json()).requests as { id: number; kind: string; state: string }[]) {
+        if (r.kind === 'restrict' && r.state === 'active') {
+          await page.request.post(`/api/privacy/requests/${r.id}/lift`, { data: { reason: 'privacy.spec cleanup' } })
+        }
+      }
+    }
     await page.request.put('/api/privacy/laws', { data: { laws: ['dpdp'], reason: 'privacy.spec cleanup' } })
   }
 })

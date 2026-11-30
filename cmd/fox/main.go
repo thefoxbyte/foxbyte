@@ -178,6 +178,11 @@ Stack:
   privacy access --value [category:]value … [--branch b] [--csv] [--note "…"]
                        A person's rows, for their right of access and to portability (GDPR
                        Articles 15 and 20, DPDP s.11), to standard output; nothing is kept
+  privacy restrict --value … --ground 18a|18b|18c|18d | restriction [list|show|lift|export] <id>
+                       Restrict a person's rows on main and every branch (GDPR Art. 18): no SQL
+                       session reads or changes them; an Art. 18(2) use is an export, recorded
+  privacy rectify --value … --set schema.table.column=value …
+                       Correct a person's rows on main and every branch (GDPR Art. 16; DPDP s.12)
   app [list|show <name>] [--json]
                        The applications that may say which of their users a transaction
                        acts for, and the "aud" their tokens name
