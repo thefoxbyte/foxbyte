@@ -471,3 +471,35 @@ it('survives an activity response with no activity in it', async () => {
   await screen.findByRole('heading', { name: 'Tables' })
   expect(screen.queryByTestId('realtime-cost')).toBeNull()
 })
+
+// The UI suite's flake (realtime.spec.ts): the picker starts on main, so
+// main's lists are asked for at once; picking another branch asks for its
+// lists, and main's answers, when slower, arrived last and replaced them.
+it('keeps the branch picked when the branch it started on answers last', async () => {
+  const deferred = <T,>() => {
+    let resolve!: (v: T) => void
+    const promise = new Promise<T>(r => { resolve = r })
+    return { promise, resolve }
+  }
+  const mainTables = deferred<Awaited<ReturnType<typeof listRealtimeTables>>>()
+  const mainKeys = deferred<Awaited<ReturnType<typeof listRealtimeKeys>>>()
+  const otherTable = { ...READY, table: { ...READY.table, name: 'other_only' } }
+  mockTables.mockImplementation(b => b === 'main'
+    ? mainTables.promise
+    : Promise.resolve({ branch: 'other', withheld: 0, tables: [otherTable] }))
+  mockKeys.mockImplementation(b => b === 'main'
+    ? mainKeys.promise
+    : Promise.resolve({ keys: [{ id: 'k-other', label: 'other app', created: '2026-11-30T00:00:00Z', last_used: null }] as never }))
+  show()
+  await waitFor(() => expect(mockTables).toHaveBeenCalledWith('main'))
+  const picker = await screen.findByLabelText('Branch')
+  await waitFor(() => expect(within(picker as HTMLElement).getAllByRole('option').length).toBe(2))
+  fireEvent.change(picker, { target: { value: 'other' } })
+  expect(await screen.findByText('public.other_only')).toBeTruthy()
+  // main answers now, last: nothing of it may replace what is on screen.
+  mainTables.resolve({ branch: 'main', withheld: 0, tables: [READY] })
+  mainKeys.resolve({ keys: [] })
+  await new Promise(r => setTimeout(r, 20))
+  expect(screen.getByText('public.other_only')).toBeTruthy()
+  expect(screen.queryByText(`public.${READY.table.name}`)).toBeNull()
+})

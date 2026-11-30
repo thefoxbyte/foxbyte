@@ -4,6 +4,7 @@ import { acceptColumn, getPersonalData, getUnclassified, scanPersonalData, type 
 import { PIIReview } from '../components/PIIReview'
 import { useFeatures, why } from '../features'
 import { useBranches } from '../useBranches'
+import { useLatest } from '../useLatest'
 
 // Personal-data discovery (point 4.1): where a branch holds personal data,
 // found from column names and sampled values. The engine keeps where it found
@@ -66,12 +67,14 @@ export default function PersonalData() {
   const { can, edition } = useFeatures()
   const licensed = can('personal-data')
 
+  const latest = useLatest()
   const load = useCallback(async () => {
+    const current = latest()
     setLoading(true); setErr('')
-    try { setReport(await getPersonalData(branch)) }
-    catch (e) { setReport(null); setErr((e as Error).message) }
-    finally { setLoading(false) }
-  }, [branch])
+    try { const r = await getPersonalData(branch); if (current()) setReport(r) }
+    catch (e) { if (current()) { setReport(null); setErr((e as Error).message) } }
+    finally { if (current()) setLoading(false) }
+  }, [branch, latest])
   useEffect(() => { load() }, [load])
 
   const scan = async () => {

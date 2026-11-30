@@ -8,6 +8,7 @@ import {
 import VaultMigrate from '../components/VaultMigrate'
 import { useFeatures, why } from '../features'
 import { useBranches } from '../useBranches'
+import { useLatest } from '../useLatest'
 
 // The Aadhaar exposure report (point 4.5): which person's Aadhaar is exposed
 // in a branch, where, and since when. A run reads every row; the engine keeps
@@ -39,12 +40,14 @@ export default function AadhaarExposure() {
   const { can, edition } = useFeatures()
   const licensed = can('personal-data')
 
+  const latest = useLatest()
   const load = useCallback(async () => {
+    const current = latest()
     setLoading(true); setErr(''); setShowing(null)
-    try { setReport(await getAadhaar(branch)) }
-    catch (e) { setReport(null); setErr((e as Error).message) }
-    finally { setLoading(false) }
-  }, [branch])
+    try { const r = await getAadhaar(branch); if (current()) setReport(r) }
+    catch (e) { if (current()) { setReport(null); setErr((e as Error).message) } }
+    finally { if (current()) setLoading(false) }
+  }, [branch, latest])
   useEffect(() => { load() }, [load])
   useEffect(() => {
     let live = true
