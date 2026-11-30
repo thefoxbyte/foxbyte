@@ -594,7 +594,7 @@ assert_eq "…and the standby has the same document, through replication" "$SB" 
 # failover would refuse every application's tokens.
 assert_eq "…carrying the tables a second machine needs" \
   "$(sudo docker exec pg-main psql -U dbadmin -d statedb -tAc "SELECT string_agg(k, ',' ORDER BY k) FROM shared, jsonb_object_keys(payload->'tables') k WHERE id=1" 2>/dev/null)" \
-  "api_keys,app_keys,apps,branch_owners,change_request_meta,change_requests,change_request_uids,install_info,install_settings,main_writers,mfa_passkeys,mfa_recovery,mfa_totp,oauth_identities,pipelines,pipeline_targets,unproven_emails,users"
+  "api_keys,app_keys,apps,branch_owners,change_request_meta,change_requests,change_request_uids,install_info,install_settings,main_writers,mfa_passkeys,mfa_recovery,mfa_totp,oauth_identities,pipelines,pipeline_targets,sso_providers,unproven_emails,users"
 # Sessions are deliberately absent: a browser session is minutes old and cheap
 # to replace, and carrying bearer tokens between machines would widen what a
 # stolen document is worth for the convenience of not signing in again.
@@ -5829,6 +5829,91 @@ assert_eq "the policy is the operator's to set too; a policy that is none of the
   "$($S mfa policy sometimes --reason x 2>&1 | grep -c 'none, admins, grants or everyone')|$($S mfa policy none 2>&1 | grep -c 'say why')" "1|1"
 $S mfa policy none --reason "the integration suite's own accounts" >/dev/null 2>&1
 $S user delete "$MU" >/dev/null 2>&1; rm -f "$MJ"
+
+echo "### 11bh. single sign-on through the company's provider: a Keycloak of the suite's own (point 14.1)"
+# Synthetic people only (scripts/testdata/sso-realm.json): alice and bob at
+# corp.example (bob's email not verified by the provider), carol at
+# other.example, dave at corp.example with no FoxByte account. Client "fox";
+# client "fox-mfa" stands in for a provider whose sign-in asked for a second
+# factor (its token's amr says pwd and otp).
+. "$(cd "$(dirname "$0")" && pwd)/lib/keycloak.sh"
+SJ=/tmp/sso-jar.txt; KCS=fox-sso-test-secret
+SSOOFF() {
+  for p in kc kcm; do $S sso oidc off "$p" --reason "§11bh cleanup" >/dev/null 2>&1; done
+  for u in alice@corp.example bob@corp.example carol@other.example; do $S user delete "$u" >/dev/null 2>&1; done
+  rm -f "$SJ"
+}
+SSOOFF
+if ! kc_up; then
+  bad "(setup) the suite's Keycloak started"
+else
+assert_eq "no provider yet; a provider is refused over plain http to another machine, without its domains, or unreachable" \
+  "$($S sso oidc show 2>&1 | grep -c 'no sign-in providers')|$(printf 'x\n' | $S sso oidc set kc --issuer http://idp.example --client-id fox --domains corp.example --reason t 2>&1 | grep -c 'plain http only to this machine')|$(printf 'x\n' | $S sso oidc set kc --issuer "$KC_ISSUER" --client-id fox --reason t 2>&1 | grep -c 'say which email domains')|$(printf 'x\n' | $S sso oidc set kc --issuer http://127.0.0.1:1/realms/x --client-id fox --domains corp.example --reason t 2>&1 | grep -c 'could not be read')" \
+  "1|1|1|1"
+OUT="$(printf '%s\n' "$KCS" | $S sso oidc set kc --label "Corp staff" --issuer "$KC_ISSUER" --client-id fox --domains corp.example --reason "§11bh" 2>&1)"
+assert_eq "set with its secret on standard input: it says the redirect address to register, and that only accounts an admin made sign in" \
+  "$(grep -c "added kc: $KC_ISSUER signs in corp.example" <<<"$OUT")|$(grep -c 'redirect address with the provider: https://localhost:8080/auth/sso/kc/callback' <<<"$OUT")|$(grep -c 'user create <email> --sso' <<<"$OUT")" "1|1|1"
+assert_eq "the client secret is not in the store in the clear, nor in show; the sign-in page offers it by its label" \
+  "$(sudo cat "$HOME/$BRAND_STATE_DIR"/auth.db* 2>/dev/null | grep -ac "$KCS")|$($S sso oidc show --json | grep -c "$KCS")|$($S sso oidc show kc | grep -cE '^kc +Corp staff +http://localhost:8180/realms/fox +fox +corp.example +trusted')|$(curl -sk https://localhost:8080/auth/providers | hjson "print([(p['name'], p['label']) for p in d['sso']])")" \
+  "0|0|1|[('kc', 'Corp staff')]"
+
+# Refused: no account (dave), another domain (carol), an email the provider
+# has not verified (bob, whose account exists).
+printf 'password123\n' | $S user create bob@corp.example >/dev/null 2>&1
+assert_eq "refused, each saying why: no account, another domain, an email the provider has not verified" \
+  "$(kc_login "$SJ" kc dave@corp.example)|$(kc_login "$SJ" kc carol@other.example)|$(kc_login "$SJ" kc bob@corp.example)" \
+  "https://localhost:8080/login?sso=no-account|https://localhost:8080/login?sso=domain|https://localhost:8080/login?sso=unverified"
+assert_eq "an account made with --sso has no password, and is asked for none" \
+  "$($S user create alice@corp.example --sso </dev/null 2>&1 | grep -c 'it has no password')|$(curl -sk -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -X POST -d '{"email":"alice@corp.example","password":""}' https://localhost:8080/auth/login)" "1|401"
+rm -f "$SJ"
+assert_eq "the account an admin made signs in through the provider: joined by its verified email, a session, the console open" \
+  "$(kc_login "$SJ" kc alice@corp.example)|$(curl -sk -b "$SJ" https://localhost:8080/auth/me | hjson "print(d['user']['email'])")|$(curl -sk -o /dev/null -w '%{http_code}' -b "$SJ" https://localhost:8080/api/branches)" \
+  "https://localhost:8080/dashboard|alice@corp.example|200"
+assert_eq "…a wrong password at the provider never reaches FoxByte; a state used twice is refused" \
+  "$(kc_login /tmp/sso-jar2.txt kc alice@corp.example wrong-password | grep -c '^keycloak-refused:')|$(curl -sk -o /dev/null -w '%{redirect_url}' "https://localhost:8080/auth/sso/kc/callback?code=x&state=nope")" \
+  "1|https://localhost:8080/login?sso=state"
+rm -f /tmp/sso-jar2.txt
+
+# The second factor: alice an admin, the policy admins. Through "kc" she is
+# held to set up FoxByte's own; through "kcm", whose sign-in gave one, not;
+# a step-up is still FoxByte's.
+$S admin grant alice@corp.example >/dev/null 2>&1
+$S mfa policy admins --reason "§11bh" >/dev/null 2>&1
+# The control plane remembers who is an admin, and a grant clears that within
+# a second (internal/access: epochEvery). Alice signed in as a non-admin above.
+sleep 2
+rm -f "$SJ"; kc_login "$SJ" kc alice@corp.example >/dev/null
+assert_eq "an admin with no factor of FoxByte's, signed in without the provider's, is held to set one up" \
+  "$(curl -sk -b "$SJ" https://localhost:8080/api/branches | hjson "print(d.get('mfa'))")" "enrol"
+printf '%s\n' "$KCS-mfa" | $S sso oidc set kcm --label "Corp staff (MFA)" --issuer "$KC_ISSUER" --client-id fox-mfa --domains corp.example --reason "§11bh" >/dev/null 2>&1
+rm -f "$SJ"
+assert_eq "…signed in through a provider whose token says a second factor was used, it is let in; a step-up is still FoxByte's" \
+  "$(kc_login "$SJ" kcm alice@corp.example)|$(curl -sk -o /dev/null -w '%{http_code}' -b "$SJ" https://localhost:8080/api/branches)|$(curl -sk -b "$SJ" -X PUT -H 'Content-Type: application/json' -d '{"policy":"none","reason":"x"}' https://localhost:8080/api/mfa/policy | hjson "print(d.get('mfa'))")" \
+  "https://localhost:8080/dashboard|200|enrol"
+printf '%s\n' "$KCS-mfa" | $S sso oidc set kcm --issuer "$KC_ISSUER" --client-id fox-mfa --domains corp.example --no-trust-mfa --reason "§11bh" >/dev/null 2>&1
+rm -f "$SJ"; kc_login "$SJ" kcm alice@corp.example >/dev/null
+assert_eq "…a provider whose second factor is not trusted is asked for FoxByte's, like a password" \
+  "$(curl -sk -b "$SJ" https://localhost:8080/api/branches | hjson "print(d.get('mfa'))")" "enrol"
+$S mfa policy none --reason "the integration suite's own accounts" >/dev/null 2>&1
+$S admin revoke alice@corp.example >/dev/null 2>&1
+sleep 2   # the control plane's admin answers cleared, as above
+
+# The admin's routes, and the domains narrowed.
+assert_eq "the providers over the API are an admin's, and never carry a secret" \
+  "$(curl -sk -o /dev/null -w '%{http_code}' -b "$SJ" https://localhost:8080/api/sso/providers)|$(as "$KEY" https://localhost:8080/api/sso/providers | hjson "print(sorted(p['name'] for p in d['providers']), d['available'], all(p['hasSecret'] for p in d['providers']))")|$(as "$KEY" https://localhost:8080/api/sso/providers | grep -c "$KCS")" \
+  "403|['kc', 'kcm'] True True|0"
+$S sso oidc set kc --issuer "$KC_ISSUER" --client-id fox --domains other.example --keep-secret --reason "§11bh narrowed" >/dev/null 2>&1
+assert_eq "the domains narrowed, a join made under the old ones does not get past them" \
+  "$(kc_login /tmp/sso-jar2.txt kc alice@corp.example)" "https://localhost:8080/login?sso=domain"
+rm -f /tmp/sso-jar2.txt
+assert_eq "removed, a provider signs nobody in; its accounts stay" \
+  "$($S sso oidc off kc 2>&1 | grep -c 'say why')|$($S sso oidc off kc --reason "§11bh" 2>&1 | grep -c 'its accounts stay')|$(curl -sk -o /dev/null -w '%{redirect_url}' https://localhost:8080/auth/sso/kc)|$($S user list | grep -c alice@corp.example)" \
+  "1|1|https://localhost:8080/login?sso=unknown|1"
+assert_eq "the security log has each step: providers, the join, sign-ins and refusals, with no secret" \
+  "$($S audit --limit 400 2>/dev/null | grep -c 'sso\.provider' | awk '{print ($1 >= 4)}')|$($S audit --limit 400 2>/dev/null | grep -c 'sso\.linked')|$($S audit --limit 400 2>/dev/null | grep -c 'sso\.refused' | awk '{print ($1 >= 4)}')|$($S audit --limit 400 2>/dev/null | grep -c 'sso:kcm, the provider.s second factor (pwd otp)')|$($S audit --limit 400 2>/dev/null | grep -c "$KCS")" \
+  "1|2|1|1|0"
+fi
+SSOOFF; kc_down
 
 echo "### 12. fox uninstall (B1)"
 # Removal used to be a list of commands to run by hand. This runs last: it takes

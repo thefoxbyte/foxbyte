@@ -78,6 +78,16 @@ printf '%s\n' "$PASSWORD" | "$S" user create "$EMAIL" >/dev/null 2>&1
 printf '%s\n' "$PASSWORD" | "$S" user create e2e-mfa@foxbyte.dev >/dev/null 2>&1
 "$S" admin grant e2e-mfa@foxbyte.dev >/dev/null 2>&1
 "$S" user mfa reset e2e-mfa@foxbyte.dev --reason "a fresh run of the UI suite" >/dev/null 2>&1
+# Point 14.1: a Keycloak of the suite's own (scripts/lib/keycloak.sh), started
+# here before Chromium exists, as realtime is below: a container coming up
+# changes the host's network and aborts Chromium's requests in flight.
+# sso.spec.ts adds the provider from its page and signs alice in through it;
+# alice is an account with no password, made as an admin makes one.
+. "$(cd "$(dirname "$0")" && pwd)/lib/keycloak.sh"
+"$S" sso oidc off kcui --reason "a fresh run of the UI suite" >/dev/null 2>&1
+"$S" user delete alice@corp.example >/dev/null 2>&1
+"$S" user create alice@corp.example --sso </dev/null >/dev/null 2>&1
+kc_up || echo "  (the suite's Keycloak did not start: sso.spec.ts will fail)"
 # The console and Blackbox tests need a branch of their own, and a branch made
 # here belongs to no account until it is handed over (audit v2 G02).
 for b in "$BRANCH" "$NEW_BRANCH" "$TARGET_BRANCH"; do "$S" branch delete "$b" >/dev/null 2>&1; done
@@ -277,6 +287,9 @@ echo "### cleanup"
 # the feed off would otherwise fail for a reason this suite caused.
 "$S" realtime teardown --yes >/dev/null 2>&1
 "$S" app remove uishop >/dev/null 2>&1
+"$S" sso oidc off kcui --reason "the UI suite's cleanup" >/dev/null 2>&1
+"$S" user delete alice@corp.example >/dev/null 2>&1
+kc_down
 "$S" mask account e2e-masked@foxbyte.dev --off --yes >/dev/null 2>&1
 "$S" user delete e2e-masked@foxbyte.dev >/dev/null 2>&1
 "$S" mask key drop e2e_tenant --yes >/dev/null 2>&1

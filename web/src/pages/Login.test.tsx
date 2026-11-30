@@ -68,3 +68,23 @@ describe('Log in with a second factor', () => {
     expect(await screen.findByTestId('mfa-step')).toBeTruthy()
   })
 })
+
+describe('Log in through the company’s provider', () => {
+  beforeEach(() => { vi.mocked(me).mockResolvedValue({ user: null }) })
+  afterEach(() => { cleanup(); vi.clearAllMocks() })
+
+  it('offers each provider by its label, and says why one came back refused', async () => {
+    vi.mocked(providers).mockResolvedValue({ github: false, google: false, signup: false, setup: false, sso: [{ name: 'corp', label: 'Corp staff' }] })
+    page('/login?sso=no-account')
+    const link = await screen.findByRole('link', { name: 'Sign in with Corp staff' })
+    expect(link.getAttribute('href')).toContain('/auth/sso/corp')
+    expect(screen.getByText(/There is no FoxByte account for this email/)).toBeTruthy()
+  })
+
+  it('offers none when none is set up', async () => {
+    vi.mocked(providers).mockResolvedValue({ github: false, google: false, signup: false, setup: false, sso: [] })
+    page()
+    await screen.findByPlaceholderText('you@example.com')
+    expect(screen.queryByTestId('sso-buttons')).toBeNull()
+  })
+})

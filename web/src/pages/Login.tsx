@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { login, mfaPasskeyBegin, mfaPasskeyFinish, mfaVerify, register, providers, oauthUrl, type Providers, type SignInAnswer } from '../api'
+import { login, mfaPasskeyBegin, mfaPasskeyFinish, mfaVerify, register, providers, oauthUrl, ssoUrl, type Providers, type SignInAnswer } from '../api'
 import { passkeysAvailable, usePasskey } from '../webauthn'
 import { useAuth } from '../auth-context'
 import { Mark, Wordmark } from '../components/brand'
@@ -19,7 +19,8 @@ export default function Login() {
   // Read once: the token is taken out of the address bar below, and the wording
   // should not change when it goes.
   const [tokenFromLink] = useState(() => (params.get('setup') ?? '') !== '')
-  const [err, setErr] = useState('')
+  // A sign-in through the company's provider that came back refused says why.
+  const [err, setErr] = useState(() => ssoWords(params.get('sso')))
   const [busy, setBusy] = useState(false)
   const [prov, setProv] = useState<Providers | null>(null)
   // A sign-in whose password (or provider) was right, waiting for its second
@@ -128,8 +129,9 @@ export default function Login() {
           : 'Access your FoxByte dashboard, SQL console, and API keys.'}
       </p>
 
-      {prov && !setup && (prov.github || prov.google) && (
-        <div className="oauth">
+      {prov && !setup && (prov.github || prov.google || (prov.sso?.length ?? 0) > 0) && (
+        <div className="oauth" data-testid="sso-buttons">
+          {prov.sso?.map(p => <a key={p.name} className="btn ghost" href={ssoUrl(p.name)}>Sign in with {p.label}</a>)}
           {prov.github && <a className="btn ghost" href={oauthUrl('github')}>Continue with GitHub</a>}
           {prov.google && <a className="btn ghost" href={oauthUrl('google')}>Continue with Google</a>}
           <div className="divider"><span>or</span></div>
@@ -169,4 +171,18 @@ export default function Login() {
       )}
     </div>
   )
+}
+
+// ssoWords is why a sign-in through the company's provider came back refused.
+export function ssoWords(code: string | null): string {
+  switch (code) {
+    case null: case '': return ''
+    case 'no-account': return 'There is no FoxByte account for this email. An admin makes it first (fox user create <email> --sso).'
+    case 'domain': return 'This email is not one the provider signs in here. Ask an admin which address to use.'
+    case 'unverified': return 'The provider has not verified this email, so it cannot be joined to an account.'
+    case 'state': return 'That sign-in had expired, or was started in another browser. Try again.'
+    case 'off': return "Single sign-on needs FoxByte's Enterprise licence (its sso feature)."
+    case 'unknown': return 'That sign-in provider is not set up here any more.'
+    default: return 'The provider’s sign-in could not be checked. Try again, or ask an admin to look at the security log.'
+  }
 }

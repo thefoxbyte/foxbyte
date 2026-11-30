@@ -64,6 +64,7 @@ export const APP_NAV: NavSection[] = [
     items: [
       { to: '/keys', label: 'API keys', icon: I.IconKey },
       { to: '/security', label: 'Security', icon: I.IconKey },
+      { to: '/sso', label: 'Single sign-on', icon: I.IconKey },
       // Where a locked feature sends somebody. Activating used to mean a
       // terminal, a file on disk and a command they had to be told about.
       { to: '/license', label: 'Licence', icon: I.IconKey },

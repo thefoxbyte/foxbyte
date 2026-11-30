@@ -28,6 +28,7 @@ export type Feature =
   | 'masking'
   | 'vault'
   | 'dpdp'
+  | 'sso'
 
 export type Status = {
   mainReady: boolean
@@ -82,7 +83,7 @@ export type QueryResult = StatementResult & {
 // the Gateway logs in as an agent and the console refuses; 'realtime' for a
 // change-feed key. scope names the one branch a scoped key opens.
 export type ApiKey = { id: string; name: string; prefix: string; created: number; kind?: string; scope?: string }
-export type Providers = { github: boolean; google: boolean; signup: boolean; setup?: boolean }
+export type Providers = { github: boolean; google: boolean; signup: boolean; setup?: boolean; sso?: { name: string; label: string }[] }
 
 export class ApiError extends Error {
   status: number
@@ -160,6 +161,8 @@ export const login = (email: string, password: string) => req('POST', `${API}/au
 export const register = (email: string, password: string, setup_token?: string) => req('POST', `${API}/auth/register`, { email, password, setup_token }) as Promise<{ user: User }>
 export const logout = () => req('POST', `${API}/auth/logout`)
 export const oauthUrl = (provider: 'github' | 'google') => `${API}/auth/oauth/${provider}`
+// The company's own provider (point 14.1).
+export const ssoUrl = (name: string) => `${API}/auth/sso/${encodeURIComponent(name)}`
 
 // --- api keys ---
 export const changePassword = (current: string, next: string) =>
@@ -1657,3 +1660,18 @@ export const mfaPasskeyBegin = () => req('POST', `${API}/auth/mfa/passkey/begin`
 export const mfaPasskeyFinish = (credential: unknown) => req('POST', `${API}/auth/mfa/passkey/finish`, credential) as Promise<{ user: User }>
 export const listUsers = () => req('GET', `${API}/api/users`) as Promise<{ users: AccountWithMFA[] }>
 export const resetUserMFA = (id: number, reason: string) => req('POST', `${API}/api/users/${id}/mfa/reset`, { reason }) as Promise<{ reset: string }>
+
+// --- single sign-on (point 14.1) ---
+export type SSOProvider = {
+  name: string; label: string; issuer: string; clientId: string; domains: string[]
+  trustMfa: boolean; hasSecret: boolean; redirect: string; created: number; updated: number; updatedBy: string
+}
+export type SSOProviderSet = {
+  label: string; issuer: string; clientId: string; secret: string; domains: string[]; trustMfa: boolean; reason: string
+}
+export const getSSOProviders = () =>
+  req('GET', `${API}/api/sso/providers`) as Promise<{ providers: SSOProvider[]; available: boolean; redirectBase: string }>
+export const setSSOProvider = (name: string, p: SSOProviderSet) =>
+  req('PUT', `${API}/api/sso/providers/${encodeURIComponent(name)}`, p) as Promise<{ provider: SSOProvider }>
+export const removeSSOProvider = (name: string, reason: string) =>
+  req('DELETE', `${API}/api/sso/providers/${encodeURIComponent(name)}`, { reason }) as Promise<{ removed: string }>

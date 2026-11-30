@@ -106,6 +106,7 @@ func Serve(addr string) error {
 	registerLedgerV2(api)              // /api/branches/{name}/ledger/{integrity,checkpoint,export,entries,{id}/branch}
 	store.MountKeys(api)               // /api/keys (protected via Authn below)
 	store.MountMFA(api)                // /api/mfa* (a session's second factor, point 15; Authn below)
+	store.MountSSO(api)                // /api/sso/* (sign-in providers, point 14.1; Authn below)
 	registerAccounts(api, store)       // /api/account*, /api/users* (admins)
 	registerAccessReview(api, store)   // /api/access-review (admins; point 4.8)
 	registerMainWrite(api, store)      // /api/access/main-write* (admins; who may change main, LIVE-1)
