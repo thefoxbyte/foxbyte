@@ -6,6 +6,7 @@ package dpdp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -26,7 +27,9 @@ const historyEntry = `jsonb_build_object(
 	'basis', basis, 'purpose', purpose, 'principals', to_jsonb(principals),
 	'keep', jsonb_build_object('count', keep_count, 'unit', keep_unit, 'from', keep_from,
 		'reason', keep_reason, 'citation', keep_citation),
-	'note', note, 'onErasure', on_erasure, 'clearTo', clear_to, 'setBy', set_by, 'setAt', set_at)`
+	'note', note, 'onErasure', on_erasure, 'clearTo', clear_to, 'setBy', set_by, 'setAt', set_at,
+	'gdprBasis', gdpr_basis, 'gdprCondition', gdpr_condition, 'gdprSpecial', to_jsonb(gdpr_special),
+	'recipients', to_jsonb(gdpr_recipients), 'transfers', gdpr_transfers)`
 
 // set records an entry, replacing the one at its place, and the change in
 // the history, in one transaction. The entry has been checked
@@ -52,19 +55,23 @@ func set(name string, e branch.DPDPEntry, actor string) error {
 	k := e.Keep
 	if _, err := tx.Exec(ctx, `WITH r AS (
 			INSERT INTO bb.dpdp_entries AS d (schema_name, table_name, column_name, basis, purpose, principals,
-				keep_count, keep_unit, keep_from, keep_reason, keep_citation, note, set_by, set_at, on_erasure, clear_to)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now(), $14, $15)
+				keep_count, keep_unit, keep_from, keep_reason, keep_citation, note, set_by, set_at, on_erasure, clear_to,
+				gdpr_basis, gdpr_condition, gdpr_special, gdpr_recipients, gdpr_transfers)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now(), $14, $15, $16, $17, $18, $19, $20)
 			ON CONFLICT (schema_name, table_name, column_name) DO UPDATE SET
 				basis = EXCLUDED.basis, purpose = EXCLUDED.purpose, principals = EXCLUDED.principals,
 				keep_count = EXCLUDED.keep_count, keep_unit = EXCLUDED.keep_unit, keep_from = EXCLUDED.keep_from,
 				keep_reason = EXCLUDED.keep_reason, keep_citation = EXCLUDED.keep_citation, note = EXCLUDED.note,
 				set_by = EXCLUDED.set_by, set_at = EXCLUDED.set_at,
-				on_erasure = EXCLUDED.on_erasure, clear_to = EXCLUDED.clear_to
+				on_erasure = EXCLUDED.on_erasure, clear_to = EXCLUDED.clear_to,
+				gdpr_basis = EXCLUDED.gdpr_basis, gdpr_condition = EXCLUDED.gdpr_condition, gdpr_special = EXCLUDED.gdpr_special,
+				gdpr_recipients = EXCLUDED.gdpr_recipients, gdpr_transfers = EXCLUDED.gdpr_transfers
 			RETURNING *)
 		INSERT INTO bb.dpdp_history (schema_name, table_name, column_name, action, entry, actor)
 		SELECT schema_name, table_name, column_name, 'set', `+historyEntry+`, $13 FROM r`,
 		e.Schema, e.Table, e.Column, e.Basis, e.Purpose, e.Principals,
-		k.Count, k.Unit, k.From, k.Reason, k.Citation, e.Note, actor, e.OnErasure, e.ClearTo); err != nil {
+		k.Count, k.Unit, k.From, k.Reason, k.Citation, e.Note, actor, e.OnErasure, e.ClearTo,
+		e.GDPRBasis, e.GDPRCondition, nonNil(e.GDPRSpecial), nonNil(e.Recipients), transfersJSON(e.Transfers)); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -104,4 +111,19 @@ func remove(name, schemaName, table, column, actor string) error {
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+func nonNil(xs []string) []string {
+	if xs == nil {
+		return []string{}
+	}
+	return xs
+}
+
+func transfersJSON(ts []branch.GDPRTransfer) string {
+	if len(ts) == 0 {
+		return "[]"
+	}
+	b, _ := json.Marshal(ts)
+	return string(b)
 }

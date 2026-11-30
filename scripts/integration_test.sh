@@ -90,6 +90,9 @@ rm -rf "${HOME:?}/${BRAND_STATE_DIR:?}/anchors/_audit-log"
 rm -f "$HOME/$BRAND_STATE_DIR/sync-commit"
 # Masking's key and masked accounts (F5): §11ai starts from an install that
 # has never set masking up.
+# The privacy laws (point 16): a run cut short with the GDPR chosen would
+# make every DPDP entry below ask a GDPR basis.
+rm -f "${HOME:?}/${BRAND_STATE_DIR:?}/privacy.json"
 sudo rm -rf "${HOME:?}/${BRAND_STATE_DIR:?}/mask"; rm -f "${HOME:?}/${BRAND_STATE_DIR:?}/masked-accounts.json" "${HOME:?}/${BRAND_STATE_DIR:?}/mask-keys.json" "${HOME:?}/${BRAND_STATE_DIR:?}/unmask-grants.json"
 # And the primary pointer, for the same reason: a run cut short after a failover
 # leaves 'main' pointing at the promoted standby. `stop` above has already
@@ -6006,6 +6009,64 @@ assert_eq "the security log has the groups, enforcement, the directory, sweeps a
   "$($S audit --limit 300 2>/dev/null | grep -cE 'sso\.(groups|enforce|directory|sweep|leaver)' | awk '{print ($1 >= 10)}')|$($S audit --limit 300 2>/dev/null | grep -c "$LDAP_ADMIN_PW")" "1|0"
 fi
 DIRTEAR; ldap_down; kc_down
+
+echo "### 11bj. the GDPR: the laws an install follows, its fields in the inventory, the record of processing, a person's access request (points 16.1, 16.2)"
+# Synthetic people only. gp_people holds two people; gp_orders refers to them.
+GPOFF() {
+  $S privacy laws dpdp --reason "§11bj cleanup" >/dev/null 2>&1
+  for p in gp_people gp_orders; do $S dpdp unset "$p" --branch main >/dev/null 2>&1; done
+  $S branch delete gpbr >/dev/null 2>&1
+  pg pg-main "SET bb.allow_destructive=on; DROP TABLE IF EXISTS gp_orders; DROP TABLE IF EXISTS gp_people" >/dev/null
+}
+GPOFF
+pg pg-main "CREATE TABLE gp_people (id int PRIMARY KEY, email text, phone text, note text)" >/dev/null
+pg pg-main "INSERT INTO gp_people VALUES (1, 'ana.gp@example.eu', '+49 151 23456789', 'likes tea'), (2, 'ben.gp@example.eu', '+49 151 98765432', 'other')" >/dev/null
+pg pg-main "CREATE TABLE gp_orders (id int PRIMARY KEY, person int REFERENCES gp_people(id), total numeric, email text)" >/dev/null
+pg pg-main "INSERT INTO gp_orders VALUES (10, 1, 12.50, 'ana.gp@example.eu'), (11, 1, 3.20, 'ana.gp@example.eu'), (12, 2, 9.99, 'ben.gp@example.eu')" >/dev/null
+$S pii scan --branch main >/dev/null 2>&1
+for id in $($S pii --branch main --json | hjson "print(' '.join(str(f['id']) for f in d['findings'] if f['table'] in ('gp_people', 'gp_orders') and f['state']=='suggested'))"); do
+  $S pii mark "$id" confirm --branch main >/dev/null 2>&1
+done
+
+assert_eq "an install follows the DPDP Act until it chooses; a law that is none of them is refused; the GDPR chosen" \
+  "$($S privacy 2>&1 | grep -c '^laws: dpdp$')|$($S privacy laws ccpa --reason t 2>&1 | grep -c 'dpdp, gdpr')|$($S privacy laws gdpr 2>&1 | grep -c 'say why')|$($S privacy laws gdpr --reason "§11bj" 2>&1 | grep -c 'this install follows: gdpr')" \
+  "1|1|1|1"
+assert_eq "an entry under the GDPR asks its Article 6 basis, and a special category its Article 9 condition; no DPDP basis asked" \
+  "$($S dpdp set gp_people --purpose 'Orders' --principals customer --keep 2y --from collection --reason purpose --branch main 2>&1 | grep -c 'Art. 6(1)')|$($S dpdp set gp_people --gdpr-basis 6b --special health --purpose 'Orders' --principals customer --keep 2y --from collection --reason purpose --branch main 2>&1 | grep -c 'Article 9(2) condition')|$($S dpdp set gp_people --gdpr-basis 6b --special health --gdpr-condition 9a --recipient 'Courier' --recipient 'Payment processor' --transfer 'India:scc' --purpose 'Orders' --principals customer --keep 2y --from collection --reason purpose --branch main 2>&1 | grep -c 'transfer to India')" \
+  "1|1|1"
+$S dpdp set gp_orders --gdpr-basis 6c --purpose 'Invoices' --principals customer --keep 10y --from collection --reason law --citation 'Commercial code' --branch main >/dev/null 2>&1
+assert_eq "…the inventory says the laws, and keeps the GDPR's fields" \
+  "$($S dpdp inventory --branch main --json 2>/dev/null | hjson "t=[t for t in d['tables'] if t['table']=='gp_people'][0]['entry']; print(d['laws'], t['basis'] == '', t['gdprBasis'], t['gdprSpecial'], t['gdprCondition'], t['recipients'], t['transfers'])")" \
+  "['gdpr'] True 6b ['health'] 9a ['Courier', 'Payment processor'] [{'country': 'India', 'safeguard': 'scc'}]"
+assert_eq "the record of processing: one activity per entry; the controller unnamed is a gap until named" \
+  "$($S privacy record --json 2>/dev/null | hjson "print(sorted(a['place'] for a in d['activities'] if a['place'].startswith('public.gp_')), any('controller is not named' in g for g in d['gaps']))")|$($S privacy controller --name 'Acme EU GmbH' --dpo 'dpo@acme.example' --reason "§11bj" 2>&1 | grep -c 'Acme EU GmbH')|$($S privacy record --json 2>/dev/null | hjson "a=[a for a in d['activities'] if a['place']=='public.gp_people'][0]; print(d['law'], d['controller']['name'], a['basis'], a['condition'] != '', a['transfers'][0]['country'], any('controller' in g for g in d['gaps']))")" \
+  "['public.gp_orders', 'public.gp_people'] True|1|the GDPR Acme EU GmbH 6b True India False"
+assert_eq "…as CSV, over the API too" \
+  "$(as "$KEY" "https://localhost:8080/api/branches/main/privacy/record?format=csv" | head -1)" \
+  "place,purpose,basis,data_subjects,personal_data,special_categories,article_9_condition,recipients,transfers,retention,controller,dpo,set_by,set_at"
+
+# 16.2: a person's access request. A branch made from main holds her too.
+$S branch create gpbr >/dev/null 2>&1
+OUT="$($S privacy access --value email:ana.gp@example.eu --branch main 2>/tmp/gp-access.err)"
+assert_eq "an access request: her row and her orders, not the other person's, with what the inventory says; the branch holding her listed" \
+  "$(hjson "print(d['rows'], sorted((t['table'], len(t['rows'])) for t in d['tables']), [r['email'] for t in d['tables'] if t['table']=='gp_people' for r in t['rows']], [t['entry']['gdprBasis'] for t in d['tables'] if t['table']=='gp_people'], [(e['branch'], e['rows']) for e in d['elsewhere'] if e['branch']=='gpbr'])" <<<"$OUT")|$(grep -c 'nothing was kept' /tmp/gp-access.err)" \
+  "3 [('gp_orders', 2), ('gp_people', 1)] ['ana.gp@example.eu'] ['6b'] [('gpbr', 3)]|1"
+assert_eq "…as CSV over the API, one value a line; the security log has the last four characters and the counts, never the email" \
+  "$(as "$KEY" -X POST -H 'Content-Type: application/json' -d '{"values":[{"category":"email","value":"ana.gp@example.eu"}],"format":"csv","note":"§11bj"}' https://localhost:8080/api/branches/main/privacy/access | grep -c '^public,gp_people,1,email,ana.gp@example.eu$')|$($S audit --limit 50 2>/dev/null | grep 'privacy.access' | grep -c 'email ending ....: 3 row(s) in 2 table(s) handed over')|$($S audit --limit 50 2>/dev/null | grep 'privacy\.' | grep -c 'ana.gp@')" \
+  "1|2|0"
+assert_eq "…no value given is refused; the request is an admin's" \
+  "$($S privacy access --branch main 2>&1 | grep -c 'give the values')|$(code "$KEY" -X POST -H 'Content-Type: application/json' -d '{"values":[]}' https://localhost:8080/api/branches/main/privacy/access)" \
+  "1|400"
+
+# Both laws: each entry then asks both bases.
+$S privacy laws dpdp,gdpr --reason "§11bj both" >/dev/null 2>&1
+assert_eq "following both, an entry with no DPDP basis is refused; with both, it is kept" \
+  "$($S dpdp set gp_orders --gdpr-basis 6c --purpose 'Invoices' --principals customer --keep 10y --from collection --reason law --citation 'Commercial code' --branch main 2>&1 | grep -c 'basis is one of')|$($S dpdp set gp_orders --basis 7d --gdpr-basis 6c --purpose 'Invoices' --principals customer --keep 10y --from collection --reason law --citation 'Commercial code' --branch main 2>&1 | grep -c 'GDPR: A legal obligation')" \
+  "1|1"
+assert_eq "the security log has the laws, the controller and the records, with no value" \
+  "$($S audit --limit 80 2>/dev/null | grep -cE 'privacy\.(laws|controller|record)' | awk '{print ($1 >= 5)}')" "1"
+GPOFF
+assert_eq "(cleanup) the install follows the DPDP Act alone again" "$($S privacy 2>&1 | head -1)" "laws: dpdp"
 
 echo "### 12. fox uninstall (B1)"
 # Removal used to be a list of commands to run by hand. This runs last: it takes

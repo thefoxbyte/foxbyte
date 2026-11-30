@@ -10,7 +10,6 @@ import (
 
 	"github.com/thefoxbyte/foxbyte/internal/auth"
 	"github.com/thefoxbyte/foxbyte/internal/branch"
-	"github.com/thefoxbyte/foxbyte/internal/edition"
 )
 
 // The DPDP personal-data inventory over HTTP (point 11.1).
@@ -68,7 +67,7 @@ func registerDPDP(mux *http.ServeMux) {
 		}
 	})
 	mux.HandleFunc("PUT /api/branches/{name}/dpdp/entries", func(w http.ResponseWriter, r *http.Request) {
-		if !requireFeature(w, edition.DPDP) {
+		if !requirePrivacy(w) {
 			return
 		}
 		name, ok := running(w, r)
@@ -92,7 +91,7 @@ func registerDPDP(mux *http.ServeMux) {
 		writeJSON(w, 200, got)
 	})
 	mux.HandleFunc("DELETE /api/branches/{name}/dpdp/entries", func(w http.ResponseWriter, r *http.Request) {
-		if !requireFeature(w, edition.DPDP) {
+		if !requirePrivacy(w) {
 			return
 		}
 		name, ok := running(w, r)

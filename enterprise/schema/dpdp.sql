@@ -56,6 +56,29 @@ ALTER TABLE bb.dpdp_entries ADD COLUMN IF NOT EXISTS on_erasure text NOT NULL DE
 ALTER TABLE bb.dpdp_entries ADD COLUMN IF NOT EXISTS clear_to text
   CHECK (clear_to IS NULL OR length(clear_to) <= 200);
 
+-- The GDPR's fields (point 16.1), for an install that follows it: the Article
+-- 6(1) basis, the special categories held (Art. 9(1), and Art. 10's criminal
+-- data) and their Article 9(2) condition, the recipients, and the transfers
+-- outside the EEA or the UK with their safeguard. Checked by the engine.
+ALTER TABLE bb.dpdp_entries ADD COLUMN IF NOT EXISTS gdpr_basis text NOT NULL DEFAULT ''
+  CHECK (gdpr_basis IN ('', '6a', '6b', '6c', '6d', '6e', '6f'));
+ALTER TABLE bb.dpdp_entries ADD COLUMN IF NOT EXISTS gdpr_condition text NOT NULL DEFAULT ''
+  CHECK (gdpr_condition IN ('', '9a', '9b', '9c', '9d', '9e', '9f', '9g', '9h', '9i', '9j'));
+ALTER TABLE bb.dpdp_entries ADD COLUMN IF NOT EXISTS gdpr_special text[] NOT NULL DEFAULT '{}';
+ALTER TABLE bb.dpdp_entries ADD COLUMN IF NOT EXISTS gdpr_recipients text[] NOT NULL DEFAULT '{}';
+ALTER TABLE bb.dpdp_entries ADD COLUMN IF NOT EXISTS gdpr_transfers jsonb NOT NULL DEFAULT '[]';
+-- An install that follows the GDPR alone gives no DPDP basis: the basis may
+-- be '' (the engine asks for one wherever the DPDP Act is followed).
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'bb.dpdp_entries'::regclass
+             AND conname = 'dpdp_entries_basis_check' AND pg_get_constraintdef(oid) NOT LIKE '%''''::text%') THEN
+    ALTER TABLE bb.dpdp_entries DROP CONSTRAINT dpdp_entries_basis_check;
+    ALTER TABLE bb.dpdp_entries ADD CONSTRAINT dpdp_entries_basis_check
+      CHECK (basis IN ('', 'consent', '7a', '7b', '7c', '7d', '7e', '7f', '7g', '7h', '7i'));
+  END IF;
+END $$;
+
 -- Every change, append-only: the entry as it was set, or the one removed.
 CREATE TABLE IF NOT EXISTS bb.dpdp_history (
   id          bigserial   PRIMARY KEY,

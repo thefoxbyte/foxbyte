@@ -56,6 +56,10 @@ const (
 	// (point 14): OpenID Connect first. Password sign-in and second factors
 	// stay in every edition.
 	SSO Feature = "sso"
+	// GDPR is the GDPR toolkit (point 16): the GDPR's fields in the
+	// inventory, the Article 30 record, and the rights' requests. What is
+	// recorded stays readable in every edition.
+	GDPR Feature = "gdpr"
 )
 
 // descriptions are used in refusals, so each one says what the user is missing
@@ -75,6 +79,7 @@ var descriptions = map[Feature]string{
 	Vault:        "the vault for sensitive values",
 	DPDP:         "the DPDP compliance manager",
 	SSO:          "single sign-on",
+	GDPR:         "the GDPR toolkit",
 }
 
 // Describe names a feature in a sentence. An unknown feature describes itself,
