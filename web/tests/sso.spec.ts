@@ -4,8 +4,10 @@
 // suite's own Keycloak (scripts/lib/keycloak.sh; synthetic people only). An
 // admin adds the provider from its page; the sign-in page then offers it; an
 // account an admin made (alice, no password) signs in through Keycloak's own
-// form; someone in another domain is refused, and told why; the provider is
-// removed from its page.
+// form, made an admin by her Keycloak group (point 14.3); someone in another
+// domain is refused, and told why; the domain is enforced from the page, so
+// a password is refused, and enforcing stopped; the mapping and the provider
+// are removed from the page.
 import { test, expect, type Page } from '@playwright/test'
 
 const email = process.env.FOX_E2E_EMAIL ?? 'e2e@foxbyte.dev'
@@ -50,6 +52,14 @@ test('an admin adds the company’s provider; an account an admin made signs in 
   await expect(page.getByTestId('sso-kcui')).toContainText('corp.example')
   await expect(page.getByTestId('sso-kcui')).not.toContainText('fox-sso-test-secret')
 
+  // Keycloak's fox-admins group gives admin (point 14.3).
+  const groups = page.getByTestId('sso-groups')
+  await page.getByLabel('Why it changes').fill('sso.spec groups')
+  await groups.getByLabel('Group name').fill('fox-admins')
+  await groups.getByRole('button', { name: 'Add' }).click()
+  await expect(page.getByTestId('ssod-msg')).toContainText('Members of fox-admins get admin at their next sign-in.')
+  await expect(groups).toContainText('fox-admins (kcui) gives admin')
+
   // The sign-in page offers it; alice signs in through Keycloak's form.
   await page.request.post('/auth/logout')
   await page.goto('/login', { waitUntil: 'domcontentloaded' })
@@ -57,6 +67,8 @@ test('an admin adds the company’s provider; an account an admin made signs in 
   await keycloak(page, 'alice@corp.example')
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
   expect((await (await page.request.get('/auth/me')).json()).user.email).toBe('alice@corp.example')
+  // The control plane's answer on who is an admin follows a grant within a second.
+  await expect.poll(async () => (await (await page.request.get('/api/account')).json()).admin, { timeout: 10_000 }).toBe(true)
 
   // Someone in another domain is refused, and the sign-in page says why.
   // Keycloak's own session (and FoxByte's) go with the cookies.
@@ -67,9 +79,29 @@ test('an admin adds the company’s provider; an account an admin made signs in 
   await expect(page).toHaveURL(/\/login\?sso=domain/)
   await expect(page.getByText('This email is not one the provider signs in here')).toBeVisible()
 
-  // The admin removes it, with a reason; the sign-in page no longer offers it.
+  // The domain enforced from the page: a password in it is refused, said
+  // before any password is checked; then enforcing is stopped.
   await adminSignIn(page)
   await page.goto('/sso')
+  const enforced = page.getByTestId('sso-enforced')
+  await page.getByLabel('Why it changes').fill('sso.spec enforce')
+  await enforced.getByLabel('Domain to enforce').fill('corp.example')
+  await enforced.getByRole('button', { name: 'Enforce…' }).click()
+  await expect(page.getByText(/admins too, will sign in only through kcui/)).toBeVisible()
+  await page.getByRole('button', { name: 'Enforce', exact: true }).click()
+  await expect(page.getByTestId('enforced-corp.example')).toContainText('through kcui')
+  const refused = await page.request.post('/auth/login', { data: { email: 'alice@corp.example', password: 'anything' } })
+  expect(refused.status()).toBe(403)
+  expect((await refused.json()).sso).toBe('kcui')
+  await page.getByLabel('Why it changes').fill('sso.spec enforce off')
+  await page.getByTestId('enforced-corp.example').getByRole('button', { name: 'Stop enforcing' }).click()
+  await expect(page.getByTestId('ssod-msg')).toContainText('corp.example may sign in with a password again.')
+  await page.getByLabel('Why it changes').fill('sso.spec groups off')
+  await groups.getByRole('button', { name: 'Remove…' }).click()
+  await page.getByRole('button', { name: 'Remove', exact: true }).click()
+  await expect(page.getByTestId('ssod-msg')).toContainText('fox-admins no longer gives admin.')
+
+  // The admin removes the provider, with a reason; the sign-in page no longer offers it.
   await page.getByLabel('Why the providers change').fill('sso.spec cleanup')
   await page.getByTestId('sso-kcui').getByRole('button', { name: 'Remove…' }).click()
   await page.getByRole('button', { name: 'Remove', exact: true }).click()

@@ -787,6 +787,11 @@ fox sso oidc set <name> --issuer <url> --client-id <id> --domains <a.com,b.com> 
                                    # Enterprise: the client secret on standard input
 fox sso oidc show [<name>] [--json]   # the providers, and the redirect address to register with each
 fox sso oidc off <name> --reason "…"
+fox sso groups [list] | add <provider|ldap> <group> admin|vault-use:<kind>|vault-detokenise:<kind> --reason "…" | remove <id> --reason "…"
+fox sso enforce [list] | <domain> --provider <name> --reason "…" | off <domain> --reason "…"
+fox sso ldap set --url <ldaps://…> --bind-dn <dn> --base <dn> --domains <a.com,…> [--start-tls] [--user-filter "(mail={email})"] [--disabled-filter "…"] [--group-base <dn>] [--keep-password] --reason "…"
+fox sso ldap show [--json] | off --reason "…"   # the directory's password on standard input
+fox sso check [--json]             # ask the directory about every account now
 ```
 
 **A second factor.** In every edition, a console sign-in can ask for a second
@@ -835,6 +840,40 @@ provider's token says a second factor was used (its `amr`), FoxByte does not
 ask for its own at sign-in, unless the provider is set with `--no-trust-mfa`;
 a step-up is always FoxByte's own second factor. Removing a provider leaves
 its accounts; they sign in another way.
+
+**Groups (Enterprise).** A group can give admin, or a vault grant on a kind
+(`fox sso groups add`, or the Single sign-on page): a group in the provider's
+ID token (its `groups` claim; in Keycloak, a group membership mapper; in
+Entra, Okta and ADFS, a groups claim on the app), or in the directory. Each
+sign-in, and each sweep, gives what the person's groups map to and takes back
+what a group gave and no longer does. A grant made by hand is never taken
+back. Group names match without regard to case; a directory group by its name
+or its DN.
+
+**Enforcing a domain (Enterprise).** `fox sso enforce corp.example --provider
+corp` makes every account in that domain sign in only through the provider,
+admins included: passwords, GitHub, Google and sign-up are refused for it. If
+the provider is down, the way back in is on the machine: `fox sso enforce off
+corp.example --reason "…"` (it needs no licence).
+
+**The company directory (Enterprise).** `fox sso ldap set` points FoxByte at
+LDAP or Active Directory with a read-only service account (ldaps://, or
+ldap:// with `--start-tls`; plain ldap:// only on this machine). It is never a
+way to sign in: FoxByte takes no one's directory password. The control plane
+asks it about every account in its domains every hour (`FOX_SSO_SWEEP`;
+`fox sso check` now), and at every sign-in: someone it says is disabled
+(`--disabled-filter`; for Active Directory,
+`(userAccountControl:1.2.840.113556.1.4.803:=2)`) or no longer has loses
+their sessions, API keys and group grants, and cannot sign in until the
+directory has them again. An account the directory has never had (a local
+one in the same domain) is left alone. If the directory cannot be read, a
+sign-in it speaks for is refused; `fox sso ldap off` on the machine is the
+way back in.
+
+**Without a directory**, an account that signs in through a provider has its
+API keys stop working once it has not signed in there for 30 days
+(`FOX_SSO_KEY_DAYS`; 0 turns this off). Signing in through the provider again
+makes them work again.
 
 **Giving a key to an AI agent?** Mint an agent key (`--agent`, or "for an AI agent"
 on the console's Keys page). It opens your branches through the Gateway, but as an

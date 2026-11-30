@@ -195,6 +195,10 @@ func (s *Store) handleRegister(w http.ResponseWriter, r *http.Request) {
 		tooMany(w, wait)
 		return
 	}
+	if p := s.enforcedFor(b.Email); p != "" {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": ErrEnforced.Error(), "sso": p})
+		return
+	}
 	if len(b.Password) < 8 {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "password must be at least 8 characters"})
 		return
@@ -228,6 +232,14 @@ func (s *Store) handleLogin(w http.ResponseWriter, r *http.Request) {
 		tooMany(w, wait)
 		return
 	}
+	// A domain whose accounts sign in only through the company's provider
+	// (point 14.3): said before the password is checked, as it is the
+	// domain's rule and not the account's.
+	if p := s.enforcedFor(b.Email); p != "" {
+		s.Audit(EvSSORefused, "", strings.ToLower(strings.TrimSpace(b.Email)), clientIP(r), "a password sign-in in a domain enforced through sso:"+p)
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": ErrEnforced.Error(), "sso": p})
+		return
+	}
 	u, err := s.Login(b.Email, b.Password)
 	if err != nil {
 		s.throttle.fail(ip, acct)
@@ -236,6 +248,11 @@ func (s *Store) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.throttle.clear(acct)
+	if ok, why := s.directoryAllows(r.Context(), u, clientIP(r)); !ok {
+		s.Audit(EvSSORefused, "", u.Email, clientIP(r), "password: "+why)
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": why})
+		return
+	}
 	s.Audit(EvLoginOK, u.Email, u.Email, clientIP(r), "password")
 	// An account with a second factor gets a pending sign-in, not a session,
 	// until it gives one (mfa_http.go).

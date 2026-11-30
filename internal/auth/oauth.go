@@ -95,6 +95,18 @@ func (s *Store) handleOAuthCallback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "login failed", http.StatusInternalServerError)
 		return
 	}
+	// An enforced domain signs in only through its company provider, and
+	// the directory has its say (points 14.3, 14.4).
+	if p := s.enforcedFor(u.Email); p != "" {
+		s.Audit(EvSSORefused, "", u.Email, clientIP(r), provider+": a domain enforced through sso:"+p)
+		http.Error(w, ErrEnforced.Error(), http.StatusForbidden)
+		return
+	}
+	if ok, why := s.directoryAllows(r.Context(), u, clientIP(r)); !ok {
+		s.Audit(EvSSORefused, "", u.Email, clientIP(r), provider+": "+why)
+		http.Error(w, why, http.StatusForbidden)
+		return
+	}
 	s.Audit(EvLoginOK, u.Email, u.Email, clientIP(r), provider)
 	// A provider's sign-in is a first factor here: an account with a second
 	// factor gives it on the console's sign-in page (point 15).

@@ -42,6 +42,7 @@ type inputs struct {
 	vaultGrants []auth.VaultGrant
 	// mfa is each account's second factors, said (point 15).
 	mfa map[string]string
+	sso map[string]ssoFacts
 }
 
 // vaultText says what an account may do in the vault (point 13.2): its
@@ -124,6 +125,18 @@ func gather(store *auth.Store) (inputs, error) {
 			}
 			in.mfa[a.Email] = strings.Join(has, ", ")
 		}
+	}
+	in.sso = map[string]ssoFacts{}
+	for _, a := range in.accounts {
+		_, at := store.SSOSeen(a.ID)
+		f := ssoFacts{providers: store.SSOProvidersOf(a.ID), last: at, byGroups: store.GroupGrantsOf(a.ID), leaver: store.IsLeaver(a.ID)}
+		if f.providers == nil {
+			f.providers = []string{}
+		}
+		if f.byGroups == nil {
+			f.byGroups = []string{}
+		}
+		in.sso[a.Email] = f
 	}
 	if in.signIns, err = store.LastSignIns(); err != nil {
 		return in, fmt.Errorf("reading sign-ins: %w", err)
@@ -274,6 +287,9 @@ func build(in inputs, dormantDays int, now time.Time) access.Review {
 		ra.Unmasked = unmaskedText(in, a.Email, ra.Admin, ra.Owns)
 		ra.Vault = vaultText(in, a.Email)
 		ra.MFA = in.mfa[a.Email]
+		if f, ok := in.sso[a.Email]; ok {
+			ra.SSO, ra.LastSSO, ra.ByGroups, ra.Leaver = f.providers, f.last, f.byGroups, f.leaver
+		}
 		ra.LastSignIn = ptr(in.signIns[a.Email])
 		ra.LastKeyUse = ptr(lastKeyUse[a.ID])
 		ra.LastQuery = ptr(in.queries[a.Email])
@@ -436,4 +452,12 @@ func buildApps(in inputs, installAdmins map[string]bool, dormantDays int, now ti
 		out = append(out, ra)
 	}
 	return out
+}
+
+// ssoFacts is an account's single sign-on, for the review (point 14).
+type ssoFacts struct {
+	providers []string
+	last      *time.Time
+	byGroups  []string
+	leaver    bool
 }

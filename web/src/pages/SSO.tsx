@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { getAccount, getSSOProviders, removeSSOProvider, setSSOProvider, type SSOProvider } from '../api'
 import { useConfirm } from '../confirm'
 import { useFeatures, why } from '../features'
+import SSODirectory from './SSODirectory'
 
 // Single sign-on (point 14.1): the company's own OpenID Connect providers,
 // each limited to its email domains. Only accounts an admin made sign in
@@ -127,6 +128,7 @@ export default function SSO() {
               {editing && <button type="button" className="ghost" onClick={() => { setEditing(null); setForm(empty) }}>Cancel</button>}
             </div>
           </form>
+          <SSODirectory providers={list} licensed={licensed} />
         </>
       )}
     </div>

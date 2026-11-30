@@ -111,7 +111,14 @@ type ReviewAccount struct {
 	Vault string `json:"vault"`
 	// MFA says which second factors it has (point 15): "authenticator app",
 	// "passkey", both, or "" for none.
-	MFA        string     `json:"mfa"`
+	MFA string `json:"mfa"`
+	// SSO is single sign-on (point 14): the providers it is joined to, its
+	// last sign-in through one, what groups gave it, and whether the
+	// company directory says it has left.
+	SSO        []string   `json:"sso"`
+	LastSSO    *time.Time `json:"lastSso"`
+	ByGroups   []string   `json:"byGroups"`
+	Leaver     bool       `json:"leaver"`
 	LastSignIn *time.Time `json:"lastSignIn"`
 	LastKeyUse *time.Time `json:"lastKeyUse"`
 	LastQuery  *time.Time `json:"lastQuery"`
@@ -238,11 +245,13 @@ func (r Review) CSV(section string, w io.Writer) error {
 	switch section {
 	case "accounts":
 		rows = append(rows, []string{"email", "created", "admin", "reaches", "owns", "override_on", "keys", "unmasked",
-			"last_sign_in", "last_key_use", "last_query", "last_active", "dormant", "second_factor"})
+			"last_sign_in", "last_key_use", "last_query", "last_active", "dormant", "second_factor",
+			"sso", "last_sso_sign_in", "by_groups", "left_directory"})
 		for _, a := range r.Accounts {
 			rows = append(rows, []string{a.Email, a.Created.UTC().Format(time.RFC3339), yes(a.Admin), a.Reaches,
 				strings.Join(a.Owns, " "), strings.Join(a.OverrideOn, " "), strconv.Itoa(a.Keys), a.Unmasked,
-				when(a.LastSignIn), when(a.LastKeyUse), when(a.LastQuery), when(a.LastActive), yes(a.Dormant), a.MFA})
+				when(a.LastSignIn), when(a.LastKeyUse), when(a.LastQuery), when(a.LastActive), yes(a.Dormant), a.MFA,
+				strings.Join(a.SSO, " "), when(a.LastSSO), strings.Join(a.ByGroups, "; "), yes(a.Leaver)})
 		}
 	case "keys":
 		rows = append(rows, []string{"id", "name", "prefix", "owner", "kind", "identity", "reach", "created", "last_used",

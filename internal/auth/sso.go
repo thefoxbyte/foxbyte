@@ -82,6 +82,8 @@ type SSOClaims struct {
 	// AMR is the token's authentication methods (RFC 8176), for whether a
 	// second factor was used.
 	AMR []string
+	// Groups are the token's "groups" claim (point 14.3), nil when it has none.
+	Groups []string
 }
 
 // OIDCEngine is the protocol, supplied by the paid edition.

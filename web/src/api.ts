@@ -1097,6 +1097,13 @@ export type ReviewAccount = {
   unmasked: string
   // What it may do in the vault (point 13.2); "" for nothing.
   vault?: string
+  // Single sign-on (point 14): the providers it is joined to, its last
+  // sign-in through one, what groups gave it, and whether the company
+  // directory says it has left.
+  sso?: string[]
+  lastSso?: string | null
+  byGroups?: string[]
+  leaver?: boolean
   lastSignIn: string | null
   lastKeyUse: string | null
   lastQuery: string | null
@@ -1675,3 +1682,29 @@ export const setSSOProvider = (name: string, p: SSOProviderSet) =>
   req('PUT', `${API}/api/sso/providers/${encodeURIComponent(name)}`, p) as Promise<{ provider: SSOProvider }>
 export const removeSSOProvider = (name: string, reason: string) =>
   req('DELETE', `${API}/api/sso/providers/${encodeURIComponent(name)}`, { reason }) as Promise<{ removed: string }>
+
+// --- groups, enforcement and the directory (points 14.3, 14.4) ---
+export type GroupMap = { id: number; source: string; group: string; grant: 'admin' | 'vault-use' | 'vault-detokenise'; vaultKind?: string; created: number; createdBy: string }
+export type EnforcedDomain = { domain: string; provider: string; at: number; by: string }
+export type LDAPSettings = {
+  url: string; startTls: boolean; bindDn: string; base: string; userFilter: string; disabledFilter: string; groupBase: string
+  domains: string[]; updated: number; updatedBy: string; lastSweep: number; lastResult: string
+}
+export type LDAPSet = {
+  url: string; startTls: boolean; bindDn: string; password: string; base: string; userFilter: string; disabledFilter: string; groupBase: string
+  domains: string[]; reason: string
+}
+export type SweepResult = { at: string; checked: number; leavers: string[]; changes: string[]; problems: string[] }
+export const getGroupMaps = () => req('GET', `${API}/api/sso/groups`) as Promise<{ groups: GroupMap[] }>
+export const addGroupMap = (source: string, group: string, grant: string, reason: string) =>
+  req('POST', `${API}/api/sso/groups`, { source, group, grant, reason }) as Promise<{ group: GroupMap }>
+export const removeGroupMap = (id: number, reason: string) => req('DELETE', `${API}/api/sso/groups/${id}`, { reason }) as Promise<{ removed: number }>
+export const getEnforced = () => req('GET', `${API}/api/sso/enforced`) as Promise<{ enforced: EnforcedDomain[] }>
+export const enforceDomain = (domain: string, provider: string, reason: string) =>
+  req('PUT', `${API}/api/sso/enforced/${encodeURIComponent(domain)}`, { provider, reason }) as Promise<{ domain: string }>
+export const unenforceDomain = (domain: string, reason: string) =>
+  req('DELETE', `${API}/api/sso/enforced/${encodeURIComponent(domain)}`, { reason }) as Promise<{ removed: string }>
+export const getLDAP = () => req('GET', `${API}/api/sso/ldap`) as Promise<{ ldap: LDAPSettings | null }>
+export const setLDAP = (c: LDAPSet) => req('PUT', `${API}/api/sso/ldap`, c) as Promise<{ ldap: LDAPSettings }>
+export const removeLDAP = (reason: string) => req('DELETE', `${API}/api/sso/ldap`, { reason }) as Promise<{ removed: boolean }>
+export const sweepNow = () => req('POST', `${API}/api/sso/check`) as Promise<SweepResult>

@@ -267,9 +267,19 @@ const (
 	// Single sign-on (point 14.1): a provider added, changed or removed; an
 	// account joined to a provider by its verified email; a sign-in refused,
 	// and why. A sign-in through one is a login.ok naming it.
-	EvSSOProvider      = "sso.provider"
-	EvSSOLinked        = "sso.linked"
-	EvSSORefused       = "sso.refused"
+	EvSSOProvider = "sso.provider"
+	EvSSOLinked   = "sso.linked"
+	EvSSORefused  = "sso.refused"
+	// The directory (point 14.4): a leaver found (or back), a sweep run, and
+	// an SSO account's keys stopped for want of a sign-in through its provider.
+	EvSSOLeaver   = "sso.leaver"
+	EvSSOSweep    = "sso.sweep"
+	EvSSOKeyStale = "sso.key_stale"
+	// Enforcement per domain and group mappings (point 14.3).
+	EvSSOEnforce = "sso.enforce"
+	EvSSOGroups  = "sso.groups"
+	// The directory set up, changed or removed (point 14.4).
+	EvSSODirectory     = "sso.directory"
 	EvSafeguardDeclare = "safeguards.declare"
 )
 

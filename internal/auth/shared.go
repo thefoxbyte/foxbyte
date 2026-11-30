@@ -142,6 +142,16 @@ var mirrored = []mirror{
 	// Single sign-on's providers (point 14.1), their client secrets sealed
 	// as the authenticator secrets are. Optional, as above.
 	{table: "sso_providers", cols: []string{"name", "label", "issuer", "client_id", "sealed", "domains", "trust_mfa", "created", "updated", "updated_by"}, pk: []string{"name"}, optional: true},
+	// Groups, enforcement and the directory (points 14.3, 14.4): what groups
+	// gave whom (so a peer takes back the same), leavers (still refused there),
+	// and the last sign-in through a provider (for the keys' 30 days).
+	{table: "sso_group_maps", cols: []string{"id", "source", "grp", "grant_kind", "vault_kind", "created", "created_by"}, pk: []string{"id"}, optional: true},
+	{table: "sso_group_grants", cols: []string{"user_id", "source", "grant_kind", "vault_kind", "grp", "already", "vault_id", "at"}, pk: []string{"user_id", "source", "grant_kind", "vault_kind"}, optional: true},
+	{table: "sso_enforced", cols: []string{"domain", "provider", "at", "by"}, pk: []string{"domain"}, optional: true},
+	{table: "sso_ldap", cols: []string{"id", "url", "start_tls", "bind_dn", "sealed", "base", "user_filter", "disabled_filter", "group_base", "domains", "updated", "updated_by", "last_sweep", "last_result"}, pk: []string{"id"}, optional: true, volatile: []string{"last_sweep", "last_result"}},
+	{table: "sso_leavers", cols: []string{"user_id", "why", "at"}, pk: []string{"user_id"}, optional: true},
+	{table: "sso_seen", cols: []string{"user_id", "provider", "at"}, pk: []string{"user_id"}, optional: true, volatile: []string{"at"}},
+	{table: "sso_directory_seen", cols: []string{"user_id", "at"}, pk: []string{"user_id"}, optional: true, volatile: []string{"at"}},
 }
 
 // sharedDoc is what crosses between machines.

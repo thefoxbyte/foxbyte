@@ -28,8 +28,29 @@ func ssoCmd(args []string) {
 	usage := func() {
 		fmt.Fprintf(os.Stderr, "usage: %[1]s sso oidc set <name> --issuer <url> --client-id <id> --domains <a.com,b.com> [--label \"…\"] [--no-trust-mfa] [--keep-secret] --reason \"…\"\n"+
 			"       %[1]s sso oidc show [<name>] [--json]\n       %[1]s sso oidc off <name> --reason \"…\"\n"+
-			"The client secret is read from standard input.\n", brand.CLI)
+			"       %[1]s sso groups [list] | add <provider|ldap> <group> admin|vault-use:<kind>|vault-detokenise:<kind> --reason \"…\" | remove <id> --reason \"…\"\n"+
+			"       %[1]s sso enforce [list] | <domain> --provider <name> --reason \"…\" | off <domain> --reason \"…\"\n"+
+			"       %[1]s sso ldap set --url <ldaps://…> --bind-dn <dn> --base <dn> --domains <a.com,…> [--start-tls] [--user-filter \"(mail={email})\"] [--disabled-filter \"…\"] [--group-base <dn>] [--keep-password] --reason \"…\"\n"+
+			"       %[1]s sso ldap show [--json] | off --reason \"…\"\n"+
+			"       %[1]s sso check [--json]\n"+
+			"The client secret and the directory's password are read from standard input.\n", brand.CLI)
 		os.Exit(2)
+	}
+	if len(args) > 0 {
+		switch args[0] {
+		case "groups":
+			ssoGroupsCmd(args[1:])
+			return
+		case "enforce":
+			ssoEnforceCmd(args[1:])
+			return
+		case "ldap":
+			ssoLDAPCmd(args[1:])
+			return
+		case "check":
+			ssoCheckCmd(args[1:])
+			return
+		}
 	}
 	if len(args) < 2 || args[0] != "oidc" {
 		usage()

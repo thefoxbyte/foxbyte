@@ -96,14 +96,17 @@ export default function AccessReview() {
               <tbody>
                 {(report.accounts ?? []).map(a => (
                   <tr key={a.id}>
-                    <td>{a.email}{a.admin && <> <span className="badge primary">admin</span></>}</td>
+                    <td>{a.email}{a.admin && <> <span className="badge primary">admin</span></>}
+                      {(a.sso ?? []).length > 0 && <div className="muted" style={{ fontSize: 12 }} data-testid={`sso-${a.email}`}>signs in through {a.sso!.join(', ')}{a.lastSso ? `, last ${day(a.lastSso)}` : ''}</div>}
+                      {(a.byGroups ?? []).length > 0 && <div className="muted" style={{ fontSize: 12 }}>by groups: {a.byGroups!.join('; ')}</div>}
+                    </td>
                     <td>{a.reaches}{(a.owns ?? []).length > 0 && <div className="muted" style={{ fontSize: 12 }}>owns {a.owns!.join(', ')}</div>}</td>
                     <td style={{ fontSize: 13 }} data-testid={`unmasked-${a.email}`}>{a.unmasked}</td>
                     <td style={{ fontSize: 13 }} data-testid={`vault-${a.email}`}>{a.vault || '–'}</td>
                     <td>{(a.overrideOn ?? []).length > 0 ? a.overrideOn!.join(', ') : '–'}</td>
                     <td className="num">{a.keys}</td>
                     <td title={`sign-in ${day(a.lastSignIn)} · key ${day(a.lastKeyUse)} · query ${day(a.lastQuery)}`}>{day(a.lastActive)}</td>
-                    <td>{a.dormant ? <span className="badge">dormant</span> : 'active'}</td>
+                    <td>{a.leaver ? <span className="badge" data-testid={`leaver-${a.email}`}>left the directory</span> : a.dormant ? <span className="badge">dormant</span> : 'active'}</td>
                   </tr>
                 ))}
               </tbody>
