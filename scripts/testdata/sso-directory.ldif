@@ -1,0 +1,43 @@
+# A directory of the suites' own (point 14.4): synthetic people only.
+# erin is disabled (employeeType); frank is removed by the suite.
+dn: ou=people,dc=corp,dc=example
+objectClass: organizationalUnit
+ou: people
+
+dn: ou=groups,dc=corp,dc=example
+objectClass: organizationalUnit
+ou: groups
+
+dn: uid=alice,ou=people,dc=corp,dc=example
+objectClass: inetOrgPerson
+uid: alice
+cn: Alice Test
+sn: Test
+mail: alice@corp.example
+employeeType: active
+
+dn: uid=erin,ou=people,dc=corp,dc=example
+objectClass: inetOrgPerson
+uid: erin
+cn: Erin Test
+sn: Test
+mail: erin@corp.example
+employeeType: disabled
+
+dn: uid=frank,ou=people,dc=corp,dc=example
+objectClass: inetOrgPerson
+uid: frank
+cn: Frank Test
+sn: Test
+mail: frank@corp.example
+employeeType: active
+
+dn: cn=fox-admins,ou=groups,dc=corp,dc=example
+objectClass: groupOfUniqueNames
+cn: fox-admins
+uniqueMember: uid=alice,ou=people,dc=corp,dc=example
+
+dn: cn=aadhaar-readers,ou=groups,dc=corp,dc=example
+objectClass: groupOfUniqueNames
+cn: aadhaar-readers
+uniqueMember: uid=frank,ou=people,dc=corp,dc=example

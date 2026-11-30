@@ -1,6 +1,6 @@
-# Point 14.1: single sign-on by OpenID Connect
+# Point 14: single sign-on (14.1 OpenID Connect; 14.3 groups and enforcement; 14.4 the directory)
 
-Status: built on `feat/sso`, 30 November 2026. Enterprise (licence feature `sso`).
+Status: 14.1 merged (#285); 14.3 and 14.4 built on `feat/sso-groups`, 30 November 2026. Enterprise (licence feature `sso`).
 
 ## Decisions
 
@@ -45,13 +45,50 @@ instead of SCIM, no consumer social sign-in. On 30 November the user decided:
   the routes, behind `edition.Has(edition.SSO)`. The protocol is
   `enterprise/sso`, installed with `auth.SetOIDC`.
 
+## 14.3 and 14.4: groups, enforcement, the directory
+
+Decided 30 November 2026: groups give admin and vault grants, looked at again at
+every sign-in and taken back when the group goes (branch ownership stays per
+account); enforcing a domain covers everyone in it, admins too, the operator on
+the machine the break-glass; leavers found by an hourly sweep of an LDAP / AD
+directory, and, where there is none, an SSO account's keys stop after 30 days
+without a sign-in through its provider; the directory is read for groups and
+leavers only, never as a sign-in.
+
+- **Group mappings** (`sso_group_maps`): a source (a provider's name, or `ldap`),
+  a group, a grant (`admin`, `vault-use:<kind>`, `vault-detokenise:<kind>`).
+  `SyncGroups` gives what an account's groups from one source map to and takes
+  back what that source's groups gave and no longer do. `sso_group_grants`
+  records each one, and whether the account already held it by hand
+  (`already`, never taken back). A grant two sources give is shared and goes
+  with the last. The admin grant is on main (`branch.SetAdminOnMain`, read
+  from main, not the control plane's cache); vault grants are `vault_grants`
+  rows the group made, revoked by id.
+- **Enforcement** (`sso_enforced`): a domain and the provider that must sign it in
+  (one whose domains include it). Password sign-in, sign-up and GitHub / Google
+  are refused for it, before a password is checked. `Unenforce` needs no licence.
+- **The directory** (`sso_ldap`, one per install, its password sealed): looked
+  up by `(mail={email})` (configurable) under the base, a disabled filter read
+  on the person's own entry, groups from `memberOf`, or else the groups under the
+  group base that name the person as `member` or `uniqueMember`, each by its
+  name and its DN. At every sign-in (password, provider, GitHub / Google) and
+  every sweep: not found, or disabled, makes a leaver (`sso_leavers`), with its
+  sessions, keys and group grants gone, refused at sign-in until the directory
+  has it again. Only an account the directory speaks for: joined to a provider,
+  or found in the directory before (`sso_directory_seen`).
+- **Keys without a directory**: `sso_seen` is each account's last sign-in through
+  a provider; `VerifyKeyKind` refuses a key of an account seen there more than
+  `FOX_SSO_KEY_DAYS` (30) ago when no directory covers its domain, logged once a
+  day per account.
+
 ## Limits
 
-- Groups to access, and switching password sign-in off for a domain, are 14.3.
-  Checking each account against its provider at every sign-in, with short sessions
-  and LDAP / Active Directory, is 14.4. Until then a person removed from the provider
-  cannot sign in through it, but their FoxByte password (if they had one), sessions
-  and API keys stay until an admin removes them.
+- Without a directory, a person removed from the provider keeps a FoxByte session
+  until it ends (30 days) and their keys for up to `FOX_SSO_KEY_DAYS`; a password
+  of theirs works unless their domain is enforced.
+- The sweep is hourly: a leaver keeps access for up to an hour, unless they sign in.
+- Group names in a provider's token are matched as they come: Entra sends group ids
+  unless the app is set to send names.
 - Front-channel and back-channel logout are not handled: signing out of FoxByte does
   not sign out of the provider.
 - One issuer per provider. A provider that offers PKCE only as `plain` is refused.

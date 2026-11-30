@@ -317,6 +317,13 @@ Auth (admin):
                                  the client secret on standard input)
   sso oidc show [<name>] | off <name> --reason "…"
                                  The providers and their redirect addresses, or remove one
+  sso groups [list] | add <provider|ldap> <group> admin|vault-use:<kind>|vault-detokenise:<kind> --reason "…" | remove <id>
+                                 Groups that give admin or vault grants, looked at at every sign-in (Enterprise)
+  sso enforce [list] | <domain> --provider <name> --reason "…" | off <domain> --reason "…"
+                                 A domain signs in only through its provider, admins too; off is the way back in
+  sso ldap set --url <ldaps://…> --bind-dn <dn> --base <dn> --domains <a.com,…> --reason "…" | show | off
+                                 The company directory, for leavers and groups (its password on standard input)
+  sso check                      Ask the directory about every account now (the control plane does it hourly)
   user passwd <email>            Set a new password when one is forgotten — a password cannot be
                                  recovered, only replaced. Signs that account out everywhere.
   user list | delete <email>     List accounts, or delete one (its security-log events get a pseudonym)
@@ -1324,6 +1331,7 @@ func openStore() *auth.Store {
 	s.OnFirstUser = func(u auth.User) { branch.AdminForFirstAccount(u.Email) }
 	// The second factor's policy asks who is an admin (point 15).
 	s.IsAdmin = func(u auth.User) bool { ok, _ := branch.IsAdmin("main", u.Email); return ok }
+	s.SetAdmin = branch.SetAdminOnMain
 	return s
 }
 

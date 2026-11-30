@@ -594,7 +594,7 @@ assert_eq "…and the standby has the same document, through replication" "$SB" 
 # failover would refuse every application's tokens.
 assert_eq "…carrying the tables a second machine needs" \
   "$(sudo docker exec pg-main psql -U dbadmin -d statedb -tAc "SELECT string_agg(k, ',' ORDER BY k) FROM shared, jsonb_object_keys(payload->'tables') k WHERE id=1" 2>/dev/null)" \
-  "api_keys,app_keys,apps,branch_owners,change_request_meta,change_requests,change_request_uids,install_info,install_settings,main_writers,mfa_passkeys,mfa_recovery,mfa_totp,oauth_identities,pipelines,pipeline_targets,sso_providers,unproven_emails,users"
+  "api_keys,app_keys,apps,branch_owners,change_request_meta,change_requests,change_request_uids,install_info,install_settings,main_writers,mfa_passkeys,mfa_recovery,mfa_totp,oauth_identities,pipelines,pipeline_targets,sso_directory_seen,sso_enforced,sso_group_grants,sso_group_maps,sso_ldap,sso_leavers,sso_providers,sso_seen,unproven_emails,users"
 # Sessions are deliberately absent: a browser session is minutes old and cheap
 # to replace, and carrying bearer tokens between machines would widen what a
 # stolen document is worth for the convenience of not signing in again.
@@ -5816,7 +5816,7 @@ assert_eq "…a fresh code steps up, and the action goes through" \
 assert_eq "the last factor stays while the policy requires one" \
   "$(MCODE -X DELETE https://localhost:8080/api/mfa/totp)" "409"
 assert_eq "the access review shows the second factor, and counts the admins with none" \
-  "$(as "$KEY" "https://localhost:8080/api/access-review" | hjson "a=[a for a in d['accounts'] if a['email']=='$MU'][0]; print(a['mfa'], d['summary']['adminsNoMfa'] >= 1)")|$(as "$KEY" "https://localhost:8080/api/access-review?format=csv&section=accounts" | head -1 | grep -c 'second_factor$')" \
+  "$(as "$KEY" "https://localhost:8080/api/access-review" | hjson "a=[a for a in d['accounts'] if a['email']=='$MU'][0]; print(a['mfa'], d['summary']['adminsNoMfa'] >= 1)")|$(as "$KEY" "https://localhost:8080/api/access-review?format=csv&section=accounts" | head -1 | grep -c ',dormant,second_factor,')" \
   "authenticator app True|1"
 
 # The operator's reset, on the machine: every factor off, and the sessions.
@@ -5914,6 +5914,98 @@ assert_eq "the security log has each step: providers, the join, sign-ins and ref
   "1|2|1|1|0"
 fi
 SSOOFF; kc_down
+
+echo "### 11bi. single sign-on's groups, enforcement and the directory: Keycloak's groups and an OpenLDAP of the suite's own (points 14.3, 14.4)"
+# Synthetic people only: Keycloak's realm puts alice in fox-admins
+# (scripts/testdata/sso-realm.json); the directory (sso-directory.ldif) has
+# alice, erin (disabled) and frank (in aadhaar-readers); ops@corp.example is a
+# local account the directory never had.
+. "$(cd "$(dirname "$0")" && pwd)/lib/keycloak.sh"
+. "$(cd "$(dirname "$0")" && pwd)/lib/openldap.sh"
+GJ=/tmp/sso-groups-jar.txt; AUTHDB="$HOME/$BRAND_STATE_DIR/auth.db"
+DIRTEAR() {
+  $S sso enforce off corp.example --reason "§11bi cleanup" >/dev/null 2>&1
+  $S sso ldap off --reason "§11bi cleanup" >/dev/null 2>&1
+  for id in $($S sso groups list --json 2>/dev/null | hjson "print(' '.join(str(m['id']) for m in d))" 2>/dev/null); do $S sso groups remove "$id" --reason "§11bi cleanup" >/dev/null 2>&1; done
+  $S sso oidc off kc --reason "§11bi cleanup" >/dev/null 2>&1
+  for u in alice erin frank ops; do $S user delete "$u@corp.example" >/dev/null 2>&1; done
+  rm -f "$GJ"
+}
+DIRTEAR
+# f for a role not made yet (an account that has never signed in has none).
+admin_on_main() { pg pg-main "SELECT coalesce((SELECT pg_has_role(rolname, '$DB_ADMIN_ROLE', 'member') FROM pg_roles WHERE rolname = '$1'), false)" 2>/dev/null; }
+if ! kc_up || ! ldap_up; then
+  bad "(setup) the suite's Keycloak and OpenLDAP started"
+else
+printf '%s\n' fox-sso-test-secret | $S sso oidc set kc --label "Corp staff" --issuer "$KC_ISSUER" --client-id fox --domains corp.example --reason "§11bi" >/dev/null 2>&1
+$S user create alice@corp.example --sso </dev/null >/dev/null 2>&1
+$S user create frank@corp.example --sso </dev/null >/dev/null 2>&1
+for u in erin ops; do printf 'password123\n' | $S user create "$u@corp.example" >/dev/null 2>&1; done
+
+# 14.3: groups give admin and vault grants.
+assert_eq "a group gives admin or a vault grant; a source or a grant that is neither is refused" \
+  "$($S sso groups add nope fox-admins admin --reason t 2>&1 | grep -c "provider's name, or ldap")|$($S sso groups add kc fox-admins vault-use --reason t 2>&1 | grep -c 'vault-use:<kind>')|$($S sso groups add kc fox-admins admin 2>&1 | grep -c 'say why')|$($S sso groups add kc fox-admins admin --reason "§11bi" 2>&1 | grep -c 'get admin at their next sign-in')|$($S sso groups add ldap aadhaar-readers vault-detokenise:aadhaar --reason "§11bi" 2>&1 | grep -c 'added')" \
+  "1|1|1|1|1"
+rm -f "$GJ"
+assert_eq "alice signs in through Keycloak, whose token says fox-admins: she is an admin on main, by the group" \
+  "$(admin_on_main alice@corp.example)|$(kc_login "$GJ" kc alice@corp.example)|$(admin_on_main alice@corp.example)|$($S audit --limit 50 2>/dev/null | grep 'admin.granted' | grep -c 'by group fox-admins (provider kc)')" \
+  "f|https://localhost:8080/dashboard|t|1"
+GID="$($S sso groups list --json 2>/dev/null | hjson "print([m['id'] for m in d if m['group']=='fox-admins'][0])")"
+$S sso groups remove "$GID" --reason "§11bi" >/dev/null 2>&1
+rm -f "$GJ"
+assert_eq "…the mapping removed, her next sign-in takes it back" \
+  "$(kc_login "$GJ" kc alice@corp.example)|$(admin_on_main alice@corp.example)|$($S audit --limit 50 2>/dev/null | grep 'admin.revoked' | grep -c 'no longer in group fox-admins')" \
+  "https://localhost:8080/dashboard|f|1"
+
+# 14.3: a domain enforced signs in only through its provider, admins too.
+assert_eq "enforced: a password is refused for the domain, an admin's too; a domain the provider does not sign is refused; off, it works again" \
+  "$($S sso enforce other.example --provider kc --reason t 2>&1 | grep -c 'only through a provider that signs it in')|$($S sso enforce corp.example --provider kc --reason "§11bi" 2>&1 | grep -c 'admins too')|$($S admin grant ops@corp.example >/dev/null 2>&1; curl -sk -H 'Content-Type: application/json' -X POST -d '{"email":"ops@corp.example","password":"password123"}' https://localhost:8080/auth/login | hjson "print(d.get('sso'), 'only through' in d['error'])")|$(rm -f "$GJ"; kc_login "$GJ" kc alice@corp.example)|$($S sso enforce off corp.example --reason "§11bi" 2>&1 | grep -c 'password again')|$(curl -sk -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -X POST -d '{"email":"ops@corp.example","password":"password123"}' https://localhost:8080/auth/login)" \
+  "1|1|kc True|https://localhost:8080/dashboard|1|200"
+$S admin revoke ops@corp.example >/dev/null 2>&1
+
+# 14.4: the directory, for leavers and groups.
+EKEY="$($S apikey create erin@corp.example ci 2>/dev/null | grep -o 'key_[A-Za-z0-9_-]*')"
+assert_eq "the directory is refused over plain ldap to another machine, or with a wrong password; set, it binds first, and its password is kept sealed" \
+  "$(printf 'x\n' | $S sso ldap set --url ldap://dc.corp.example --bind-dn "$LDAP_ADMIN_DN" --base dc=corp,dc=example --domains corp.example --reason t 2>&1 | grep -c 'plain ldap:// only to this machine')|$(printf 'wrong\n' | $S sso ldap set --url "$LDAP_URL" --bind-dn "$LDAP_ADMIN_DN" --base dc=corp,dc=example --domains corp.example --reason t 2>&1 | grep -c 'could not bind')|$(printf '%s\n' "$LDAP_ADMIN_PW" | $S sso ldap set --url "$LDAP_URL" --bind-dn "$LDAP_ADMIN_DN" --base dc=corp,dc=example --domains corp.example --disabled-filter '(employeeType=disabled)' --reason "§11bi" 2>&1 | grep -c 'the directory is set')|$(sudo cat "$AUTHDB"* 2>/dev/null | grep -ac "$LDAP_ADMIN_PW")" \
+  "1|1|1|0"
+OUT="$($S sso check --json 2>/dev/null)"
+assert_eq "a sweep: erin (disabled) has left; frank gets a vault grant from aadhaar-readers; ops, never in the directory, is left alone" \
+  "$(hjson "print(d['checked'], d['leavers'], any('frank@corp.example: vault detokenise on aadhaar' in c for c in d['changes']), d['problems'])" <<<"$OUT")" \
+  "4 ['erin@corp.example'] True []"
+assert_eq "…erin's key and password stop, and say why; ops's password works" \
+  "$(code "$EKEY" https://localhost:8080/api/branches)|$(curl -sk -H 'Content-Type: application/json' -X POST -d '{"email":"erin@corp.example","password":"password123"}' https://localhost:8080/auth/login | hjson "print('has left' in d['error'])")|$(curl -sk -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -X POST -d '{"email":"ops@corp.example","password":"password123"}' https://localhost:8080/auth/login)" \
+  "401|True|200"
+ldap_admin ldapdelete "uid=frank,ou=people,dc=corp,dc=example" >/dev/null 2>&1
+OUT="$($S sso check --json 2>/dev/null)"
+assert_eq "frank removed from the directory: the next sweep finds him gone, and takes the vault grant back" \
+  "$(hjson "print(d['leavers'])" <<<"$OUT")|$($S access review --json 2>/dev/null | hjson "a=[a for a in d['accounts'] if a['email']=='frank@corp.example'][0]; print(a['leaver'], a['byGroups'], a['sso'])")" \
+  "['frank@corp.example']|True [] []"
+ldap_admin ldapmodify >/dev/null 2>&1 <<'LDIF'
+dn: uid=erin,ou=people,dc=corp,dc=example
+changetype: modify
+replace: employeeType
+employeeType: active
+LDIF
+assert_eq "erin enabled again in the directory: her password signs in again" \
+  "$(curl -sk -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -X POST -d '{"email":"erin@corp.example","password":"password123"}' https://localhost:8080/auth/login)" "200"
+assert_eq "the access review shows each account's single sign-on, and its CSV the new columns" \
+  "$($S access review --json 2>/dev/null | hjson "a=[a for a in d['accounts'] if a['email']=='alice@corp.example'][0]; print(a['sso'], a['lastSso'] is not None, a['leaver'])")|$($S access review --csv accounts 2>/dev/null | head -1 | grep -c 'sso,last_sso_sign_in,by_groups,left_directory$')" \
+  "['kc'] True False|1"
+
+# 14.4 without a directory: an SSO account's keys stop after 30 days without
+# a sign-in through its provider (FOX_SSO_KEY_DAYS).
+$S sso ldap off --reason "§11bi: keys without a directory" >/dev/null 2>&1
+AKEY="$($S apikey create alice@corp.example ci 2>/dev/null | grep -o 'key_[A-Za-z0-9_-]*')"
+assert_eq "alice's key works while she has signed in through her provider lately" "$(code "$AKEY" https://localhost:8080/api/branches)" "200"
+sudo python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE sso_seen SET at = at - 31*86400"); c.commit()' "$AUTHDB"
+rm -f "$GJ"
+assert_eq "…31 days on, it stops, once logged; a password account's key does not; she signs in through the provider, and it works again" \
+  "$(code "$AKEY" https://localhost:8080/api/branches)|$(code "$KEY" https://localhost:8080/api/branches)|$($S audit --limit 50 2>/dev/null | grep -c 'sso.key_stale')|$(kc_login "$GJ" kc alice@corp.example >/dev/null; code "$AKEY" https://localhost:8080/api/branches)" \
+  "401|200|1|200"
+assert_eq "the security log has the groups, enforcement, the directory, sweeps and leavers, with no directory password" \
+  "$($S audit --limit 300 2>/dev/null | grep -cE 'sso\.(groups|enforce|directory|sweep|leaver)' | awk '{print ($1 >= 10)}')|$($S audit --limit 300 2>/dev/null | grep -c "$LDAP_ADMIN_PW")" "1|0"
+fi
+DIRTEAR; ldap_down; kc_down
 
 echo "### 12. fox uninstall (B1)"
 # Removal used to be a list of commands to run by hand. This runs last: it takes

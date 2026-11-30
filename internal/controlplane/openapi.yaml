@@ -4154,6 +4154,145 @@ paths:
         "404": { description: No such provider. }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
+  /api/sso/groups:
+    get:
+      tags: [auth]
+      summary: "Groups that give a grant (point 14.3; admins): each one's source (a provider, or ldap), group and grant (admin, vault-use:<kind>, vault-detokenise:<kind>)."
+      responses:
+        "200":
+          description: "The mappings."
+          content: { application/json: { schema: { type: object } } }
+        "403": { description: Not an admin. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [auth]
+      summary: "Map a group to a grant ({source, group, grant, reason}); given and taken back at each member's next sign-in or sweep (admins; a step-up)."
+      requestBody:
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "200":
+          description: Done.
+          content: { application/json: { schema: { type: object } } }
+        "201":
+          description: Added.
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: "Not one that can be kept, or no reason." }
+        "402": { description: "Single sign-on needs FoxByte's Enterprise licence (its sso feature)." }
+        "403": { description: "Not an admin, a step-up is needed ({stepup: true}), or the policy requires a second factor first ({mfa: enrol})." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/sso/groups/{id}:
+    delete:
+      tags: [auth]
+      summary: "Stop a group giving its grant ({reason}); what it gave is taken back at each member's next sign-in or sweep (admins; a step-up)."
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "200":
+          description: Done.
+          content: { application/json: { schema: { type: object } } }
+        "404": { description: No such mapping. }
+        "400": { description: "Not one that can be kept, or no reason." }
+        "402": { description: "Single sign-on needs FoxByte's Enterprise licence (its sso feature)." }
+        "403": { description: "Not an admin, a step-up is needed ({stepup: true}), or the policy requires a second factor first ({mfa: enrol})." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/sso/enforced:
+    get:
+      tags: [auth]
+      summary: "Email domains whose accounts sign in only through their provider (point 14.3; admins)."
+      responses:
+        "200":
+          description: "The domains."
+          content: { application/json: { schema: { type: object } } }
+        "403": { description: Not an admin. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/sso/enforced/{domain}:
+    put:
+      tags: [auth]
+      summary: "Enforce a domain ({provider, reason}): every other way in is refused for its accounts, admins too (admins; a step-up)."
+      parameters:
+        - { name: domain, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "200":
+          description: Done.
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: "Not one that can be kept, or no reason." }
+        "402": { description: "Single sign-on needs FoxByte's Enterprise licence (its sso feature)." }
+        "403": { description: "Not an admin, a step-up is needed ({stepup: true}), or the policy requires a second factor first ({mfa: enrol})." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    delete:
+      tags: [auth]
+      summary: "Let a domain sign in other ways again ({reason}); needs no licence, and `fox sso enforce off` does it on the machine (admins; a step-up)."
+      parameters:
+        - { name: domain, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "200":
+          description: Done.
+          content: { application/json: { schema: { type: object } } }
+        "404": { description: Not enforced. }
+        "400": { description: "Not one that can be kept, or no reason." }
+        "402": { description: "Single sign-on needs FoxByte's Enterprise licence (its sso feature)." }
+        "403": { description: "Not an admin, a step-up is needed ({stepup: true}), or the policy requires a second factor first ({mfa: enrol})." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/sso/ldap:
+    get:
+      tags: [auth]
+      summary: "The company directory (point 14.4; admins): its address, service account, base, filters, domains and last sweep. Never its password."
+      responses:
+        "200":
+          description: "The directory, or null."
+          content: { application/json: { schema: { type: object } } }
+        "403": { description: Not an admin. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    put:
+      tags: [auth]
+      summary: "Set the directory up ({url, startTls, bindDn, password, base, userFilter, disabledFilter, groupBase, domains, reason}); it is bound to first. ldaps://, or ldap:// with StartTLS (plain only to this machine) (admins; a step-up)."
+      requestBody:
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "200":
+          description: Done.
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: "Not one that can be kept, or no reason." }
+        "402": { description: "Single sign-on needs FoxByte's Enterprise licence (its sso feature)." }
+        "403": { description: "Not an admin, a step-up is needed ({stepup: true}), or the policy requires a second factor first ({mfa: enrol})." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    delete:
+      tags: [auth]
+      summary: "Remove the directory ({reason}) (admins; a step-up)."
+      requestBody:
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "200":
+          description: Done.
+          content: { application/json: { schema: { type: object } } }
+        "404": { description: No directory. }
+        "400": { description: "Not one that can be kept, or no reason." }
+        "402": { description: "Single sign-on needs FoxByte's Enterprise licence (its sso feature)." }
+        "403": { description: "Not an admin, a step-up is needed ({stepup: true}), or the policy requires a second factor first ({mfa: enrol})." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/sso/check:
+    post:
+      tags: [auth]
+      summary: "Ask the directory about every account in its domains now (the control plane does it hourly): leavers lose their sessions, keys and group grants; the others' groups are applied (admins)."
+      responses:
+        "200":
+          description: "What it checked, found and did."
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: "No directory, or no licence." }
+        "403": { description: Not an admin. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
   /auth/login:
     post:
       tags: [auth]

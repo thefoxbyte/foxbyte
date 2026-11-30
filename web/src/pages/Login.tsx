@@ -183,6 +183,8 @@ export function ssoWords(code: string | null): string {
     case 'state': return 'That sign-in had expired, or was started in another browser. Try again.'
     case 'off': return "Single sign-on needs FoxByte's Enterprise licence (its sso feature)."
     case 'unknown': return 'That sign-in provider is not set up here any more.'
+    case 'leaver': return 'The company directory says this account has left. Ask an admin if that is wrong.'
+    case 'directory': return 'The company directory could not be read to check this account. Try again in a moment.'
     default: return 'The provider’s sign-in could not be checked. Try again, or ask an admin to look at the security log.'
   }
 }

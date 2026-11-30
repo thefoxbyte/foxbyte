@@ -151,11 +151,13 @@ func (e *engine) Exchange(ctx context.Context, c auth.OIDCClient, code, verifier
 		Verified any      `json:"email_verified"`
 		EDOV     any      `json:"xms_edov"`
 		AMR      []string `json:"amr"`
+		Groups   any      `json:"groups"`
 	}
 	if err := idt.Claims(&cl); err != nil {
 		return auth.SSOClaims{}, err
 	}
-	return auth.SSOClaims{Subject: idt.Subject, Email: cl.Email, EmailVerified: truthy(cl.Verified) || truthy(cl.EDOV), AMR: cl.AMR}, nil
+	return auth.SSOClaims{Subject: idt.Subject, Email: cl.Email, EmailVerified: truthy(cl.Verified) || truthy(cl.EDOV), AMR: cl.AMR,
+		Groups: groupNames(cl.Groups)}, nil
 }
 
 // truthy reads a claim some providers send as a boolean and some as a
@@ -171,4 +173,21 @@ func truthy(v any) bool {
 		return x == 1
 	}
 	return false
+}
+
+// groupNames reads a groups claim: a list of names (or ids), or one name.
+func groupNames(v any) []string {
+	switch x := v.(type) {
+	case string:
+		return []string{x}
+	case []any:
+		out := make([]string, 0, len(x))
+		for _, e := range x {
+			if s, ok := e.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	return nil
 }

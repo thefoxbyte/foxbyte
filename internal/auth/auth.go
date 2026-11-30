@@ -72,6 +72,10 @@ type Store struct {
 	// say (a role on main): the second factor's policy asks it (mfa.go).
 	// Nil reads as no admin.
 	IsAdmin func(User) bool
+	// SetAdmin gives or takes the admin grant on main, for a provider's or
+	// the directory's groups (point 14.3), and says whether the account was
+	// an admin before; the engine's to do. Nil: groups cannot give it here.
+	SetAdmin func(email string, on bool) (was bool, err error)
 }
 
 const schema = `
@@ -248,6 +252,10 @@ func initSchemaOnce(db *sql.DB) error {
 		return err
 	}
 	if _, err := conn.ExecContext(ctx, ssoSchema); err != nil {
+		_, _ = conn.ExecContext(ctx, "ROLLBACK")
+		return err
+	}
+	if _, err := conn.ExecContext(ctx, ssoDirectorySchema); err != nil {
 		_, _ = conn.ExecContext(ctx, "ROLLBACK")
 		return err
 	}
@@ -727,6 +735,11 @@ func (s *Store) VerifyKeyKind(key string) (User, string, string, bool) {
 	_, _ = s.db.Exec(`UPDATE api_keys SET last_used=? WHERE key_hash=? AND (last_used IS NULL OR last_used < ?)`,
 		now, h, now-60)
 	u, err := s.userByID(uid)
+	if err == nil && s.keyStale(u) {
+		// An SSO account no directory speaks for, not signed in through its
+		// provider for FOX_SSO_KEY_DAYS (point 14.4).
+		return User{}, "", "", false
+	}
 	return u, scope, kind, err == nil
 }
 

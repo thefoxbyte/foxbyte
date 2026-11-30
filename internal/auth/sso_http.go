@@ -110,6 +110,23 @@ func (s *Store) handleSSOCallback(w http.ResponseWriter, r *http.Request) {
 	if joined {
 		s.Audit(EvSSOLinked, u.Email, u.Email, ip, ssoKind(name)+": joined by its verified email in "+emailDomain(u.Email))
 	}
+	// The directory has its say (point 14.4), then the provider's groups
+	// give and take back what they map to (14.3).
+	if ok, why := s.directoryAllows(r.Context(), u, ip); !ok {
+		s.Audit(EvSSORefused, "", u.Email, ip, ssoKind(name)+": "+why)
+		if why == ErrLeaver.Error() {
+			s.ssoBack(w, r, "leaver")
+		} else {
+			s.ssoBack(w, r, "directory")
+		}
+		return
+	}
+	if _, err := s.SyncGroups(u, name, claims.Groups, ip); err != nil {
+		s.Audit(EvSSORefused, "", u.Email, ip, ssoKind(name)+": its groups could not be applied: "+err.Error())
+		s.ssoBack(w, r, "failed")
+		return
+	}
+	s.seenThrough(u, name)
 	trusted := p.TrustMFA && amrHasSecondFactor(claims.AMR)
 	if s.HasMFA(u) && !trusted {
 		// The provider's sign-in is a first factor here: the account gives
@@ -145,6 +162,10 @@ func ssoWhy(code string) string {
 		return "the provider has not verified the email"
 	case "no-account":
 		return "no account has this email: an admin makes it first"
+	case "leaver":
+		return "the company directory says this account has left"
+	case "directory":
+		return "the company directory could not be read"
 	}
 	return "refused"
 }
@@ -173,6 +194,7 @@ func (s *Store) MountSSO(mux *http.ServeMux) {
 		}
 		return u, true
 	}
+	s.mountSSODirectory(mux, admin)
 	mux.HandleFunc("GET /api/sso/providers", func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := admin(w, r); !ok {
 			return

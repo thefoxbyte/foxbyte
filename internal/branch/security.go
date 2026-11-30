@@ -185,3 +185,21 @@ func RunningBranches() ([]string, error) {
 	})
 	return names, nil
 }
+
+// SetAdminOnMain gives or takes the admin grant on main, and says whether the
+// account was an admin before: what a provider's or the directory's groups do
+// (point 14.3), read from main itself rather than a cache, so a grant made by
+// hand is never mistaken for one a group gave.
+func SetAdminOnMain(email string, on bool) (bool, error) {
+	was, err := IsAdmin("main", email)
+	if err != nil {
+		return false, err
+	}
+	switch {
+	case on && !was:
+		return was, GrantAdmin("main", email)
+	case !on && was:
+		return was, RevokeAdmin("main", email)
+	}
+	return was, nil
+}

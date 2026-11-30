@@ -70,6 +70,7 @@ func Serve(addr string) error {
 	acl = access.New(store)
 	// The second factor's policy asks who is an admin (point 15).
 	store.IsAdmin = acl.Admin
+	store.SetAdmin = setAdminOnMain // groups give admin (point 14.3)
 	secLog = store
 	// The console's and the API's use of a branch, for the gateway's idle
 	// reaper (auth/branchuse.go).
@@ -160,6 +161,7 @@ func Serve(addr string) error {
 	branch.StartBackupScheduler()
 	// Retention acted on (point 11.3): a run a day while it is on.
 	branch.StartRetentionScheduler(store)
+	startSSOSweep(store) // the directory's hourly sweep for leavers (point 14.4)
 	// And proof that they restore: a backup nothing has ever restored is a hope,
 	// not a backup.
 	branch.StartRestoreVerifier()
