@@ -1,12 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { login, register, providers, oauthUrl, type Providers } from '../api'
+import { login, mfaPasskeyBegin, mfaPasskeyFinish, mfaVerify, register, providers, oauthUrl, type Providers, type SignInAnswer } from '../api'
+import { passkeysAvailable, usePasskey } from '../webauthn'
 import { useAuth } from '../auth-context'
 import { Mark, Wordmark } from '../components/brand'
 import { BRAND } from '../brand'
 
 export default function Login() {
-  const { user, setUser } = useAuth()
+  const { user, setUser, enrol, setEnrol } = useAuth()
   const nav = useNavigate()
   // `fox start` opens this page as /login?setup=<token> on a first run, so the
   // token is already here and nobody has to copy it out of a terminal.
@@ -21,8 +22,13 @@ export default function Login() {
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   const [prov, setProv] = useState<Providers | null>(null)
+  // A sign-in whose password (or provider) was right, waiting for its second
+  // factor (point 15): the factors the account may give. The provider's
+  // sign-in comes back here as ?mfa=1.
+  const [factor, setFactor] = useState<string[] | null>(() => (params.get('mfa') === '1' ? ['totp', 'passkey', 'recovery'] : null))
+  const [code, setCode] = useState('')
 
-  useEffect(() => { if (user) nav('/dashboard') }, [user, nav])
+  useEffect(() => { if (user) nav(enrol ? '/security?enrol=1' : '/dashboard') }, [user, enrol, nav])
   // A one-time token does not belong in the address bar or in history; it is in
   // the form now.
   useEffect(() => {
@@ -40,9 +46,13 @@ export default function Login() {
     e.preventDefault()
     setErr(''); setBusy(true)
     try {
-      const r = mode === 'login' ? await login(email, password) : await register(email, password, setup ? token : undefined)
-      setUser(r.user)
-      nav('/dashboard')
+      const r: SignInAnswer = mode === 'login' ? await login(email, password) : await register(email, password, setup ? token : undefined)
+      if (!r.user && r.mfa?.methods) { setFactor(r.mfa.methods); return }
+      if (r.user) {
+        setEnrol(!!r.mfa?.enrol)
+        setUser(r.user)
+        nav(r.mfa?.enrol ? '/security?enrol=1' : '/dashboard')
+      }
     } catch (e) {
       setErr((e as Error).message)
     } finally {
@@ -52,6 +62,48 @@ export default function Login() {
 
   const setup = prov?.setup === true
   const signupOpen = prov?.signup === true
+
+  const verify = async (e: FormEvent) => {
+    e.preventDefault()
+    setErr(''); setBusy(true)
+    try {
+      const r = await mfaVerify(code.trim())
+      setUser(r.user); nav('/dashboard')
+    } catch (x) { setErr((x as Error).message); setCode('') } finally { setBusy(false) }
+  }
+  const withPasskey = async () => {
+    setErr(''); setBusy(true)
+    try {
+      const r = await mfaPasskeyFinish(await usePasskey(await mfaPasskeyBegin()))
+      setUser(r.user); nav('/dashboard')
+    } catch (x) { setErr((x as Error).message) } finally { setBusy(false) }
+  }
+  if (factor) {
+    return (
+      <div className="authcard fade-up" data-testid="mfa-step">
+        <div className="auth-brand"><Mark size={30} /><b><Wordmark /></b></div>
+        <h1>Second factor</h1>
+        <p className="muted">
+          {factor.includes('totp') ? 'Give the six-digit code from your authenticator app' : 'Use your passkey'}
+          {factor.includes('recovery') ? ', or one of your recovery codes.' : '.'}
+        </p>
+        <form onSubmit={verify} className="form">
+          <input aria-label="Code" placeholder="123456 or a recovery code" inputMode="text" autoComplete="one-time-code" autoFocus
+            value={code} onChange={e => setCode(e.target.value)} required />
+          {err && <div className="err">{err}</div>}
+          <button className="primary" disabled={busy || !code.trim()}>{busy ? '…' : 'Continue'}</button>
+        </form>
+        {factor.includes('passkey') && passkeysAvailable() && (
+          <button className="ghost" style={{ marginTop: 8, width: '100%' }} disabled={busy} onClick={withPasskey}>Use a passkey</button>
+        )}
+        <p className="hint">
+          Lost your second factor? An admin can reset it, or, on the machine {BRAND.product} runs on:{' '}
+          <code>{BRAND.cli} user mfa reset {email.trim() || 'you@example.com'} --reason "…"</code>.
+        </p>
+        <button className="ghost" style={{ marginTop: 4 }} onClick={() => { setFactor(null); setCode(''); setErr('') }}>Back</button>
+      </div>
+    )
+  }
 
   return (
     <div className="authcard fade-up">

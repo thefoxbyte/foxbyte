@@ -40,6 +40,8 @@ type inputs struct {
 	// The vault's grants that hold (point 13.2), and whether it is set up.
 	vaultOn     bool
 	vaultGrants []auth.VaultGrant
+	// mfa is each account's second factors, said (point 15).
+	mfa map[string]string
 }
 
 // vaultText says what an account may do in the vault (point 13.2): its
@@ -108,6 +110,20 @@ func gather(store *auth.Store) (inputs, error) {
 	}
 	if in.owners, err = store.BranchOwners(); err != nil {
 		return in, fmt.Errorf("listing branch owners: %w", err)
+	}
+	in.mfa = map[string]string{}
+	for _, a := range in.accounts {
+		if u, ok := store.UserByEmail(a.Email); ok {
+			st := store.MFAStatusOf(u)
+			var has []string
+			if st.TOTP {
+				has = append(has, "authenticator app")
+			}
+			if len(st.Passkeys) > 0 {
+				has = append(has, fmt.Sprintf("%d passkey(s)", len(st.Passkeys)))
+			}
+			in.mfa[a.Email] = strings.Join(has, ", ")
+		}
 	}
 	if in.signIns, err = store.LastSignIns(); err != nil {
 		return in, fmt.Errorf("reading sign-ins: %w", err)
@@ -257,6 +273,7 @@ func build(in inputs, dormantDays int, now time.Time) access.Review {
 		}
 		ra.Unmasked = unmaskedText(in, a.Email, ra.Admin, ra.Owns)
 		ra.Vault = vaultText(in, a.Email)
+		ra.MFA = in.mfa[a.Email]
 		ra.LastSignIn = ptr(in.signIns[a.Email])
 		ra.LastKeyUse = ptr(lastKeyUse[a.ID])
 		ra.LastQuery = ptr(in.queries[a.Email])
@@ -272,6 +289,9 @@ func build(in inputs, dormantDays int, now time.Time) access.Review {
 		ra.Dormant = ra.Created.Before(cutoff) && (last.IsZero() || last.Before(cutoff))
 		if ra.Admin {
 			r.Summary.Admins++
+			if ra.MFA == "" {
+				r.Summary.AdminsNoMFA++
+			}
 		}
 		if ra.Dormant {
 			r.Summary.Dormant++

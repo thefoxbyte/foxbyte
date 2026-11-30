@@ -189,7 +189,7 @@ func registerMasking(mux *http.ServeMux) {
 
 	mux.HandleFunc("POST /api/masking/unmask", func(w http.ResponseWriter, r *http.Request) {
 		b, actor, ok := read(w, r)
-		if !ok {
+		if !ok || !stepUp(w, r) {
 			return
 		}
 		email := strings.ToLower(strings.TrimSpace(b.Email))
@@ -253,6 +253,10 @@ func registerMaskKeys(mux *http.ServeMux, read func(http.ResponseWriter, *http.R
 	mux.HandleFunc("POST /api/masking/key", func(w http.ResponseWriter, r *http.Request) {
 		b, actor, ok := read(w, r)
 		if !ok {
+			return
+		}
+		// Rotating or dropping a key domain asks a fresh second factor (point 15).
+		if (b.Action == "rotate" || b.Action == "drop") && !stepUp(w, r) {
 			return
 		}
 		if b.Schema == "" {

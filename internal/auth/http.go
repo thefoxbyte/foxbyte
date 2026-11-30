@@ -142,6 +142,15 @@ func (s *Store) Authn(next http.Handler) http.Handler {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication required"})
 			return
 		}
+		// A console session of an account the policy requires a second factor
+		// of, with none set up, reaches only its own setting up (point 15).
+		// A key is not a session, and is not held.
+		if _, _, session := s.sessionUser(r); session && !mfaOpen(r) {
+			if err := s.MFAGate(u); err != nil {
+				writeJSON(w, http.StatusForbidden, map[string]any{"error": err.Error(), "mfa": "enrol"})
+				return
+			}
+		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey, u)))
 	})
 }
@@ -155,6 +164,7 @@ func (s *Store) MountPublic(mux *http.ServeMux) {
 	mux.HandleFunc("GET /auth/providers", s.handleProviders)
 	mux.HandleFunc("GET /auth/oauth/{provider}", s.handleOAuthStart)
 	mux.HandleFunc("GET /auth/oauth/{provider}/callback", s.handleOAuthCallback)
+	s.MountMFAPublic(mux)
 }
 
 // MountKeys registers API-key management (must be wrapped in Authn by the caller).
@@ -203,7 +213,7 @@ func (s *Store) handleRegister(w http.ResponseWriter, r *http.Request) {
 	s.Audit(EvRegister, u.Email, u.Email, clientIP(r), "web sign-up")
 	tok, _ := s.createSession(u.ID)
 	s.setCookie(w, tok)
-	writeJSON(w, http.StatusCreated, map[string]any{"user": u})
+	writeJSON(w, http.StatusCreated, map[string]any{"user": u, "mfa": map[string]any{"enrol": s.MFAGate(u) != nil}})
 }
 
 func (s *Store) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -224,9 +234,13 @@ func (s *Store) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	s.throttle.clear(acct)
 	s.Audit(EvLoginOK, u.Email, u.Email, clientIP(r), "password")
-	tok, _ := s.createSession(u.ID)
-	s.setCookie(w, tok)
-	writeJSON(w, http.StatusOK, map[string]any{"user": u})
+	// An account with a second factor gets a pending sign-in, not a session,
+	// until it gives one (mfa_http.go).
+	if s.signedIn(w, u) {
+		writeJSON(w, http.StatusOK, s.mfaAnswer(u))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"user": u, "mfa": map[string]any{"enrol": s.MFAGate(u) != nil}})
 }
 
 func (s *Store) handleLogout(w http.ResponseWriter, r *http.Request) {
@@ -239,7 +253,11 @@ func (s *Store) handleLogout(w http.ResponseWriter, r *http.Request) {
 
 func (s *Store) handleMe(w http.ResponseWriter, r *http.Request) {
 	if u, ok := s.userFromRequest(r); ok {
-		writeJSON(w, http.StatusOK, map[string]any{"user": u})
+		out := map[string]any{"user": u}
+		if _, _, session := s.sessionUser(r); session {
+			out["mfa"] = map[string]any{"enrol": s.MFAGate(u) != nil, "has": s.HasMFA(u)}
+		}
+		writeJSON(w, http.StatusOK, out)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"user": nil})

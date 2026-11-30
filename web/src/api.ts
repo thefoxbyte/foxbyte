@@ -92,7 +92,14 @@ export class ApiError extends Error {
   }
 }
 
-async function req(method: string, url: string, body?: unknown) {
+// A step-up (point 15): a sensitive action a console session may do only
+// after a fresh second factor. StepUpProvider registers how to ask for one;
+// a refused request is then sent again, once.
+type StepUpAsk = () => Promise<boolean>
+let stepUpAsk: StepUpAsk | null = null
+export function onStepUp(fn: StepUpAsk | null) { stepUpAsk = fn }
+
+async function req(method: string, url: string, body?: unknown, retried = false): Promise<unknown> {
   const r = await fetch(url, {
     method,
     credentials: 'include',
@@ -111,8 +118,15 @@ async function req(method: string, url: string, body?: unknown) {
   }
   if (!r.ok) {
     // Session expired mid-use → bounce to login (except when probing /auth/me).
-    if (r.status === 401 && !url.endsWith('/auth/me')) {
+    if (r.status === 401 && !url.endsWith('/auth/me') && !url.includes('/auth/mfa/') && !url.includes('/api/mfa/stepup')) {
       if (location.pathname !== '/login') location.assign('/login')
+    }
+    const d = data as { stepup?: boolean; mfa?: string }
+    if (r.status === 403 && d?.stepup && stepUpAsk && !retried) {
+      if (await stepUpAsk()) return req(method, url, body, true)
+    }
+    if (r.status === 403 && d?.mfa === 'enrol' && location.pathname !== '/security') {
+      location.assign('/security?enrol=1')
     }
     throw new ApiError(r.status, (data && (data as any).error) || `HTTP ${r.status}`)
   }
@@ -137,9 +151,12 @@ async function req(method: string, url: string, body?: unknown) {
 }
 
 // --- auth ---
-export const me = () => req('GET', `${API}/auth/me`) as Promise<{ user: User | null }>
+export const me = () => req('GET', `${API}/auth/me`) as Promise<{ user: User | null; mfa?: { enrol: boolean; has: boolean } }>
 export const providers = () => req('GET', `${API}/auth/providers`) as Promise<Providers>
-export const login = (email: string, password: string) => req('POST', `${API}/auth/login`, { email, password }) as Promise<{ user: User }>
+// A sign-in answers with the user, or, for an account with a second factor,
+// with the factors it may give (mfa.methods) and no session yet.
+export type SignInAnswer = { user?: User; mfa?: { methods?: string[]; enrol?: boolean } }
+export const login = (email: string, password: string) => req('POST', `${API}/auth/login`, { email, password }) as Promise<SignInAnswer>
 export const register = (email: string, password: string, setup_token?: string) => req('POST', `${API}/auth/register`, { email, password, setup_token }) as Promise<{ user: User }>
 export const logout = () => req('POST', `${API}/auth/logout`)
 export const oauthUrl = (provider: 'github' | 'google') => `${API}/auth/oauth/${provider}`
@@ -1613,3 +1630,30 @@ export const safeguardsUrl = `${API}/api/dpdp/evidence?download=1`
 export const getSafeguardDeclarations = () =>
   req('GET', `${API}/api/dpdp/declarations`) as Promise<{ items: SafeguardItem[]; declarations: VaultDeclaration[] }>
 export const declareSafeguard = (item: string, value: string) => req('POST', `${API}/api/dpdp/declarations`, { item, value }) as Promise<VaultDeclaration>
+
+// A second factor (point 15): an authenticator app (TOTP), passkeys, ten
+// recovery codes; the policy; the step-up; an admin's reset.
+export type Passkey = { id: string; name: string; created: string; lastUsed?: string }
+export type MFAStatus = { totp: boolean; since?: string; passkeys: Passkey[]; recovery: number; required: boolean; policy: string; methods: string[] }
+export type MFAPolicy = 'none' | 'admins' | 'grants' | 'everyone'
+export type AccountWithMFA = { id: number; email: string; created: number; keys: number; branches: number; mfa: MFAStatus }
+const mfaURL = `${API}/api/mfa`
+export const getMFA = () => req('GET', mfaURL) as Promise<MFAStatus>
+export const beginTOTP = () => req('POST', `${mfaURL}/totp`) as Promise<{ secret: string; uri: string }>
+export const confirmTOTP = (code: string) => req('POST', `${mfaURL}/totp/confirm`, { code }) as Promise<{ recovery: string[] }>
+export const removeTOTP = () => req('DELETE', `${mfaURL}/totp`) as Promise<MFAStatus>
+export const newRecoveryCodes = () => req('POST', `${mfaURL}/recovery`) as Promise<{ recovery: string[] }>
+export const passkeyBegin = () => req('POST', `${mfaURL}/passkeys/begin`) as Promise<unknown>
+export const passkeyFinish = (name: string, credential: unknown) =>
+  req('POST', `${mfaURL}/passkeys/finish?name=${encodeURIComponent(name)}`, credential) as Promise<{ passkey: Passkey; recovery?: string[] }>
+export const removePasskey = (id: string) => req('DELETE', `${mfaURL}/passkeys/${encodeURIComponent(id)}`) as Promise<MFAStatus>
+export const stepUp = (code: string) => req('POST', `${mfaURL}/stepup`, { code }) as Promise<{ until: string }>
+export const stepUpPasskeyBegin = () => req('POST', `${mfaURL}/stepup/passkey/begin`) as Promise<unknown>
+export const stepUpPasskeyFinish = (credential: unknown) => req('POST', `${mfaURL}/stepup/passkey/finish`, credential) as Promise<{ until: string }>
+export const getMFAPolicy = () => req('GET', `${mfaURL}/policy`) as Promise<{ policy: MFAPolicy }>
+export const setMFAPolicy = (policy: MFAPolicy, reason: string) => req('PUT', `${mfaURL}/policy`, { policy, reason }) as Promise<{ policy: MFAPolicy }>
+export const mfaVerify = (code: string) => req('POST', `${API}/auth/mfa/verify`, { code }) as Promise<{ user: User }>
+export const mfaPasskeyBegin = () => req('POST', `${API}/auth/mfa/passkey/begin`) as Promise<unknown>
+export const mfaPasskeyFinish = (credential: unknown) => req('POST', `${API}/auth/mfa/passkey/finish`, credential) as Promise<{ user: User }>
+export const listUsers = () => req('GET', `${API}/api/users`) as Promise<{ users: AccountWithMFA[] }>
+export const resetUserMFA = (id: number, reason: string) => req('POST', `${API}/api/users/${id}/mfa/reset`, { reason }) as Promise<{ reset: string }>

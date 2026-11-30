@@ -156,6 +156,20 @@ func own(r *http.Request, name string) error {
 	return nil
 }
 
+// stepUp asks a console session for a fresh second factor before a
+// sensitive action (point 15); a key, and an account the policy lets go
+// without one, pass. It answers the request when it refuses.
+func stepUp(w http.ResponseWriter, r *http.Request) bool {
+	if secLog == nil {
+		return true
+	}
+	if err := secLog.StepUp(r); err != nil {
+		auth.WriteStepUp(w, err)
+		return false
+	}
+	return true
+}
+
 // isAdmin reports whether the caller is an admin.
 func isAdmin(r *http.Request) bool {
 	u, _ := auth.UserFrom(r.Context())
@@ -212,7 +226,54 @@ func registerAccounts(mux *http.ServeMux, store *auth.Store) {
 			writeErr(w, 500, err)
 			return
 		}
-		writeJSON(w, 200, map[string]any{"users": list})
+		// Each with its second factors (point 15), for an admin's reset.
+		type withMFA struct {
+			auth.Account
+			MFA auth.MFAStatus `json:"mfa"`
+		}
+		out := make([]withMFA, 0, len(list))
+		for _, a := range list {
+			m := auth.MFAStatus{Passkeys: []auth.Passkey{}, Methods: []string{}}
+			if u, ok := store.UserByEmail(a.Email); ok {
+				m = store.MFAStatusOf(u)
+			}
+			out = append(out, withMFA{Account: a, MFA: m})
+		}
+		writeJSON(w, 200, map[string]any{"users": out})
+	})
+	// An admin's reset of someone's second factor (point 15): every factor and
+	// recovery code off, their sessions ended. A step-up first.
+	mux.HandleFunc("POST /api/users/{id}/mfa/reset", func(w http.ResponseWriter, r *http.Request) {
+		if !isAdmin(r) {
+			writeErr(w, 403, errors.New("only an admin may reset someone's second factor"))
+			return
+		}
+		if !stepUp(w, r) {
+			return
+		}
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil {
+			writeErr(w, 400, err)
+			return
+		}
+		var b struct{ Reason string }
+		_ = decode(r, &b)
+		if strings.TrimSpace(b.Reason) == "" {
+			writeErr(w, 400, errors.New("say why the second factor is reset (reason)"))
+			return
+		}
+		target, ok := store.UserByEmail(store.EmailOf(id))
+		if !ok {
+			writeErr(w, 404, errors.New("no such account"))
+			return
+		}
+		if err := store.ResetMFA(target); err != nil {
+			writeErr(w, 500, err)
+			return
+		}
+		me, _ := auth.UserFrom(r.Context())
+		store.Audit(auth.EvMFAReset, me.Email, target.Email, remoteIP(r), "reset by an admin: "+strings.TrimSpace(b.Reason))
+		writeJSON(w, 200, map[string]any{"reset": target.Email})
 	})
 	mux.HandleFunc("DELETE /api/users/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if !isAdmin(r) {

@@ -96,8 +96,12 @@ func (s *Store) handleOAuthCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Audit(EvLoginOK, u.Email, u.Email, clientIP(r), provider)
-	sess, _ := s.createSession(u.ID)
-	s.setCookie(w, sess)
+	// A provider's sign-in is a first factor here: an account with a second
+	// factor gives it on the console's sign-in page (point 15).
+	if s.signedIn(w, u) {
+		http.Redirect(w, r, s.cfg.WebOrigin+"/login?mfa=1", http.StatusFound)
+		return
+	}
 	http.Redirect(w, r, s.cfg.WebOrigin+"/dashboard", http.StatusFound)
 }
 

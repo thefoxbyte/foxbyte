@@ -70,14 +70,16 @@ type ReviewVaultGrant struct {
 
 // ReviewSummary is the counts a reader looks at first.
 type ReviewSummary struct {
-	Accounts  int `json:"accounts"`
-	Admins    int `json:"admins"`
-	Dormant   int `json:"dormant"`
-	Keys      int `json:"keys"`
-	AgentKeys int `json:"agentKeys"`
-	StaleKeys int `json:"staleKeys"`
-	Branches  int `json:"branches"`
-	Unowned   int `json:"unowned"`
+	Accounts int `json:"accounts"`
+	Admins   int `json:"admins"`
+	// AdminsNoMFA counts the admins with no second factor (point 15).
+	AdminsNoMFA int `json:"adminsNoMfa"`
+	Dormant     int `json:"dormant"`
+	Keys        int `json:"keys"`
+	AgentKeys   int `json:"agentKeys"`
+	StaleKeys   int `json:"staleKeys"`
+	Branches    int `json:"branches"`
+	Unowned     int `json:"unowned"`
 	// Applications registered, and how many of them a reviewer should look
 	// at (they have findings).
 	Applications    int `json:"applications"`
@@ -106,7 +108,10 @@ type ReviewAccount struct {
 	Unmasked string `json:"unmasked"`
 	// Vault says what it may do in the vault (point 13.2): use or
 	// detokenise, on which kinds; "" for nothing.
-	Vault      string     `json:"vault"`
+	Vault string `json:"vault"`
+	// MFA says which second factors it has (point 15): "authenticator app",
+	// "passkey", both, or "" for none.
+	MFA        string     `json:"mfa"`
 	LastSignIn *time.Time `json:"lastSignIn"`
 	LastKeyUse *time.Time `json:"lastKeyUse"`
 	LastQuery  *time.Time `json:"lastQuery"`
@@ -233,11 +238,11 @@ func (r Review) CSV(section string, w io.Writer) error {
 	switch section {
 	case "accounts":
 		rows = append(rows, []string{"email", "created", "admin", "reaches", "owns", "override_on", "keys", "unmasked",
-			"last_sign_in", "last_key_use", "last_query", "last_active", "dormant"})
+			"last_sign_in", "last_key_use", "last_query", "last_active", "dormant", "second_factor"})
 		for _, a := range r.Accounts {
 			rows = append(rows, []string{a.Email, a.Created.UTC().Format(time.RFC3339), yes(a.Admin), a.Reaches,
 				strings.Join(a.Owns, " "), strings.Join(a.OverrideOn, " "), strconv.Itoa(a.Keys), a.Unmasked,
-				when(a.LastSignIn), when(a.LastKeyUse), when(a.LastQuery), when(a.LastActive), yes(a.Dormant)})
+				when(a.LastSignIn), when(a.LastKeyUse), when(a.LastQuery), when(a.LastActive), yes(a.Dormant), a.MFA})
 		}
 	case "keys":
 		rows = append(rows, []string{"id", "name", "prefix", "owner", "kind", "identity", "reach", "created", "last_used",
