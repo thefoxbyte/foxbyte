@@ -306,7 +306,17 @@ Agent Branch API:
                        to one branch limits the server to that branch
 
 Auth (admin):
-  user create <email>            Create an account (prompts for a password)
+  user create <email> [--sso]    Create an account (prompts for a password; --sso: none, it signs in
+                                 through the company's provider only)
+  user mfa status [<email>] | reset <email> --reason "…"
+                                 Accounts' second factors; take one's off when it is lost
+  mfa policy [none|admins|grants|everyone] --reason "…"
+                                 Who must have a second factor (admins by default)
+  sso oidc set <name> --issuer <url> --client-id <id> --domains <a.com,…> --reason "…"
+                                 Sign in through the company's OpenID Connect provider (Enterprise;
+                                 the client secret on standard input)
+  sso oidc show [<name>] | off <name> --reason "…"
+                                 The providers and their redirect addresses, or remove one
   user passwd <email>            Set a new password when one is forgotten — a password cannot be
                                  recovered, only replaced. Signs that account out everywhere.
   user list | delete <email>     List accounts, or delete one (its security-log events get a pseudonym)
@@ -626,6 +636,8 @@ func main() {
 		userCmd(os.Args[2:])
 	case "mfa":
 		mfaCmd(os.Args[2:])
+	case "sso":
+		ssoCmd(os.Args[2:])
 	case "setup-token":
 		setupTokenCmd()
 	case "audit":
@@ -1638,7 +1650,7 @@ func accountOwnsBranch(name string) bool {
 // userCmd is `fox user`: accounts, for whoever runs the engine (audit v2 G16).
 func userCmd(args []string) {
 	usage := func() {
-		fmt.Printf("usage: %[1]s user create <email>\n       %[1]s user list\n       %[1]s user passwd <email>\n       %[1]s user delete <email>\n       %[1]s user mfa status [<email>] | reset <email> --reason \"…\"\n", brand.CLI)
+		fmt.Printf("usage: %[1]s user create <email> [--sso]\n       %[1]s user list\n       %[1]s user passwd <email>\n       %[1]s user delete <email>\n       %[1]s user mfa status [<email>] | reset <email> --reason \"…\"\n", brand.CLI)
 		os.Exit(2)
 	}
 	if len(args) == 0 {
@@ -1651,7 +1663,11 @@ func userCmd(args []string) {
 		if len(args) < 2 {
 			usage()
 		}
-		must(userCreate(args[1]))
+		ps := positionals(args[1:])
+		if len(ps) == 0 {
+			usage()
+		}
+		must(userCreate(ps[0], hasFlag(args, "--sso")))
 	case "list":
 		list, err := openStore().ListAccounts()
 		must(err)
@@ -1715,24 +1731,37 @@ func refuseIfAccountsAreACopy(what string) error {
 		"here within seconds (`%s ha status` says how current this copy is)", what, brand.CLI)
 }
 
-func userCreate(email string) error {
+// userCreate makes an account. With sso it has no password: it signs in
+// through the company's provider, whose domains its email must be in
+// (point 14.1).
+func userCreate(email string, sso bool) error {
 	// Said before the password is asked for rather than after it is typed.
 	if err := refuseIfAccountsAreACopy("an account made"); err != nil {
 		return err
 	}
-	fmt.Print("password (min 8 chars): ")
-	line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
-	pw := strings.TrimSpace(line)
-	if len(pw) < 8 {
-		return fmt.Errorf("password must be at least 8 characters")
+	pw := ""
+	if !sso {
+		fmt.Print("password (min 8 chars): ")
+		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+		pw = strings.TrimSpace(line)
+		if len(pw) < 8 {
+			return fmt.Errorf("password must be at least 8 characters")
+		}
 	}
 	st := openStore()
 	u, err := st.CreateUser(email, pw)
 	if err != nil {
 		return err
 	}
-	st.Audit(auth.EvRegister, cliActor(), u.Email, "", "fox user create")
+	how := "fox user create"
+	if sso {
+		how += " --sso (no password)"
+	}
+	st.Audit(auth.EvRegister, cliActor(), u.Email, "", how)
 	fmt.Printf("created user %s (id %d)\n", u.Email, u.ID)
+	if sso {
+		fmt.Printf("it has no password: it signs in through a provider whose domains include its email (%s sso oidc show)\n", brand.CLI)
+	}
 	return nil
 }
 

@@ -35,6 +35,7 @@ import PipelineEditor from './pages/PipelineEditor'
 import { ConfirmProvider } from './confirm'
 import { StepUpProvider } from './components/StepUp'
 import Security from './pages/Security'
+import SSO from './pages/SSO'
 import Dashboard from './pages/Dashboard'
 import Console from './pages/Console'
 import Login from './pages/Login'
@@ -156,6 +157,7 @@ const router = createBrowserRouter([
       { path: 'console', element: <Console /> },
       { path: 'keys', element: <ApiKeys /> },
       { path: 'security', element: <Security /> },
+      { path: 'sso', element: <SSO /> },
       { path: 'license', element: <LicensePage /> },
     ],
   },

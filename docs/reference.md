@@ -782,6 +782,11 @@ fox user list | delete <email>     # accounts: list, delete
 fox user mfa status [<email>]      # second factors: an authenticator app, passkeys, recovery codes left
 fox user mfa reset <email> --reason "…"   # lost a second factor: take them all off (on the machine)
 fox mfa policy [none|admins|grants|everyone] --reason "…"   # who must have one (admins by default)
+fox user create <email> --sso      # an account with no password, for sign-in through the company's provider
+fox sso oidc set <name> --issuer <url> --client-id <id> --domains <a.com,b.com> [--label "…"] [--no-trust-mfa] [--keep-secret] --reason "…"
+                                   # Enterprise: the client secret on standard input
+fox sso oidc show [<name>] [--json]   # the providers, and the redirect address to register with each
+fox sso oidc off <name> --reason "…"
 ```
 
 **A second factor.** In every edition, a console sign-in can ask for a second
@@ -808,6 +813,28 @@ second factor, so nobody is locked out. The authenticator secrets are kept
 encrypted, with a key in the state directory (`mfa.key`); an HA peer needs the
 same file to check their codes (passkeys and recovery codes work there without
 it).
+
+**Single sign-on (Enterprise).** Staff can sign in through the company's own
+identity provider, by OpenID Connect: Okta, Microsoft Entra ID, Keycloak,
+ADFS, Google Workspace, or any other, self-hosted ones included. An admin adds
+it with its issuer, client id and secret, and the email domains it signs in
+(`fox sso oidc set`, or the console's **Single sign-on** page), and registers
+the redirect address it prints with the provider. The sign-in page then offers
+"Sign in with …". The code flow uses PKCE and a nonce; the ID token's signature,
+issuer, audience and expiry are checked. The secret is kept encrypted with the
+authenticator secrets' key (`mfa.key`). Plain http is allowed only to an issuer
+on this machine; `FOX_SSO_CA_FILE` adds a company certificate authority (PEM).
+
+Only an account an admin made signs in through a provider: nobody gets an
+account by signing in. Make one with `fox user create <email> --sso` (no
+password) or as usual. Its email must be in the provider's domains, and the
+first time the provider must say the email is verified (`email_verified`, or
+Entra's `xms_edov`); the account is then joined to the provider, which the
+security log records. Passwords keep working as the fallback. If the
+provider's token says a second factor was used (its `amr`), FoxByte does not
+ask for its own at sign-in, unless the provider is set with `--no-trust-mfa`;
+a step-up is always FoxByte's own second factor. Removing a provider leaves
+its accounts; they sign in another way.
 
 **Giving a key to an AI agent?** Mint an agent key (`--agent`, or "for an AI agent"
 on the console's Keys page). It opens your branches through the Gateway, but as an

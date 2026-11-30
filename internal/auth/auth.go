@@ -247,6 +247,10 @@ func initSchemaOnce(db *sql.DB) error {
 		_, _ = conn.ExecContext(ctx, "ROLLBACK")
 		return err
 	}
+	if _, err := conn.ExecContext(ctx, ssoSchema); err != nil {
+		_, _ = conn.ExecContext(ctx, "ROLLBACK")
+		return err
+	}
 	if err := migrate(ctx, conn); err != nil {
 		_, _ = conn.ExecContext(ctx, "ROLLBACK")
 		return err
@@ -538,7 +542,17 @@ func (s *Store) createSession(userID int64) (string, error) {
 	tok := randToken(24)
 	_, err := s.db.Exec(`INSERT INTO sessions(token, user_id, expires) VALUES(?,?,?)`,
 		hashKey(tok), userID, time.Now().Add(sessionTTL).Unix())
+	if err == nil {
+		s.pruneSessionState()
+	}
 	return tok, err
+}
+
+// pruneSessionState drops what was kept about sessions that are gone: their
+// second factor (point 15) and the provider they came through (point 14).
+func (s *Store) pruneSessionState() {
+	_, _ = s.db.Exec(`DELETE FROM session_mfa WHERE token NOT IN (SELECT token FROM sessions)`)
+	_, _ = s.db.Exec(`DELETE FROM session_sso WHERE token NOT IN (SELECT token FROM sessions)`)
 }
 
 func (s *Store) userBySession(tok string) (User, bool) {

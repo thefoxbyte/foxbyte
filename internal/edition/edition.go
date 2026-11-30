@@ -52,6 +52,10 @@ const (
 	// personal data, why it is held, whose it is and for how long (11.1).
 	// Entries already recorded can be read in every edition.
 	DPDP Feature = "dpdp"
+	// SSO is single sign-on through the company's own identity provider
+	// (point 14): OpenID Connect first. Password sign-in and second factors
+	// stay in every edition.
+	SSO Feature = "sso"
 )
 
 // descriptions are used in refusals, so each one says what the user is missing
@@ -70,6 +74,7 @@ var descriptions = map[Feature]string{
 	Masking:      "masking personal data",
 	Vault:        "the vault for sensitive values",
 	DPDP:         "the DPDP compliance manager",
+	SSO:          "single sign-on",
 }
 
 // Describe names a feature in a sentence. An unknown feature describes itself,

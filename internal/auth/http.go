@@ -145,7 +145,9 @@ func (s *Store) Authn(next http.Handler) http.Handler {
 		// A console session of an account the policy requires a second factor
 		// of, with none set up, reaches only its own setting up (point 15).
 		// A key is not a session, and is not held.
-		if _, _, session := s.sessionUser(r); session && !mfaOpen(r) {
+		// A sign-in the company's provider gave its own second factor to is
+		// not held (point 14.1): a step-up still asks for FoxByte's.
+		if _, tok, session := s.sessionUser(r); session && !mfaOpen(r) && !s.providerMFA(tok) {
 			if err := s.MFAGate(u); err != nil {
 				writeJSON(w, http.StatusForbidden, map[string]any{"error": err.Error(), "mfa": "enrol"})
 				return
@@ -165,6 +167,7 @@ func (s *Store) MountPublic(mux *http.ServeMux) {
 	mux.HandleFunc("GET /auth/oauth/{provider}", s.handleOAuthStart)
 	mux.HandleFunc("GET /auth/oauth/{provider}/callback", s.handleOAuthCallback)
 	s.MountMFAPublic(mux)
+	s.MountSSOPublic(mux)
 }
 
 // MountKeys registers API-key management (must be wrapped in Authn by the caller).
@@ -272,6 +275,8 @@ func (s *Store) handleProviders(w http.ResponseWriter, r *http.Request) {
 		// setup token) or because sign-up is open. setup: this is the first one.
 		"signup": s.cfg.SignupOpen || setup,
 		"setup":  setup,
+		// The company's own sign-in providers (point 14.1), by name and label.
+		"sso": s.ssoPublic(),
 	})
 }
 

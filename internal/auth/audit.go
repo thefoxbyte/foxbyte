@@ -257,13 +257,19 @@ const (
 	// A second factor (point 15): set up or removed, given at sign-in or for
 	// a step-up (and which kind), refused, reset by an admin or the operator,
 	// and the policy changed. Never a code or a secret.
-	EvMFAEnrolled      = "mfa.enrolled"
-	EvMFARemoved       = "mfa.removed"
-	EvMFAOK            = "mfa.ok"
-	EvMFAFailed        = "mfa.failed"
-	EvMFAReset         = "mfa.reset"
-	EvMFAPolicy        = "mfa.policy"
-	EvMFARecovery      = "mfa.recovery_codes"
+	EvMFAEnrolled = "mfa.enrolled"
+	EvMFARemoved  = "mfa.removed"
+	EvMFAOK       = "mfa.ok"
+	EvMFAFailed   = "mfa.failed"
+	EvMFAReset    = "mfa.reset"
+	EvMFAPolicy   = "mfa.policy"
+	EvMFARecovery = "mfa.recovery_codes"
+	// Single sign-on (point 14.1): a provider added, changed or removed; an
+	// account joined to a provider by its verified email; a sign-in refused,
+	// and why. A sign-in through one is a login.ok naming it.
+	EvSSOProvider      = "sso.provider"
+	EvSSOLinked        = "sso.linked"
+	EvSSORefused       = "sso.refused"
 	EvSafeguardDeclare = "safeguards.declare"
 )
 

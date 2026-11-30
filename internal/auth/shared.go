@@ -139,6 +139,9 @@ var mirrored = []mirror{
 	{table: "mfa_totp", cols: []string{"user_id", "sealed", "confirmed", "created", "last_step"}, pk: []string{"user_id"}, optional: true, volatile: []string{"last_step"}},
 	{table: "mfa_recovery", cols: []string{"user_id", "code_hash", "created", "used"}, pk: []string{"user_id", "code_hash"}, optional: true},
 	{table: "mfa_passkeys", cols: []string{"id", "user_id", "name", "credential", "created", "last_used"}, pk: []string{"id"}, optional: true, volatile: []string{"last_used"}},
+	// Single sign-on's providers (point 14.1), their client secrets sealed
+	// as the authenticator secrets are. Optional, as above.
+	{table: "sso_providers", cols: []string{"name", "label", "issuer", "client_id", "sealed", "domains", "trust_mfa", "created", "updated", "updated_by"}, pk: []string{"name"}, optional: true},
 }
 
 // sharedDoc is what crosses between machines.

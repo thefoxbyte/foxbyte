@@ -4108,6 +4108,52 @@ paths:
         "404": { description: No such account. }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
+  /api/sso/providers:
+    get:
+      tags: [auth]
+      summary: "The company's sign-in providers (point 14.1; admins): each one's issuer, client id, domains, whether its second factor is trusted, and the redirect address to register with it. Never a secret."
+      responses:
+        "200":
+          description: "The providers, whether single sign-on is available here (the licence's sso feature), and the redirect addresses' base."
+          content: { application/json: { schema: { type: object } } }
+        "403": { description: Not an admin. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/sso/providers/{name}:
+    put:
+      tags: [auth]
+      summary: "Add or change a provider ({label, issuer, clientId, secret, domains, trustMfa, reason}); the issuer's configuration is read first. Enterprise; admins; a step-up. An empty secret keeps the stored one."
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,31}$" } }
+      requestBody:
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "200":
+          description: Changed.
+          content: { application/json: { schema: { type: object } } }
+        "201":
+          description: Added.
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: "Not a provider that can be kept (name, issuer, domains, a new one with no secret), its configuration could not be read, or no reason." }
+        "402": { description: "Single sign-on needs FoxByte's Enterprise licence (its sso feature)." }
+        "403": { description: "Not an admin, a step-up is needed ({stepup: true}), or the policy requires a second factor first ({mfa: enrol})." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    delete:
+      tags: [auth]
+      summary: "Remove a provider ({reason}): its accounts stay and sign in another way; their joins to it go (admins; a step-up)."
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "200":
+          description: Removed.
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: No reason. }
+        "403": { description: "Not an admin, or a step-up is needed ({stepup: true})." }
+        "404": { description: No such provider. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
   /auth/login:
     post:
       tags: [auth]
@@ -4189,6 +4235,26 @@ paths:
         - { name: provider, in: path, required: true, schema: { type: string, enum: [github, google] } }
       responses:
         "302": { description: Redirect back to the web console. }
+
+  /auth/sso/{name}:
+    get:
+      tags: [auth]
+      security: []
+      summary: "Sign in through the company's provider (point 14.1): the browser goes to it, with PKCE and a nonce."
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string } }
+      responses:
+        "302": { description: "To the provider; or back to the sign-in page with ?sso=off (no licence) or ?sso=unknown." }
+
+  /auth/sso/{name}/callback:
+    get:
+      tags: [auth]
+      security: []
+      summary: "Where the provider sends the browser back. Signs in only an account an admin made, its email in the provider's domains; joins it by an email the provider verified. The provider's second factor is trusted when its token says one was used (amr) and the provider is set to trust it; otherwise an account with a factor gives it on the sign-in page."
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string } }
+      responses:
+        "302": { description: "To the dashboard; to /login?mfa=1 for the second factor; or to /login?sso=state|failed|domain|unverified|no-account." }
 
   /agents:
     get:
