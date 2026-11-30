@@ -9,6 +9,7 @@ import {
 import { useBranches } from '../useBranches'
 import { useFeatures, why } from '../features'
 import { useConfirm } from '../confirm'
+import { useLatest } from '../useLatest'
 
 // Realtime, as a place rather than a viewer.
 //
@@ -80,10 +81,13 @@ function Activity({ branch, licensed }: { branch: string; licensed: boolean }) {
   const [cost, setCost] = useState('')
   const [maxSubs, setMaxSubs] = useState(0)
   const [missing, setMissing] = useState(false)
+  const latest = useLatest()
 
   const load = useCallback(async () => {
+    const current = latest()
     try {
       const r = await getRealtimeActivity(branch)
+      if (!current()) return
       if (!r?.activity) throw new Error('no activity in the response')
       setA(r.activity)
       setCost(r.cost ?? '')
@@ -93,10 +97,11 @@ function Activity({ branch, licensed }: { branch: string; licensed: boolean }) {
       // Quiet on purpose. The licence and the not-set-up cases are already
       // explained by the Tables panel below, and a second copy of the same
       // sentence on the same screen is noise.
+      if (!current()) return
       setA(null)
       setMissing(true)
     }
-  }, [branch])
+  }, [branch, latest])
 
   useEffect(() => { if (licensed) void load() }, [load, licensed])
 
@@ -197,12 +202,15 @@ function Tables({ branch, licensed, edition }: {
   // single command away — kept apart from err so it can be said differently.
   const [setup, setSetup] = useState('')
   const [busy, setBusy] = useState('')
+  const latest = useLatest()
 
   const load = useCallback(async () => {
+    const current = latest()
     setErr('')
     setSetup('')
     try {
       const r = await listRealtimeTables(branch)
+      if (!current()) return
       // Checked rather than trusted. `rows` is rendered with `rows.length`, so
       // anything that is not an array crashes the page — and the engine is not
       // the only thing that can answer: a route missing from this build falls
@@ -212,6 +220,7 @@ function Tables({ branch, licensed, edition }: {
       setRows(Array.isArray(r?.tables) ? r.tables : [])
       setWithheld(typeof r?.withheld === 'number' ? r.withheld : 0)
     } catch (e) {
+      if (!current()) return
       setRows([])
       if (e instanceof ApiError && e.status === 409) {
         setSetup(e.message)
@@ -226,7 +235,7 @@ function Tables({ branch, licensed, edition }: {
         setErr((e as Error).message)
       }
     }
-  }, [branch])
+  }, [branch, latest])
 
   useEffect(() => { if (licensed) void load() }, [load, licensed])
 
@@ -424,13 +433,15 @@ function Keys({ branch, licensed }: { branch: string; licensed: boolean }) {
   const [url, setUrl] = useState('')
   const [err, setErr] = useState('')
   const [copied, setCopied] = useState(false)
+  const latest = useLatest()
 
   const load = useCallback(async () => {
+    const current = latest()
     try {
       const r = await listRealtimeKeys(branch)
-      setKeys(Array.isArray(r?.keys) ? r.keys : [])
-    } catch { setKeys([]) }
-  }, [branch])
+      if (current()) setKeys(Array.isArray(r?.keys) ? r.keys : [])
+    } catch { if (current()) setKeys([]) }
+  }, [branch, latest])
 
   // A branch change must not leave the previous branch's connection string on
   // screen: it is a secret, and it is the wrong one.

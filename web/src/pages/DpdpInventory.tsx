@@ -8,6 +8,7 @@ import {
 import { useConfirm } from '../confirm'
 import { useFeatures, why } from '../features'
 import { useBranches } from '../useBranches'
+import { useLatest } from '../useLatest'
 
 // The DPDP personal-data inventory (point 11.1). Every table holding personal
 // data a reviewer confirmed on the Personal data page, with its entry: the
@@ -40,12 +41,14 @@ export default function DpdpInventory() {
   const { can, edition } = useFeatures()
   const confirm = useConfirm()
 
+  const latest = useLatest()
   const load = useCallback(async () => {
+    const current = latest()
     setLoading(true); setErr('')
-    try { setInv(await getDPDPInventory(branch)) }
-    catch (e) { setInv(null); setErr((e as Error).message) }
-    finally { setLoading(false) }
-  }, [branch])
+    try { const r = await getDPDPInventory(branch); if (current()) setInv(r) }
+    catch (e) { if (current()) { setInv(null); setErr((e as Error).message) } }
+    finally { if (current()) setLoading(false) }
+  }, [branch, latest])
   useEffect(() => { setEditing(null); setHistory(null); load() }, [load])
 
   const save = async (e: DPDPEntry) => {

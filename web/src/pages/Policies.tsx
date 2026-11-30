@@ -6,6 +6,7 @@ import {
 } from '../api'
 import { useBranches } from '../useBranches'
 import { useFeatures, why } from '../features'
+import { useLatest } from '../useLatest'
 
 // Blackbox policy gate: rules checked on every schema change before it runs.
 // A warn rule lets the change through with a notice (SQLSTATE BBX02); a block
@@ -34,9 +35,11 @@ export default function Policies() {
 
   const { branches, branchesError } = useBranches()
 
+  const latestAdmins = useLatest()
   const loadAdmins = useCallback(async () => {
-    try { setAdmins(await getAdmins(branch)) } catch { setAdmins(null) }
-  }, [branch])
+    const current = latestAdmins()
+    try { const a = await getAdmins(branch); if (current()) setAdmins(a) } catch { if (current()) setAdmins(null) }
+  }, [branch, latestAdmins])
   useEffect(() => { setAdmins(null); setNewAdmin(''); loadAdmins() }, [loadAdmins])
 
   const load = useCallback(async () => {

@@ -4,6 +4,7 @@ import { applyHardeningFix, applyHardeningProfile, getHardening, hardeningJsonUr
 import { useConfirm } from '../confirm'
 import { useFeatures, why } from '../features'
 import { useBranches } from '../useBranches'
+import { useLatest } from '../useLatest'
 
 // The hardening report (point 3.2): how a branch's PostgreSQL, and the install
 // around it, stand against FoxByte's hardening checks. Pass, fail, manual (a
@@ -39,12 +40,14 @@ export default function Hardening() {
   const { can, edition } = useFeatures()
   const fixing = can('hardening')
 
+  const latest = useLatest()
   const load = useCallback(async (b: string) => {
+    const current = latest()
     setBusy(true); setErr('')
-    try { setReport(await getHardening(b)) }
-    catch (e) { setReport(null); setErr((e as Error).message) }
-    finally { setBusy(false) }
-  }, [])
+    try { const r = await getHardening(b); if (current()) setReport(r) }
+    catch (e) { if (current()) { setReport(null); setErr((e as Error).message) } }
+    finally { if (current()) setBusy(false) }
+  }, [latest])
   useEffect(() => { load('main') }, [load])
 
   const fix = async (c: HardeningCheck) => {

@@ -59,6 +59,25 @@ describe('Aadhaar exposure page', () => {
   })
   afterEach(cleanup)
 
+  // The UI suite's flake (aadhaar.spec.ts): main's report, asked for first and
+  // answering last, replaced the report of the branch picked.
+  it('keeps the branch picked when main answers last', async () => {
+    let answerMain!: (r: AadhaarReport) => void
+    vi.mocked(getAadhaar).mockImplementation(b => b === 'main'
+      ? new Promise<AadhaarReport>(r => { answerMain = r })
+      : Promise.resolve({ ...report, branch: 'dev', columns: [{ ...report.columns![0], table: 'dev_only' }] }))
+    page()
+    const picker = await screen.findByLabelText('Branch')
+    await waitFor(() => expect(picker.querySelectorAll('option').length).toBe(2))
+    fireEvent.change(picker, { target: { value: 'dev' } })
+    expect(await screen.findByText('public.dev_only.aadhaar')).toBeTruthy()
+    answerMain(report)
+    await new Promise(r => setTimeout(r, 20))
+    const cols = screen.getByRole('table', { name: 'Aadhaar by column' })
+    expect(cols.textContent).toContain('public.dev_only.aadhaar')
+    expect(cols.textContent).not.toContain('public.customers.aadhaar')
+  })
+
   it('says a branch has no report yet', async () => {
     vi.mocked(getAadhaar).mockResolvedValue({ branch: 'main', run: null, columns: [], people: [], peopleListed: 0, gone: 0 })
     page()
