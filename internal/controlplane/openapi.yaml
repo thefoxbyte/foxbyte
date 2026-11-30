@@ -4332,6 +4332,101 @@ paths:
         "403": { description: "Not an admin, or no gdpr feature." }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
+  /api/privacy/requests:
+    get:
+      tags: [dpdp]
+      summary: "A person's restrictions and corrections (point 16.3; admins): each one's refs (last four characters), ground, places and what it did on each branch. Never a value."
+      responses:
+        "200":
+          description: Done.
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: "Not one that can be done, or no reason." }
+        "403": { description: "Not an admin, not licensed, or a step-up is needed ({stepup: true})." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/privacy/requests/{id}:
+    get:
+      tags: [dpdp]
+      summary: "One request (admins)."
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: Done.
+          content: { application/json: { schema: { type: object } } }
+        "404": { description: No such request. }
+        "400": { description: "Not one that can be done, or no reason." }
+        "403": { description: "Not an admin, not licensed, or a step-up is needed ({stepup: true})." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/privacy/restrictions:
+    post:
+      tags: [dpdp]
+      summary: "Restrict a person's rows on main and every branch ({values, ground: 18a|18b|18c|18d, note}; GDPR Art. 18): a restrictive row-level policy, forced, on each table holding them; no SQL session reads or changes them (admins; the gdpr feature)."
+      requestBody:
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "200":
+          description: Done.
+          content: { application/json: { schema: { type: object } } }
+        "201":
+          description: Made.
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: "Not one that can be done, or no reason." }
+        "403": { description: "Not an admin, not licensed, or a step-up is needed ({stepup: true})." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/privacy/requests/{id}/lift:
+    post:
+      tags: [dpdp]
+      summary: "Lift a restriction on every branch ({reason}); a table's row security is put back as it was once none of its rows is restricted (admins)."
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "200":
+          description: Done.
+          content: { application/json: { schema: { type: object } } }
+        "404": { description: No such request. }
+        "400": { description: "Not one that can be done, or no reason." }
+        "403": { description: "Not an admin, not licensed, or a step-up is needed ({stepup: true})." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/privacy/requests/{id}/export:
+    post:
+      tags: [dpdp]
+      summary: "Read a restriction's rows for a use Article 18(2) allows ({ground: consent|claims|rights|public-interest, reason, branch, format: json|csv}), as FoxByte, recorded (admins; a step-up)."
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "200":
+          description: Done.
+          content: { application/json: { schema: { type: object } } }
+        "404": { description: No such request. }
+        "400": { description: "Not one that can be done, or no reason." }
+        "403": { description: "Not an admin, not licensed, or a step-up is needed ({stepup: true})." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/privacy/rectifications:
+    post:
+      tags: [dpdp]
+      summary: "Correct a person's rows on main and every branch ({values, sets: [\"schema.table.column=value\"], note}; GDPR Art. 16, DPDP s.12). Neither value is kept (admins; the licence of the install's laws)."
+      requestBody:
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "200":
+          description: Done.
+          content: { application/json: { schema: { type: object } } }
+        "201":
+          description: Applied.
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: "Not one that can be done, or no reason." }
+        "403": { description: "Not an admin, not licensed, or a step-up is needed ({stepup: true})." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
   /api/branches/{name}/privacy/record:
     get:
       tags: [dpdp]

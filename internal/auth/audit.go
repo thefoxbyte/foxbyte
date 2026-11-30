@@ -287,7 +287,14 @@ const (
 	EvPrivacyController = "privacy.controller"
 	EvPrivacyRecord     = "privacy.record"
 	EvPrivacyAccess     = "privacy.access"
-	EvSafeguardDeclare  = "safeguards.declare"
+	// A person's restriction and correction (point 16.3): made, lifted, an
+	// Article 18(2) read of restricted rows, and a correction applied. The
+	// values' last four characters and counts; never a value, old or new.
+	EvPrivacyRestrict  = "privacy.restrict"
+	EvPrivacyLift      = "privacy.lift"
+	EvPrivacyRead18    = "privacy.restricted_read"
+	EvPrivacyRectify   = "privacy.rectify"
+	EvSafeguardDeclare = "safeguards.declare"
 )
 
 // LicenseKindPrefix is what every licence event kind starts with. The licence

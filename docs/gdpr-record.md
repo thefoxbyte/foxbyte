@@ -68,8 +68,46 @@ database, Art. 15(1)(e)–(h) (the right to complain, the source of data not
 collected from the person, automated decisions), and the month the controller
 has to answer (Art. 12(3)).
 
+## Restriction and correction (16.3)
+
+Decided 1 Dec 2026: both apply on main and every branch, as an erasure does;
+branches made later carry them, and a branch that cannot be reached is listed.
+
+**Restriction (Art. 18).** `fox privacy restrict --value … --ground 18a|18b|18c|18d`
+(Art. 18(1)(a)–(d)): the person's rows, found as an erasure finds them, are kept
+by key in each branch (`bb.restricted_rows`), and each table holding them gets a
+RESTRICTIVE row-level policy, with row security FORCEd so the table's owner is
+held too. No SQL session then reads, updates or deletes them, whatever its role;
+only FoxByte's own superuser connection does. A table with no row security before
+also gets a permissive policy letting every other row through; a table with
+policies of its own keeps them, and the restriction only narrows them. The
+policy's check is a SECURITY DEFINER function, alone in the schema `bb_rls` so
+that every role can reach it without reaching anything else of FoxByte's. A table
+whose rows cannot be named (no primary key or replica identity) is listed as not
+restricted.
+
+The use Article 18(2) allows (the person's consent, legal claims, protecting
+another person's rights, important public interest) is through FoxByte alone:
+`fox privacy restriction export <id> --ground consent|claims|rights|public-interest
+--reason "…"` (the API asks a step-up), recorded with who, when, the ground and
+the reason (`privacy.restricted_read`). `fox privacy restriction lift <id>
+--reason "…"` lifts it on every branch (Art. 18(3): the person is told first); a
+table's row security is put back as it was once none of its rows is restricted.
+
+**Correction (Art. 16; the DPDP Act's s.12).** `fox privacy rectify --value …
+--set schema.table.column=value`: the column of the person's rows, on main and
+every branch. A key column is not corrected here (it names the row).
+
+Neither keeps a value: a request has the values' last four characters, the
+ground, the places and the counts; not the value the person was found by, nor a
+correction's old or new value.
+
+Limits: a superuser connection (FoxByte's own) is not held, by design; a
+partition queried directly rather than through its parent is not held; a masked
+reader (point 7) reads masks, which hold no real value; the Blackbox keeps a
+corrected row's history, as it keeps every change.
+
 ## Still to come
 
-16.3 rectification and restriction (Arts. 16, 18), 16.4 erasure and retention on
-the GDPR's terms (Arts. 17, 5(1)(e)), and 16.5 security of processing and the
-breach register (Arts. 32–34).
+16.4 erasure and retention on the GDPR's terms (Arts. 17, 5(1)(e)), and 16.5
+security of processing and the breach register (Arts. 32–34).

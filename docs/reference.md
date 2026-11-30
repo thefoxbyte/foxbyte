@@ -754,6 +754,10 @@ fox dpdp set public.patients --gdpr-basis 6b --special health --gdpr-condition 9
 fox privacy controller --name "Acme EU GmbH" --dpo dpo@acme.example --measures "…" --reason "…"
 fox privacy record [--json | --csv]       # the GDPR's record of processing activities (Article 30)
 fox privacy access --value email:asha@example.in [--csv] > asha.json   # a person's rows: access and portability
+fox privacy restrict --value email:asha@example.in --ground 18a [--note "…"]   # GDPR Art. 18, main and every branch
+fox privacy restriction [list] | show <id> | lift <id> --reason "…"
+fox privacy restriction export <id> --ground claims --reason "…" [--branch b] [--csv]   # an Art. 18(2) use, recorded
+fox privacy rectify --value email:asha@example.in --set 'public.customers.phone=+91 98765 43210'   # Art. 16; DPDP s.12
 ```
 
 The inventory is built from the places `fox pii` review confirmed. Each table
@@ -788,6 +792,13 @@ DPDP Act's s.11); nothing is kept but each value's last four characters and the
 counts in the security log. The console's **Privacy** page does all three.
 FoxByte helps with the GDPR; it does not make anyone compliant.
 [gdpr-record.md](gdpr-record.md) gives each word's article.
+
+**Restriction and correction.** `fox privacy restrict` finds a person's rows as
+an erasure does, on main and every branch, and hides them from every SQL
+session, table owners included, by a forced row-level policy; only FoxByte reads
+them, for a use Article 18(2) allows (`fox privacy restriction export`, with its
+ground, recorded), until `lift`. `fox privacy rectify` sets a column of their rows
+on main and every branch. Neither keeps a value.
 
 **Accounts & keys**
 

@@ -132,7 +132,7 @@ func Serve(addr string) error {
 	registerAadhaarExposure(api)       // /api/branches/{name}/personal-data/aadhaar* (point 4.5)
 	registerDPDP(api)                  // /api/branches/{name}/dpdp/* (the DPDP inventory; setting it is Enterprise; point 11.1)
 	registerErasure(api, store)        // /api/dpdp/erasures* (erasure requests, admins; making and applying are Enterprise; F4)
-	registerPrivacy(api)               // /api/privacy*, /api/branches/{name}/privacy/* (the laws, the GDPR record, access; point 16)
+	registerPrivacy(api, store)        // /api/privacy*, /api/branches/{name}/privacy/* (the laws, the GDPR record, access; point 16)
 	registerRetention(api, store)      // /api/dpdp/retention* (retention acted on, admins; acting is Enterprise; point 11.3)
 	registerSafeguards(api, store)     // /api/dpdp/evidence, /api/dpdp/declarations (Rule 6 safeguards evidence, admins; Enterprise; point 11.4)
 	registerVault(api)                 // /api/vault* (admins; Enterprise; point 13)

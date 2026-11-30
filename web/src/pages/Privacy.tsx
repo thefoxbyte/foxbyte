@@ -6,6 +6,7 @@ import {
   type AccessExport, type Branch, type ErasureValue, type PrivacyController, type PrivacySettings,
 } from '../api'
 import { useFeatures, why } from '../features'
+import PrivacyRights from './PrivacyRights'
 
 // Privacy (point 16): the laws this install follows, the controller the
 // GDPR's record of processing names, and a person's access request (GDPR
@@ -181,6 +182,7 @@ export default function Privacy() {
               <ul className="muted" style={{ fontSize: 13 }}>{got.limits.map(l => <li key={l}>{l}</li>)}</ul>
             </div>
           )}
+          <PrivacyRights gdpr={gdpr} />
         </>
       )}
     </div>

@@ -1737,3 +1737,22 @@ export const privacyRecordUrl = (branch: string, format: 'csv' | 'json') =>
   `${API}/api/branches/${encodeURIComponent(branch)}/privacy/record?format=${format}`
 export const accessRequest = (branch: string, values: ErasureValue[], note: string) =>
   req('POST', `${API}/api/branches/${encodeURIComponent(branch)}/privacy/access`, { values, format: 'json', note }) as Promise<AccessExport>
+
+// --- a person's restriction and correction (point 16.3) ---
+export type PrivacyBranch = { branch: string; rows: number; tables: string[]; skipped?: string[]; note?: string }
+export type PrivacyRequest = {
+  id: number; kind: 'restrict' | 'rectify'; state: 'active' | 'lifted' | 'applied'
+  refs: { categories: string[]; last4: string }[]; ground: string; note: string; places: string[]
+  branches: PrivacyBranch[]; rows: number; createdBy: string; createdAt: string
+  liftedBy?: string; liftedAt?: string; liftWhy?: string
+}
+export const getPrivacyRequests = () =>
+  req('GET', `${API}/api/privacy/requests`) as Promise<{ requests: PrivacyRequest[]; restrictGrounds: DPDPChoice[]; useGrounds: DPDPChoice[] }>
+export const restrictPerson = (values: ErasureValue[], ground: string, note: string) =>
+  req('POST', `${API}/api/privacy/restrictions`, { values, ground, note }) as Promise<PrivacyRequest>
+export const liftRestriction = (id: number, reason: string) =>
+  req('POST', `${API}/api/privacy/requests/${id}/lift`, { reason }) as Promise<PrivacyRequest>
+export const exportRestricted = (id: number, ground: string, reason: string, branch: string) =>
+  req('POST', `${API}/api/privacy/requests/${id}/export`, { ground, reason, branch, format: 'json' }) as Promise<AccessExport>
+export const rectifyPerson = (values: ErasureValue[], sets: string[], note: string) =>
+  req('POST', `${API}/api/privacy/rectifications`, { values, sets, note }) as Promise<PrivacyRequest>

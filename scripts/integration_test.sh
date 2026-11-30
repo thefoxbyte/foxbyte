@@ -6068,6 +6068,76 @@ assert_eq "the security log has the laws, the controller and the records, with n
 GPOFF
 assert_eq "(cleanup) the install follows the DPDP Act alone again" "$($S privacy 2>&1 | head -1)" "laws: dpdp"
 
+echo "### 11bk. a person's restriction and correction: on main and every branch, enforced for every SQL role (point 16.3)"
+# Synthetic people only. rs_people and rs_orders hold ana and ben; rs_log has
+# no key, so its rows cannot be named; rs_orders has row security of its own
+# before the restriction, which must survive it.
+RSOFF() {
+  for id in $($S privacy restriction list --json 2>/dev/null | hjson "print(' '.join(str(r['id']) for r in d if r['kind']=='restrict' and r['state']=='active'))" 2>/dev/null); do
+    $S privacy restriction lift "$id" --reason "§11bk cleanup" >/dev/null 2>&1
+  done
+  for b in rsbr rsbr2; do $S branch delete "$b" >/dev/null 2>&1; done
+  pg pg-main "SET bb.allow_destructive=on; DROP TABLE IF EXISTS rs_orders; DROP TABLE IF EXISTS rs_log; DROP TABLE IF EXISTS rs_people" >/dev/null
+  pg pg-main "DROP ROLE IF EXISTS rs_owner" >/dev/null
+  $S privacy laws dpdp --reason "§11bk cleanup" >/dev/null 2>&1
+}
+RSOFF
+pg pg-main "CREATE TABLE rs_people (id int PRIMARY KEY, email text, phone text, note text)" >/dev/null
+pg pg-main "INSERT INTO rs_people VALUES (1, 'ana.rs@example.eu', '+49 151 11111111', 'a'), (2, 'ben.rs@example.eu', '+49 151 22222222', 'b')" >/dev/null
+pg pg-main "CREATE TABLE rs_orders (id int PRIMARY KEY, person int REFERENCES rs_people(id), email text)" >/dev/null
+pg pg-main "INSERT INTO rs_orders VALUES (10, 1, 'ana.rs@example.eu'), (11, 2, 'ben.rs@example.eu')" >/dev/null
+pg pg-main "ALTER TABLE rs_orders ENABLE ROW LEVEL SECURITY; CREATE POLICY rs_own ON rs_orders USING (true) WITH CHECK (true)" >/dev/null
+pg pg-main "CREATE TABLE rs_log (at timestamptz DEFAULT now(), email text)" >/dev/null
+pg pg-main "INSERT INTO rs_log (email) VALUES ('ana.rs@example.eu')" >/dev/null
+# A non-superuser owner, as an application that owns its tables would be.
+pg pg-main "CREATE ROLE rs_owner NOLOGIN NOSUPERUSER NOBYPASSRLS; ALTER TABLE rs_people OWNER TO rs_owner; GRANT SELECT, UPDATE, DELETE ON rs_people, rs_orders, rs_log TO db_client" >/dev/null
+$S pii scan --branch main >/dev/null 2>&1
+for id in $($S pii --branch main --json | hjson "print(' '.join(str(f['id']) for f in d['findings'] if f['table'] in ('rs_people', 'rs_orders', 'rs_log') and f['state']=='suggested'))"); do
+  $S pii mark "$id" confirm --branch main >/dev/null 2>&1
+done
+$S branch create rsbr >/dev/null 2>&1   # made before the restriction
+# -q: psql's own lines (SET, UPDATE 0) are not the answer.
+as_role()   { sudo docker exec -e PGPASSWORD=foxbyte "$1" psql -q -U dbadmin -d appdb -tAc "SET ROLE $2; $3" 2>/dev/null; }
+as_client() { as_role "$1" db_client "$2"; }
+as_owner()  { as_role "$1" rs_owner "$2"; }
+
+assert_eq "a restriction is the GDPR's: refused while the install follows the DPDP Act alone; a ground that is not Article 18(1)'s is refused" \
+  "$($S privacy restrict --value email:ana.rs@example.eu --ground 18a 2>&1 | grep -c 'does not follow the GDPR')|$($S privacy laws gdpr --reason "§11bk" >/dev/null 2>&1; $S privacy restrict --value email:ana.rs@example.eu --ground whim 2>&1 | grep -c '18a, 18b, 18c')" \
+  "1|1"
+OUT="$($S privacy restrict --value email:ana.rs@example.eu --ground 18a --note "§11bk" 2>&1)"
+RID="$(grep -o '^#[0-9]*' <<<"$OUT" | head -1 | tr -d '#')"
+assert_eq "restricted on main and the branch made before: her row and her order; the table with no key named as not done" \
+  "$(grep -c 'restriction, active, for email ending e.eu' <<<"$OUT")|$(grep -cE '^  main: 2 row\(s\) in public.rs_orders, public.rs_people; not named, so not done: public.rs_log' <<<"$OUT")|$(grep -cE '^  rsbr: 2 row\(s\)' <<<"$OUT")" \
+  "1|1|1"
+assert_eq "no SQL role sees or changes her rows: the clients', the table's owner (forced); ben's are untouched; FoxByte's superuser sees both" \
+  "$(as_client pg-main "SELECT string_agg(email, ',' ORDER BY id) FROM rs_people")|$(as_client pg-main "UPDATE rs_people SET note = 'x' WHERE id = 1 RETURNING id" | wc -l | tr -d ' ')|$(as_client pg-main "DELETE FROM rs_people WHERE id = 1 RETURNING id" | wc -l | tr -d ' ')|$(as_owner pg-main "SELECT count(*) FROM rs_people")|$(as_client pg-main "UPDATE rs_people SET note = 'ok' WHERE id = 2 RETURNING note")|$(pg pg-main "SELECT count(*) FROM rs_people")" \
+  "ben.rs@example.eu|0|0|1|ok|2"
+assert_eq "…her order hidden too, the table's own policy kept beside ours; on the branch made before, and one made after, the same" \
+  "$(as_client pg-main "SELECT string_agg(id::text, ',') FROM rs_orders")|$(pg pg-main "SELECT string_agg(polname || ':' || polpermissive, ',' ORDER BY polname) FROM pg_policy WHERE polrelid = 'rs_orders'::regclass")|$(as_client pg-rsbr "SELECT count(*) FROM rs_people")|$($S branch create rsbr2 >/dev/null 2>&1; as_client pg-rsbr2 "SELECT count(*) FROM rs_people")" \
+  "11|bb_restricted:false,rs_own:true|1|1"
+
+# Article 18(2): through FoxByte, on a ground, recorded.
+assert_eq "an Article 18(2) use reads her rows through FoxByte, on its ground, recorded; another ground is refused" \
+  "$($S privacy restriction export "$RID" --ground curiosity --reason x 2>&1 | grep -c 'consent, claims, rights')|$($S privacy restriction export "$RID" --ground claims --reason "§11bk court order" 2>/dev/null | hjson "print(sorted(r.get('email') for t in d['tables'] for r in t['rows']))")|$($S audit --limit 30 2>/dev/null | grep 'privacy.restricted_read' | grep -c "on claims: 2 row(s) read")" \
+  "1|['ana.rs@example.eu', 'ana.rs@example.eu']|1"
+assert_eq "…over the API too, listing the request without a value" \
+  "$(as "$KEY" -X POST -H 'Content-Type: application/json' -d '{"ground":"consent","reason":"§11bk api"}' "https://localhost:8080/api/privacy/requests/$RID/export" | hjson "print(d['rows'])")|$(as "$KEY" https://localhost:8080/api/privacy/requests | hjson "r=[r for r in d['requests'] if r['id']==$RID][0]; print(r['state'], r['ground'])")|$(as "$KEY" https://localhost:8080/api/privacy/requests | grep -c 'ana.rs@')" \
+  "2|active 18a|0"
+
+# A correction: on main and every branch; neither value kept.
+OUT="$($S privacy rectify --value email:ben.rs@example.eu --set 'public.rs_people.phone=+49 151 99999999' 2>&1)"
+assert_eq "a correction sets ben's phone on main and every branch; a key column is refused; neither value is kept" \
+  "$(pg pg-main "SELECT phone FROM rs_people WHERE id = 2")|$(pg pg-rsbr "SELECT phone FROM rs_people WHERE id = 2")|$(grep -c 'correction, applied, for email ending e.eu' <<<"$OUT")|$($S privacy rectify --value email:ben.rs@example.eu --set public.rs_people.id=9 2>&1 | grep -c 'a key is not corrected')|$($S privacy restriction list --json 2>/dev/null | grep -c '99999999\|ben.rs@')|$($S audit --limit 30 2>/dev/null | grep 'privacy.rectify' | grep -c '99999999')" \
+  "+49 151 99999999|+49 151 99999999|1|1|0|0"
+
+# Lifted: every branch, with its reason; each table's row security as it was.
+assert_eq "lifting needs a reason; lifted, she is seen again everywhere, and each table's row security is as it was" \
+  "$($S privacy restriction lift "$RID" 2>&1 | grep -c 'say why')|$($S privacy restriction lift "$RID" --reason "§11bk accuracy confirmed" 2>&1 | grep -c 'restriction, lifted')|$(as_client pg-main "SELECT count(*) FROM rs_people")|$(as_client pg-rsbr2 "SELECT count(*) FROM rs_people")|$(pg pg-main "SELECT relrowsecurity::text || relforcerowsecurity::text FROM pg_class WHERE oid = 'rs_people'::regclass")|$(pg pg-main "SELECT relrowsecurity::text || relforcerowsecurity::text || ':' || (SELECT string_agg(polname, ',') FROM pg_policy WHERE polrelid = 'rs_orders'::regclass) FROM pg_class WHERE oid = 'rs_orders'::regclass")" \
+  "1|1|2|2|falsefalse|truefalse:rs_own"
+assert_eq "the security log has the restriction, its use, the correction and the lift, with no value" \
+  "$($S audit --limit 60 2>/dev/null | grep -cE 'privacy\.(restrict|restricted_read|rectify|lift)' | awk '{print ($1 >= 5)}')|$($S audit --limit 60 2>/dev/null | grep 'privacy\.' | grep -c 'ana.rs@\|ben.rs@\|99999999')" "1|0"
+RSOFF
+
 echo "### 12. fox uninstall (B1)"
 # Removal used to be a list of commands to run by hand. This runs last: it takes
 # the stack apart, so nothing after it has a stack to use.
