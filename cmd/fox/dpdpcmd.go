@@ -50,7 +50,7 @@ func dpdpCmd(args []string) {
 		b = "main"
 	}
 	ps := positionals(args, "--branch", "--basis", "--purpose", "--principals", "--keep", "--from", "--reason", "--citation", "--note",
-		"--on-erasure", "--clear-to")
+		"--on-erasure", "--clear-to", "--gdpr-basis", "--gdpr-condition", "--special", "--recipient", "--transfer")
 	sub := "inventory"
 	if len(ps) > 0 {
 		sub = ps[0]
@@ -86,7 +86,7 @@ func dpdpCmd(args []string) {
 			printDPDP(os.Stdout, inv)
 		}
 	case "set":
-		requireFeature(edition.DPDP)
+		requirePrivacy()
 		s, t, c := place()
 		count, unit, err := parseKeep(optValue(args, "--keep"))
 		must(err)
@@ -112,6 +112,17 @@ func dpdpCmd(args []string) {
 				e.Principals = append(e.Principals, p)
 			}
 		}
+		// The GDPR's fields (point 16.1), for an install that follows it.
+		e.GDPRBasis, e.GDPRCondition = optValue(args, "--gdpr-basis"), optValue(args, "--gdpr-condition")
+		for _, sp := range strings.Split(optValue(args, "--special"), ",") {
+			if sp = strings.TrimSpace(sp); sp != "" {
+				e.GDPRSpecial = append(e.GDPRSpecial, sp)
+			}
+		}
+		e.Recipients = optValues(args, "--recipient")
+		for _, t := range optValues(args, "--transfer") {
+			e.Transfers = append(e.Transfers, branch.ParseTransfer(t))
+		}
 		got, err := branch.SetDPDPEntry(b, e, cliActor())
 		must(err)
 		if st := historyStore(); st != nil {
@@ -120,8 +131,20 @@ func dpdpCmd(args []string) {
 		}
 		fmt.Printf("%s on %s: %s\n", got.Where(), b, branch.DPDPLabel(branch.DPDPWords.Bases, got.Basis))
 		fmt.Printf("  purpose: %s\n  whose: %s\n  kept: %s\n  on erasure: %s\n", got.Purpose, principals(got.Principals), got.Keep, erasureText(got))
+		if got.GDPRBasis != "" {
+			fmt.Printf("  GDPR: %s\n", branch.DPDPLabel(branch.GDPRWords.Bases, got.GDPRBasis))
+			if len(got.GDPRSpecial) > 0 {
+				fmt.Printf("  special categories: %s (%s)\n", strings.Join(got.GDPRSpecial, ", "), branch.DPDPLabel(branch.GDPRWords.Conditions, got.GDPRCondition))
+			}
+			if len(got.Recipients) > 0 {
+				fmt.Printf("  recipients: %s\n", strings.Join(got.Recipients, "; "))
+			}
+			for _, t := range got.Transfers {
+				fmt.Printf("  transfer to %s: %s\n", t.Country, branch.DPDPLabel(branch.GDPRWords.Safeguards, t.Safeguard))
+			}
+		}
 	case "unset":
-		requireFeature(edition.DPDP)
+		requirePrivacy()
 		s, t, c := place()
 		must(branch.RemoveDPDPEntry(b, s, t, c, cliActor()))
 		where := branch.DPDPEntry{Schema: s, Table: t, Column: c}.Where()
@@ -156,6 +179,8 @@ func dpdpCmd(args []string) {
         --keep 3y|18m|90d|0 --from collection|last-contact|account-closed|contract-end|purpose-served
         --reason law|contract|purpose [--citation "the law or contract"] [--note "…"]
         [--on-erasure clear|delete] [--clear-to "placeholder"  (a column's entry)] [--branch b]
+        GDPR (fox privacy laws): --gdpr-basis 6a…6f [--special health,biometric,… --gdpr-condition 9a…9j]
+        [--recipient "…"]… [--transfer "Country:adequacy|scc|bcr|other-46|derogation"]…
   %[1]s dpdp unset <schema.table[.column]> [--branch b]
   %[1]s dpdp history <schema.table[.column]> [--branch b] [--json]
   %[1]s dpdp erase new|plan|apply|rewrite|withdraw|list|show …   (erasure requests; %[1]s dpdp erase for more)

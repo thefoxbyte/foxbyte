@@ -29,6 +29,7 @@ export type Feature =
   | 'vault'
   | 'dpdp'
   | 'sso'
+  | 'gdpr'
 
 export type Status = {
   mainReady: boolean
@@ -1186,9 +1187,17 @@ export type DPDPEntry = {
   onErasure?: string
   // A column's entry: what a NOT NULL column with no default is cleared to.
   clearTo?: string | null
+  // The GDPR's fields (point 16.1), for an install that follows it.
+  gdprBasis?: string
+  gdprCondition?: string
+  gdprSpecial?: string[]
+  recipients?: string[]
+  transfers?: GDPRTransfer[]
   setBy?: string
   setAt?: string
 }
+export type GDPRTransfer = { country: string; safeguard: string }
+export type GDPRVocabulary = { bases: DPDPChoice[]; conditions: DPDPChoice[]; special: DPDPChoice[]; safeguards: DPDPChoice[] }
 export type DPDPColumn = { column: string; categories: string[]; paths: string[]; by: 'column' | 'table' | ''; override: DPDPEntry | null }
 export type DPDPTable = { schema: string; table: string; entry: DPDPEntry | null; columns: DPDPColumn[]; gaps: number; notices: string[] }
 export type DPDPInventory = {
@@ -1201,6 +1210,9 @@ export type DPDPInventory = {
   scanned: string | null
   limits: string[]
   vocabulary: DPDPVocabulary
+  // The laws the install follows (point 16), and the GDPR's words when it follows it.
+  laws?: string[]
+  gdpr?: GDPRVocabulary
 }
 export type DPDPChange = { id: number; action: 'set' | 'removed'; entry: DPDPEntry; actor: string; at: string }
 const dpdpURL = (branch: string) => `${API}/api/branches/${encodeURIComponent(branch)}/dpdp`
@@ -1708,3 +1720,20 @@ export const getLDAP = () => req('GET', `${API}/api/sso/ldap`) as Promise<{ ldap
 export const setLDAP = (c: LDAPSet) => req('PUT', `${API}/api/sso/ldap`, c) as Promise<{ ldap: LDAPSettings }>
 export const removeLDAP = (reason: string) => req('DELETE', `${API}/api/sso/ldap`, { reason }) as Promise<{ removed: boolean }>
 export const sweepNow = () => req('POST', `${API}/api/sso/check`) as Promise<SweepResult>
+
+// --- privacy laws, the GDPR's record, access requests (points 16.1, 16.2) ---
+export type PrivacyController = { name: string; contact: string; dpo: string; representative: string; measures: string }
+export type PrivacySettings = { laws: string[]; controller: PrivacyController; setBy?: string; setAt?: string }
+export type AccessTable = { schema: string; table: string; why: string; depth: number; rows: Record<string, unknown>[]; entry: DPDPEntry | null }
+export type AccessExport = {
+  branch: string; made: string; by: string; laws: string[]; refs: { categories: string[]; last4: string }[]
+  tables: AccessTable[]; rows: number; elsewhere: { branch: string; rows: number; note?: string }[]; limits: string[]
+}
+export const getPrivacy = () => req('GET', `${API}/api/privacy`) as Promise<{ settings: PrivacySettings; gdpr: GDPRVocabulary }>
+export const setPrivacyLaws = (laws: string[], reason: string) => req('PUT', `${API}/api/privacy/laws`, { laws, reason }) as Promise<PrivacySettings>
+export const setPrivacyController = (c: PrivacyController, reason: string) =>
+  req('PUT', `${API}/api/privacy/controller`, { ...c, reason }) as Promise<PrivacySettings>
+export const privacyRecordUrl = (branch: string, format: 'csv' | 'json') =>
+  `${API}/api/branches/${encodeURIComponent(branch)}/privacy/record?format=${format}`
+export const accessRequest = (branch: string, values: ErasureValue[], note: string) =>
+  req('POST', `${API}/api/branches/${encodeURIComponent(branch)}/privacy/access`, { values, format: 'json', note }) as Promise<AccessExport>

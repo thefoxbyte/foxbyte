@@ -75,6 +75,9 @@ printf '%s\n' "$PASSWORD" | "$S" user create "$EMAIL" >/dev/null 2>&1
 # Point 15: the specs sign in with a password; mfa.spec.ts sets a second factor
 # up on an admin of its own, reset here so each run starts without one.
 "$S" mfa policy none --reason "the UI suite's own accounts" >/dev/null 2>&1
+# Point 16: the DPDP Act alone, as a fresh install has it; privacy.spec.ts
+# chooses the GDPR and puts this back.
+"$S" privacy laws dpdp --reason "a fresh run of the UI suite" >/dev/null 2>&1
 printf '%s\n' "$PASSWORD" | "$S" user create e2e-mfa@foxbyte.dev >/dev/null 2>&1
 "$S" admin grant e2e-mfa@foxbyte.dev >/dev/null 2>&1
 "$S" user mfa reset e2e-mfa@foxbyte.dev --reason "a fresh run of the UI suite" >/dev/null 2>&1

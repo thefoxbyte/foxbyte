@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useCallback, useEffect, useState } from 'react'
 import {
-  dpdpInventoryCsvUrl, getDPDPHistory, getDPDPInventory, removeDPDPEntry, setDPDPEntry,
+  dpdpInventoryCsvUrl, getDPDPHistory, getDPDPInventory, privacyRecordUrl, removeDPDPEntry, setDPDPEntry,
   type Branch, type DPDPChange, type DPDPChoice, type DPDPEntry, type DPDPInventory, type DPDPKeep,
-  type DPDPTable, type DPDPVocabulary,
+  type DPDPTable, type DPDPVocabulary, type GDPRVocabulary,
 } from '../api'
 import { useConfirm } from '../confirm'
 import { useFeatures, why } from '../features'
@@ -38,7 +38,6 @@ export default function DpdpInventory() {
   const [history, setHistory] = useState<{ where: string; changes: DPDPChange[] } | null>(null)
   const { branches } = useBranches()
   const { can, edition } = useFeatures()
-  const licensed = can('dpdp')
   const confirm = useConfirm()
 
   const load = useCallback(async () => {
@@ -72,21 +71,28 @@ export default function DpdpInventory() {
     catch (x) { setErr((x as Error).message) }
   }
 
+  // The licence of each law the install follows (point 16): dpdp for the
+  // DPDP Act, gdpr for the GDPR.
+  const laws = inv?.laws ?? ['dpdp']
+  const licensed = (!laws.includes('dpdp') || can('dpdp')) && (!laws.some(l => l === 'gdpr' || l === 'uk-gdpr') || can('gdpr'))
   const options = branches.length ? branches : ([{ name: 'main' }] as Branch[])
   const v = inv?.vocabulary
   const tables = (inv?.tables ?? []).filter(t => !onlyGaps || t.gaps > 0)
   const entryLine = (e: DPDPEntry) => (
     <>
-      <b>{label(v?.bases, e.basis)}</b>; whose: {e.principals.map(p => label(v?.principals, p)).join('; ')}; kept {keepText(v, e.keep)};
+      {e.basis && <b>{label(v?.bases, e.basis)}</b>}{e.basis && e.gdprBasis && ' · '}{e.gdprBasis && <b data-testid="gdpr-basis">{label(inv?.gdpr?.bases, e.gdprBasis)}</b>}; whose: {e.principals.map(p => label(v?.principals, p)).join('; ')}; kept {keepText(v, e.keep)};
       on erasure {e.onErasure === 'delete' ? 'deleted' : e.clearTo != null ? `cleared to “${e.clearTo}”` : 'cleared'}.
       <br /><span className="muted">Purpose:</span> {e.purpose}
       {e.note && <><br /><span className="muted">Note:</span> {e.note}</>}
+      {(e.gdprSpecial ?? []).length > 0 && <><br /><span className="muted">Special categories:</span> {(e.gdprSpecial ?? []).map(x => label(inv?.gdpr?.special, x)).join('; ')}{e.gdprCondition ? `, under ${label(inv?.gdpr?.conditions, e.gdprCondition)}` : ''}</>}
+      {(e.recipients ?? []).length > 0 && <><br /><span className="muted">Recipients:</span> {(e.recipients ?? []).join('; ')}</>}
+      {(e.transfers ?? []).length > 0 && <><br /><span className="muted">Transfers:</span> {(e.transfers ?? []).map(t => `${t.country} (${label(inv?.gdpr?.safeguards, t.safeguard)})`).join('; ')}</>}
     </>
   )
 
   return (
     <div className="fade-up">
-      <h1>DPDP inventory</h1>
+      <h1>{inv?.laws && !inv.laws.includes('dpdp') ? 'Personal data inventory' : 'DPDP inventory'}</h1>
       <p className="lead" style={{ marginTop: -2 }}>
         Each table holding personal data a reviewer confirmed: the basis it is processed on under the DPDP Act, 2023,
         what for, whose data it is and how long it is kept. A confirmed column with no entry is a gap.
@@ -107,6 +113,7 @@ export default function DpdpInventory() {
           <input type="checkbox" checked={onlyGaps} onChange={e => setOnlyGaps(e.target.checked)} /> Only tables with gaps
         </label>
         <a className="btn ghost" href={dpdpInventoryCsvUrl(branch)} download>Export CSV</a>
+        {inv?.gdpr && <a className="btn ghost" href={privacyRecordUrl(branch, 'csv')} download data-testid="record-link">Record of processing (Art. 30)</a>}
       </div>
 
       {err && <div className="err" style={{ marginTop: 12 }} role="alert">{err}</div>}
@@ -169,7 +176,7 @@ export default function DpdpInventory() {
                   </table>
                 </div>
                 {editing && editing.table.schema === t.schema && editing.table.table === t.table && v && (
-                  <EntryForm key={editing.column} vocab={v} editing={editing} onSave={save}
+                  <EntryForm key={editing.column} vocab={v} gdpr={inv.gdpr} dpdp={(inv.laws ?? ['dpdp']).includes('dpdp')} editing={editing} onSave={save}
                     onRemove={(editing.column ? editing.table.columns.find(c => c.column === editing.column)?.override : editing.table.entry) ?? null}
                     onRemoveClick={remove} onCancel={() => setEditing(null)} />
                 )}
@@ -230,8 +237,11 @@ export default function DpdpInventory() {
   )
 }
 
-function EntryForm({ vocab, editing, onSave, onRemove, onRemoveClick, onCancel }: {
+function EntryForm({ vocab, gdpr, dpdp, editing, onSave, onRemove, onRemoveClick, onCancel }: {
   vocab: DPDPVocabulary
+  // The GDPR's words, when the install follows it; dpdp, whether it follows the DPDP Act.
+  gdpr?: GDPRVocabulary
+  dpdp: boolean
   editing: Editing
   onSave: (e: DPDPEntry) => Promise<boolean>
   onRemove: DPDPEntry | null
@@ -239,7 +249,12 @@ function EntryForm({ vocab, editing, onSave, onRemove, onRemoveClick, onCancel }
   onCancel: () => void
 }) {
   const start = editing.entry
-  const [basis, setBasis] = useState(start?.basis ?? 'consent')
+  const [basis, setBasis] = useState(start?.basis || (dpdp ? 'consent' : ''))
+  const [gdprBasis, setGdprBasis] = useState(start?.gdprBasis || '6b')
+  const [special, setSpecial] = useState<string[]>(start?.gdprSpecial ?? [])
+  const [condition, setCondition] = useState(start?.gdprCondition ?? '')
+  const [recipients, setRecipients] = useState((start?.recipients ?? []).join('\n'))
+  const [transfers, setTransfers] = useState((start?.transfers ?? []).map(t => `${t.country}: ${t.safeguard}`).join('\n'))
   const [purpose, setPurpose] = useState(start?.purpose ?? '')
   const [principals, setPrincipals] = useState<string[]>(start?.principals ?? ['customer'])
   const [count, setCount] = useState(String(start?.keep.count ?? 3))
@@ -271,17 +286,56 @@ function EntryForm({ vocab, editing, onSave, onRemove, onRemoveClick, onCancel }
           keep: { count: n, unit, from, reason, citation: reason === 'purpose' ? '' : citation.trim() }, note: note.trim(),
           onErasure: editing.column ? 'clear' : onErasure,
           clearTo: editing.column && clearTo !== '' ? clearTo : null,
+          ...(gdpr ? {
+            gdprBasis, gdprSpecial: special, gdprCondition: special.length ? condition : '',
+            recipients: recipients.split('\n').map(r => r.trim()).filter(Boolean),
+            transfers: transfers.split('\n').map(l => l.trim()).filter(Boolean).map(l => {
+              const i = l.lastIndexOf(':')
+              return i > 0 ? { country: l.slice(0, i).trim(), safeguard: l.slice(i + 1).trim() } : { country: l, safeguard: '' }
+            }),
+          } : {}),
         })
         setBusy(false)
       }}>
       <h4 style={{ margin: 0 }}>
         {editing.column ? <>Entry for the column <code>{where}</code>; it replaces the table's for this column</> : <>Entry for <code>{where}</code></>}
       </h4>
-      <label className="field">Basis (s.4)
+      {gdpr && (
+        <fieldset className="panel" aria-label="GDPR" data-testid="gdpr-fields" style={{ padding: 10 }}>
+          <label className="field">GDPR basis (Art. 6(1))
+            <select aria-label="GDPR basis" value={gdprBasis} onChange={e => setGdprBasis(e.target.value)}>
+              {gdpr.bases.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+            </select>
+          </label>
+          <div aria-label="Special categories" className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+            {gdpr.special.map(c => (
+              <label key={c.value} style={{ fontSize: 13 }}>
+                <input type="checkbox" aria-label={c.label} checked={special.includes(c.value)}
+                  onChange={e => setSpecial(ss => e.target.checked ? [...ss, c.value] : ss.filter(x => x !== c.value))} /> {c.label}
+              </label>
+            ))}
+          </div>
+          {special.length > 0 && (
+            <label className="field">Condition for special categories (Art. 9(2))
+              <select aria-label="Article 9 condition" value={condition} onChange={e => setCondition(e.target.value)}>
+                <option value="">— none (criminal data alone needs none) —</option>
+                {gdpr.conditions.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+              </select>
+            </label>
+          )}
+          <label className="field">Recipients, one a line (optional)
+            <textarea aria-label="Recipients" rows={2} value={recipients} onChange={e => setRecipients(e.target.value)} />
+          </label>
+          <label className="field">Transfers outside the EEA or the UK, one a line: Country: {gdpr.safeguards.map(s => s.value).join(' | ')}
+            <textarea aria-label="Transfers" rows={2} placeholder="India: scc" value={transfers} onChange={e => setTransfers(e.target.value)} />
+          </label>
+        </fieldset>
+      )}
+      {dpdp && <label className="field">Basis (s.4)
         <select aria-label="Basis" value={basis} onChange={e => setBasis(e.target.value)}>
           {vocab.bases.map(b => <option key={b.value} value={b.value}>{b.label}</option>)}
         </select>
-      </label>
+      </label>}
       <label className="field">Purpose, as the notice to the person states it
         <textarea aria-label="Purpose" rows={2} maxLength={1000} value={purpose} onChange={e => setPurpose(e.target.value)} />
       </label>

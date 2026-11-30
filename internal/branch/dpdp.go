@@ -126,9 +126,17 @@ type DPDPEntry struct {
 	// ClearTo is what a column's entry clears the column to, when it is NOT
 	// NULL with no default and so cannot be cleared to NULL: a placeholder
 	// such as 'erased'. A column's entry only; nil for none.
-	ClearTo *string   `json:"clearTo,omitempty"`
-	SetBy   string    `json:"setBy"`
-	SetAt   time.Time `json:"setAt"`
+	ClearTo *string `json:"clearTo,omitempty"`
+	// The GDPR's fields (point 16.1), for an install that follows it: the
+	// Article 6 basis, the special categories held and their Article 9(2)
+	// condition, the recipients, and transfers outside the EEA or the UK.
+	GDPRBasis     string         `json:"gdprBasis,omitempty"`
+	GDPRCondition string         `json:"gdprCondition,omitempty"`
+	GDPRSpecial   []string       `json:"gdprSpecial,omitempty"`
+	Recipients    []string       `json:"recipients,omitempty"`
+	Transfers     []GDPRTransfer `json:"transfers,omitempty"`
+	SetBy         string         `json:"setBy"`
+	SetAt         time.Time      `json:"setAt"`
 }
 
 // The actions an erasure may take on a table's rows (F4, section 5).
@@ -180,6 +188,10 @@ type DPDPInventory struct {
 	// Limits are what the inventory cannot claim, in sentences.
 	Limits     []string       `json:"limits"`
 	Vocabulary DPDPVocabulary `json:"vocabulary"`
+	// The laws the install follows (point 16), and the GDPR's words for an
+	// install that follows it.
+	Laws []string        `json:"laws"`
+	GDPR *GDPRVocabulary `json:"gdpr,omitempty"`
 }
 
 // DPDPChange is one change to an entry: what was set, or what was removed.
@@ -247,7 +259,10 @@ func CheckDPDPEntry(e DPDPEntry) (DPDPEntry, error) {
 	if e.Schema == "" || e.Table == "" {
 		return bad("an entry is for a table: schema.table, or schema.table.column for one column")
 	}
-	if _, ok := dpdpFind(DPDPWords.Bases, e.Basis); !ok {
+	// The DPDP Act's basis, where the install follows it (point 16: an
+	// install may follow the GDPR alone).
+	priv := LoadPrivacy()
+	if _, ok := dpdpFind(DPDPWords.Bases, e.Basis); !ok && (priv.Follows(LawDPDP) || e.Basis != "") {
 		return bad("the basis is one of %s, not %q", dpdpValues(DPDPWords.Bases), e.Basis)
 	}
 	if e.Purpose == "" {
@@ -319,7 +334,7 @@ func CheckDPDPEntry(e DPDPEntry) (DPDPEntry, error) {
 			return bad("what a column is cleared to is at most 200 characters, not %d", n)
 		}
 	}
-	return e, nil
+	return checkGDPR(e, priv)
 }
 
 // Where is schema.table, or schema.table.column.
@@ -427,6 +442,7 @@ func readDPDPInventory(ctx context.Context, conn *pgx.Conn, name string) (DPDPIn
 	}
 	inv := BuildDPDPInventory(name, findings, entries)
 	inv.Scanned = scanned
+	addGDPR(&inv, LoadPrivacy())
 	return inv, nil
 }
 
@@ -441,13 +457,32 @@ func haveDPDP(ctx context.Context, conn *pgx.Conn) (bool, error) {
 // (one not started since, or read by a Standard build) reads as clearing.
 const dpdpEntryCols = `schema_name, table_name, column_name, basis, purpose, principals,
 	keep_count, keep_unit, keep_from, keep_reason, keep_citation, note,
-	coalesce(to_jsonb(d)->>'on_erasure', 'clear'), to_jsonb(d)->>'clear_to', set_by, set_at`
+	coalesce(to_jsonb(d)->>'on_erasure', 'clear'), to_jsonb(d)->>'clear_to', set_by, set_at,
+	coalesce(to_jsonb(d)->>'gdpr_basis', ''), coalesce(to_jsonb(d)->>'gdpr_condition', ''),
+	coalesce(to_jsonb(d)->'gdpr_special', '[]')::text, coalesce(to_jsonb(d)->'gdpr_recipients', '[]')::text,
+	coalesce(to_jsonb(d)->'gdpr_transfers', '[]')::text`
 
 func scanDPDPEntry(row pgx.Row) (DPDPEntry, error) {
 	var e DPDPEntry
+	var special, recipients, transfers string
 	err := row.Scan(&e.Schema, &e.Table, &e.Column, &e.Basis, &e.Purpose, &e.Principals,
 		&e.Keep.Count, &e.Keep.Unit, &e.Keep.From, &e.Keep.Reason, &e.Keep.Citation, &e.Note,
-		&e.OnErasure, &e.ClearTo, &e.SetBy, &e.SetAt)
+		&e.OnErasure, &e.ClearTo, &e.SetBy, &e.SetAt,
+		&e.GDPRBasis, &e.GDPRCondition, &special, &recipients, &transfers)
+	if err == nil {
+		_ = json.Unmarshal([]byte(special), &e.GDPRSpecial)
+		_ = json.Unmarshal([]byte(recipients), &e.Recipients)
+		_ = json.Unmarshal([]byte(transfers), &e.Transfers)
+		if len(e.GDPRSpecial) == 0 {
+			e.GDPRSpecial = nil
+		}
+		if len(e.Recipients) == 0 {
+			e.Recipients = nil
+		}
+		if len(e.Transfers) == 0 {
+			e.Transfers = nil
+		}
+	}
 	return e, err
 }
 
@@ -654,7 +689,7 @@ func DPDPHistory(name, schema, table, column string) ([]DPDPChange, error) {
 // it as stored. The place must hold personal data a reviewer confirmed: an
 // entry for a table nobody has shown holds any is a typo or a guess.
 func SetDPDPEntry(name string, e DPDPEntry, actor string) (DPDPEntry, error) {
-	if err := requireFeature(edition.DPDP); err != nil {
+	if err := RequirePrivacyFeatures(LoadPrivacy()); err != nil {
 		return e, err
 	}
 	if setDPDP == nil {
@@ -683,7 +718,7 @@ func SetDPDPEntry(name string, e DPDPEntry, actor string) (DPDPEntry, error) {
 
 // RemoveDPDPEntry removes the entry at a place; its history keeps it.
 func RemoveDPDPEntry(name, schema, table, column, actor string) error {
-	if err := requireFeature(edition.DPDP); err != nil {
+	if err := RequirePrivacyFeatures(LoadPrivacy()); err != nil {
 		return err
 	}
 	if removeDPDP == nil {

@@ -4,6 +4,7 @@ package controlplane
 
 import (
 	"fmt"
+	"github.com/thefoxbyte/foxbyte/internal/branch"
 	"net/http"
 
 	"github.com/thefoxbyte/foxbyte/internal/brand"
@@ -36,4 +37,14 @@ func requireFeature(w http.ResponseWriter, f edition.Feature) bool {
 	writeErr(w, 403, fmt.Errorf("%s Enterprise is needed for %s, and this is the %s edition — see GET /api/license",
 		brand.Product, edition.Describe(f), edition.Name()))
 	return false
+}
+
+// requirePrivacy is the licence the install's privacy laws need to record an
+// inventory entry (point 16): dpdp for the DPDP Act, gdpr for the GDPR.
+func requirePrivacy(w http.ResponseWriter) bool {
+	p := branch.LoadPrivacy()
+	if p.Follows(branch.LawDPDP) && !requireFeature(w, edition.DPDP) {
+		return false
+	}
+	return !p.GDPR() || requireFeature(w, edition.GDPR)
 }

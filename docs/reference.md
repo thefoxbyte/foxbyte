@@ -748,6 +748,12 @@ fox dpdp retention [status] | run | notices [<schema.table>] [--open] | disarm <
 fox dpdp evidence [--json]               # Rule 6's safeguards, clause by clause (11.4)
 fox dpdp declare [ITEM "what is true" | ITEM --withdraw]; fox dpdp declarations
 FOX_BRANCH_MAX_AGE=90d fox check          # branches older than it are flagged (off by default), never acted on
+fox privacy laws dpdp,gdpr --reason "…"   # the laws this install follows (point 16; the DPDP Act until chosen)
+fox dpdp set public.patients --gdpr-basis 6b --special health --gdpr-condition 9h \
+  --recipient "Our hosting provider" --transfer "India:scc" --purpose "Care" --principals customer --keep 8y --from contract-end --reason law --citation "…"
+fox privacy controller --name "Acme EU GmbH" --dpo dpo@acme.example --measures "…" --reason "…"
+fox privacy record [--json | --csv]       # the GDPR's record of processing activities (Article 30)
+fox privacy access --value email:asha@example.in [--csv] > asha.json   # a person's rows: access and portability
 ```
 
 The inventory is built from the places `fox pii` review confirmed. Each table
@@ -768,6 +774,20 @@ the security log with the place and the basis, never the purpose or the note.
 Reading and exporting are free in every edition. The words are FoxByte's reading
 of the Act and the Rules, not legal advice; [dpdp-inventory.md](dpdp-inventory.md)
 gives the source of each.
+
+**The GDPR (Enterprise, its `gdpr` feature).** An install follows the DPDP Act
+until an admin chooses otherwise: `fox privacy laws gdpr` (the EU's),
+`uk-gdpr`, or several, such as `dpdp,gdpr`. Each entry then asks the fields of
+every law chosen: for the GDPR, its Article 6 basis (`6a`–`6f`), the special
+categories held and their Article 9(2) condition, the recipients and the
+transfers outside the EEA or the UK with their safeguard. `fox privacy record`
+is the Article 30 record of processing, built from the inventory, with its gaps.
+`fox privacy access` finds a person's rows as an erasure finds them and hands
+them over as JSON or CSV, for their rights of access and portability (and the
+DPDP Act's s.11); nothing is kept but each value's last four characters and the
+counts in the security log. The console's **Privacy** page does all three.
+FoxByte helps with the GDPR; it does not make anyone compliant.
+[gdpr-record.md](gdpr-record.md) gives each word's article.
 
 **Accounts & keys**
 

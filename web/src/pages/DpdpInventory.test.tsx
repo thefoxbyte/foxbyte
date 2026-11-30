@@ -193,6 +193,42 @@ describe('DPDP inventory', () => {
   })
 })
 
+describe('the inventory under the GDPR', () => {
+  const gdpr = {
+    bases: [{ value: '6b', label: 'A contract with the person, or steps before one (Art. 6(1)(b))' }, { value: '6c', label: 'A legal obligation (Art. 6(1)(c))' }],
+    conditions: [{ value: '9b', label: 'Employment, social security and social protection law (Art. 9(2)(b))' }],
+    special: [{ value: 'health', label: 'Health' }, { value: 'criminal', label: 'Criminal convictions and offences (Art. 10)' }],
+    safeguards: [{ value: 'scc', label: 'Standard contractual clauses' }],
+  }
+  beforeEach(() => {
+    vi.mocked(getStatus).mockResolvedValue(status(['gdpr', 'personal-data']))
+    vi.mocked(getDPDPInventory).mockReset().mockResolvedValue({ ...inventory(), laws: ['gdpr'], gdpr })
+    vi.mocked(setDPDPEntry).mockReset().mockImplementation(async (_b, e) => e)
+  })
+  afterEach(cleanup)
+
+  it('asks the GDPR fields and not the DPDP basis, and offers the record', async () => {
+    page()
+    expect(await screen.findByRole('heading', { name: 'Personal data inventory' })).toBeTruthy()
+    expect(screen.getByTestId('record-link').getAttribute('href')).toContain('/api/branches/main/privacy/record?format=csv')
+    const staff = screen.getByTestId('dpdp-table-public.staff')
+    fireEvent.click(within(staff).getByRole('button', { name: 'Set entry…' }))
+    const form = screen.getByTestId('dpdp-form')
+    expect(within(form).queryByLabelText('Basis')).toBeNull()
+    fireEvent.change(within(form).getByLabelText('Purpose'), { target: { value: 'Payroll' } })
+    fireEvent.change(within(form).getByLabelText('GDPR basis'), { target: { value: '6c' } })
+    fireEvent.click(within(form).getByLabelText('Health'))
+    fireEvent.change(within(form).getByLabelText('Article 9 condition'), { target: { value: '9b' } })
+    fireEvent.change(within(form).getByLabelText('Recipients'), { target: { value: 'Payroll bureau\n\nPension fund' } })
+    fireEvent.change(within(form).getByLabelText('Transfers'), { target: { value: 'India: scc' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Save entry' }))
+    await waitFor(() => expect(setDPDPEntry).toHaveBeenCalledWith('main', expect.objectContaining({
+      basis: '', gdprBasis: '6c', gdprSpecial: ['health'], gdprCondition: '9b',
+      recipients: ['Payroll bureau', 'Pension fund'], transfers: [{ country: 'India', safeguard: 'scc' }],
+    })))
+  })
+})
+
 describe('keepText', () => {
   it('reads a retention', () => {
     expect(keepText(vocabulary, { count: 0, unit: 'days', from: 'purpose_served', reason: 'purpose', citation: '' })).toBe('until the purpose is served (s.8(7)(a))')

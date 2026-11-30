@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/thefoxbyte/foxbyte/internal/branch"
 	"os"
 
 	"github.com/thefoxbyte/foxbyte/internal/brand"
@@ -80,4 +81,16 @@ func versionLineFor(enterprise bool, ver, ed string) string {
 		return fmt.Sprintf("%s %s", brand.CLI, ver)
 	}
 	return fmt.Sprintf("%s %s (%s)", brand.CLI, ver, ed)
+}
+
+// requirePrivacy is the licence the install's privacy laws need to record
+// anything (point 16): the dpdp feature for the DPDP Act, gdpr for the GDPR.
+func requirePrivacy() {
+	p := branch.LoadPrivacy()
+	if p.Follows(branch.LawDPDP) {
+		requireFeature(edition.DPDP)
+	}
+	if p.GDPR() {
+		requireFeature(edition.GDPR)
+	}
 }

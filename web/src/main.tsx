@@ -36,6 +36,7 @@ import { ConfirmProvider } from './confirm'
 import { StepUpProvider } from './components/StepUp'
 import Security from './pages/Security'
 import SSO from './pages/SSO'
+import Privacy from './pages/Privacy'
 import Dashboard from './pages/Dashboard'
 import Console from './pages/Console'
 import Login from './pages/Login'
@@ -158,6 +159,7 @@ const router = createBrowserRouter([
       { path: 'keys', element: <ApiKeys /> },
       { path: 'security', element: <Security /> },
       { path: 'sso', element: <SSO /> },
+      { path: 'privacy', element: <Privacy /> },
       { path: 'license', element: <LicensePage /> },
     ],
   },

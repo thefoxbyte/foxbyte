@@ -4293,6 +4293,82 @@ paths:
         "403": { description: Not an admin. }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
+  /api/privacy:
+    get:
+      tags: [dpdp]
+      summary: "The privacy laws this install follows (point 16: dpdp, gdpr, uk-gdpr; the DPDP Act until chosen), the controller the GDPR's record names, and the GDPR's words (admins)."
+      responses:
+        "200":
+          description: The settings and the vocabulary.
+          content: { application/json: { schema: { type: object } } }
+        "403": { description: Not an admin. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/privacy/laws:
+    put:
+      tags: [dpdp]
+      summary: "Choose the laws ({laws, reason}); each law chosen needs its licence feature (dpdp, gdpr) (admins)."
+      requestBody:
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "200":
+          description: The settings.
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: "Not one of the laws, or no reason." }
+        "403": { description: "Not an admin, or the licence does not cover a law chosen." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/privacy/controller:
+    put:
+      tags: [dpdp]
+      summary: "Who the record names ({name, contact, dpo, representative, measures, reason}) (admins; the gdpr feature)."
+      requestBody:
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "200":
+          description: The settings.
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: "No name, too long, or no reason." }
+        "403": { description: "Not an admin, or no gdpr feature." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/branches/{name}/privacy/record:
+    get:
+      tags: [dpdp]
+      summary: "The GDPR's record of processing activities (Article 30(1)) from the branch's inventory: one activity per entry, its gaps and limits (admins; the gdpr feature; an install that follows the GDPR)."
+      parameters:
+        - { $ref: "#/components/parameters/BranchName" }
+        - { name: format, in: query, required: false, schema: { type: string, enum: [json, csv] } }
+      responses:
+        "200":
+          description: The record.
+          content:
+            application/json: { schema: { type: object } }
+            text/csv: { schema: { type: string } }
+        "400": { description: "The install does not follow the GDPR, or not a format." }
+        "403": { description: "Not an admin, or no gdpr feature." }
+        "404": { description: No such branch. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/branches/{name}/privacy/access:
+    post:
+      tags: [dpdp]
+      summary: "A person's right of access and to portability (GDPR Arts. 15, 20; DPDP s.11) ({values, format, note}): their rows on the branch, found as an erasure finds them, read whole with what the inventory says of each table; the other branches holding them, with counts. Nothing is kept; the security log has the values' last four characters and the counts (admins; the licence of the install's laws)."
+      parameters:
+        - { $ref: "#/components/parameters/BranchName" }
+      requestBody:
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "200":
+          description: The export.
+          content:
+            application/json: { schema: { type: object } }
+            text/csv: { schema: { type: string } }
+        "400": { description: "No value, a value not recognised, or not a format." }
+        "403": { description: "Not an admin, or not licensed." }
+        "404": { description: No such branch. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
   /auth/login:
     post:
       tags: [auth]

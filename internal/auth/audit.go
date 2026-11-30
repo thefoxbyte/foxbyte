@@ -279,8 +279,15 @@ const (
 	EvSSOEnforce = "sso.enforce"
 	EvSSOGroups  = "sso.groups"
 	// The directory set up, changed or removed (point 14.4).
-	EvSSODirectory     = "sso.directory"
-	EvSafeguardDeclare = "safeguards.declare"
+	EvSSODirectory = "sso.directory"
+	// Privacy (point 16): the laws an install follows, the controller the
+	// GDPR's record names, a record exported, and a person's access request
+	// (the values' last four characters and the counts, never a value).
+	EvPrivacyLaws       = "privacy.laws"
+	EvPrivacyController = "privacy.controller"
+	EvPrivacyRecord     = "privacy.record"
+	EvPrivacyAccess     = "privacy.access"
+	EvSafeguardDeclare  = "safeguards.declare"
 )
 
 // LicenseKindPrefix is what every licence event kind starts with. The licence

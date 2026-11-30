@@ -169,6 +169,15 @@ Stack:
                        Record a table's entry, or one column's (Enterprise); see fox dpdp help
   dpdp unset <schema.table[.column]> | history <schema.table[.column]> [--json]
                        Remove an entry (Enterprise; its history keeps it), or show every change
+  privacy [show] | laws dpdp|gdpr|uk-gdpr[,…] --reason "…"
+                       The privacy laws this install follows (the DPDP Act until chosen); with
+                       the GDPR, each entry asks its fields (fox dpdp set … --gdpr-basis 6a…6f)
+  privacy controller --name "…" [--contact] [--dpo] [--representative] [--measures] --reason "…"
+  privacy record [--branch b] [--json | --csv]
+                       The GDPR's record of processing activities (Article 30) (Enterprise)
+  privacy access --value [category:]value … [--branch b] [--csv] [--note "…"]
+                       A person's rows, for their right of access and to portability (GDPR
+                       Articles 15 and 20, DPDP s.11), to standard output; nothing is kept
   app [list|show <name>] [--json]
                        The applications that may say which of their users a transaction
                        acts for, and the "aud" their tokens name
@@ -645,6 +654,8 @@ func main() {
 		mfaCmd(os.Args[2:])
 	case "sso":
 		ssoCmd(os.Args[2:])
+	case "privacy":
+		privacyCmd(os.Args[2:])
 	case "setup-token":
 		setupTokenCmd()
 	case "audit":
