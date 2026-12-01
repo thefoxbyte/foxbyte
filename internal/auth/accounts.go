@@ -96,13 +96,16 @@ type Account struct {
 	Created  int64  `json:"created"`
 	Keys     int    `json:"keys"`
 	Branches int    `json:"branches"`
+	// Disabled is an account an access review disabled (point 4.9).
+	Disabled bool `json:"disabled"`
 }
 
 // ListAccounts lists every account, oldest first.
 func (s *Store) ListAccounts() ([]Account, error) {
 	rows, err := s.db.Query(`SELECT u.id, u.email, u.created,
 		(SELECT COUNT(*) FROM api_keys k WHERE k.user_id=u.id),
-		(SELECT COUNT(*) FROM branch_owners b WHERE b.user_id=u.id)
+		(SELECT COUNT(*) FROM branch_owners b WHERE b.user_id=u.id),
+		EXISTS (SELECT 1 FROM disabled_accounts d WHERE d.user_id=u.id)
 		FROM users u ORDER BY u.id`)
 	if err != nil {
 		return nil, err
@@ -111,7 +114,7 @@ func (s *Store) ListAccounts() ([]Account, error) {
 	out := []Account{}
 	for rows.Next() {
 		var a Account
-		if err := rows.Scan(&a.ID, &a.Email, &a.Created, &a.Keys, &a.Branches); err != nil {
+		if err := rows.Scan(&a.ID, &a.Email, &a.Created, &a.Keys, &a.Branches, &a.Disabled); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
@@ -147,6 +150,8 @@ func (s *Store) DeleteAccount(userID int64) error {
 		`DELETE FROM query_history WHERE actor=(SELECT email FROM users WHERE id=?)`,
 		`DELETE FROM history_optout WHERE actor=(SELECT email FROM users WHERE id=?)`,
 		`DELETE FROM saved_queries WHERE actor=(SELECT email FROM users WHERE id=?)`,
+		// An account a review disabled (point 4.9): its id may be used again.
+		`DELETE FROM disabled_accounts WHERE user_id=?`,
 	} {
 		if _, err := tx.Exec(q, userID); err != nil {
 			return err

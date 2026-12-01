@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/thefoxbyte/foxbyte/internal/access"
 	"github.com/thefoxbyte/foxbyte/internal/auth"
 	"github.com/thefoxbyte/foxbyte/internal/branch"
 	"github.com/thefoxbyte/foxbyte/internal/brand"
@@ -93,6 +94,7 @@ func checks() []check {
 		one("personal data", checkPersonalData),
 		one("DPDP inventory", checkDPDP),
 		{"breaches", checkBreaches},
+		{"access review", checkCampaigns},
 		one("Branch age", checkBranchAge),
 		group("audit log", checkAuditLogLines),
 		group("vault", checkVaultLines),
@@ -1131,6 +1133,40 @@ func checkBreaches() []checkLine {
 	}
 	if len(out) == 0 {
 		return []checkLine{ok("breaches", "none open")}
+	}
+	return out
+}
+
+// checkCampaigns says whether an access review is due (point 4.9): quarterly
+// by default (FOX_REVIEW_EVERY), and each open campaign past its deadline.
+// Only where the access-review feature is licensed: elsewhere there is
+// nothing to sign off.
+func checkCampaigns() []checkLine {
+	if !edition.Has(edition.AccessReview) {
+		return []checkLine{ok("access review", "campaigns are in FoxByte's Enterprise licence (its access-review feature)")}
+	}
+	st := openStore()
+	defer st.Close()
+	last, due, overdue, err := access.CampaignDue(st)
+	if err != nil {
+		return []checkLine{warn("access review", "could not be read: "+err.Error(), "")}
+	}
+	every := int(access.ReviewEvery().Hours() / 24)
+	var out []checkLine
+	start := fmt.Sprintf("%s access campaign start", brand.CLI)
+	switch {
+	case last == nil:
+		out = append(out, warn("access review", fmt.Sprintf("no campaign has been signed off; one is due every %d days", every), start))
+	case due:
+		out = append(out, warn("access review", fmt.Sprintf("the last was signed off %s, more than %d days ago", last.Local().Format("2 Jan 2006"), every), start))
+	default:
+		out = append(out, ok("access review", fmt.Sprintf("signed off %s; the next is due by %s", last.Local().Format("2 Jan 2006"),
+			last.Add(access.ReviewEvery()).Local().Format("2 Jan 2006"))))
+	}
+	for _, c := range overdue {
+		out = append(out, warn(fmt.Sprintf("campaign #%d", c.ID),
+			fmt.Sprintf("%q is past its deadline (%s) with %d line(s) undecided", c.Name, c.Deadline.Local().Format("2 Jan 2006"), c.Undecided),
+			fmt.Sprintf("%s access campaign show %d", brand.CLI, c.ID)))
 	}
 	return out
 }

@@ -79,6 +79,10 @@ printf '%s\n' "$PASSWORD" | "$S" user create "$EMAIL" >/dev/null 2>&1
 # chooses the GDPR and puts this back.
 "$S" privacy laws dpdp --reason "a fresh run of the UI suite" >/dev/null 2>&1
 printf '%s\n' "$PASSWORD" | "$S" user create e2e-mfa@foxbyte.dev >/dev/null 2>&1
+# Point 4.9: campaigns.spec.ts revokes this account's key and the account
+# itself from a review campaign, then enables it again. Made afresh each run.
+"$S" user delete e2e-review@foxbyte.dev >/dev/null 2>&1
+printf '%s\n' "$PASSWORD" | "$S" user create e2e-review@foxbyte.dev >/dev/null 2>&1
 "$S" admin grant e2e-mfa@foxbyte.dev >/dev/null 2>&1
 "$S" user mfa reset e2e-mfa@foxbyte.dev --reason "a fresh run of the UI suite" >/dev/null 2>&1
 # Point 14.1: a Keycloak of the suite's own (scripts/lib/keycloak.sh), started

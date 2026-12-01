@@ -110,6 +110,7 @@ func Serve(addr string) error {
 	store.MountSSO(api)                // /api/sso/* (sign-in providers, point 14.1; Authn below)
 	registerAccounts(api, store)       // /api/account*, /api/users* (admins)
 	registerAccessReview(api, store)   // /api/access-review (admins; point 4.8)
+	registerCampaigns(api, store)      // /api/access-review/campaigns (admins; point 4.9)
 	registerMainWrite(api, store)      // /api/access/main-write* (admins; who may change main, LIVE-1)
 	registerApps(api, store)           // /api/apps* (admins; application identity, F1)
 	registerAuditLog(api, store)       // /api/audit-log (admins; the databases' audit log, F6)

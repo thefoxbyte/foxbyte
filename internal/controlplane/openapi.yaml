@@ -2748,6 +2748,80 @@ paths:
         "403": { description: Not an admin, or no licence covers the access review report. }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
+  /api/access-review/campaigns:
+    get:
+      tags: [account]
+      summary: "Access review campaigns (point 4.9; admins): each without its lines, with how many are undecided and revoked, and whether one is due (FOX_REVIEW_EVERY, 90 days) or overdue. Reading is free."
+      responses:
+        "200":
+          description: "{campaigns, lastSigned, due, overdue, everyDays}"
+          content: { application/json: { schema: { type: object } } }
+        "403": { description: Not an admin. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [account]
+      summary: "Start a campaign ({name, days}; 14 days by default): the access that grants power, one line each: every account, its admin grant, its keys, its vault grants and unmask rights. Enterprise (access-review); admins."
+      requestBody:
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "201":
+          description: The campaign, with its lines.
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: "days outside 1 to 365, or a name over 200 characters." }
+        "403": { description: Not an admin, or no licence covers access review campaigns. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/access-review/campaigns/{id}:
+    get:
+      tags: [account]
+      summary: "One campaign with its lines, as JSON or CSV (admins). Reading is free."
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+        - { name: format, in: query, schema: { type: string, enum: [json, csv], default: json } }
+      responses:
+        "200":
+          description: The campaign.
+          content:
+            application/json: { schema: { type: object } }
+            text/csv: { schema: { type: string } }
+        "404": { description: No such campaign. }
+        "403": { description: Not an admin. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/access-review/campaigns/{id}/lines/{n}:
+    post:
+      tags: [account]
+      summary: "Decide a line ({decision: approve|revoke, note}). A revoke takes effect now (a step-up) and cannot be undone by an approval; nobody decides their own lines; a grant a group gives is revoked at the group. Enterprise; admins."
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+        - { name: n, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "200":
+          description: The line, with what revoking did.
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: "Not approve or revoke, a group's grant to revoke, or a line revoked already." }
+        "403": { description: "Not an admin, the decider's own line, or a step-up is needed ({stepup: true})." }
+        "404": { description: No such campaign or line. }
+        "409": { description: The campaign is signed off. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/access-review/campaigns/{id}/sign:
+    post:
+      tags: [account]
+      summary: "Sign a campaign off once every line is decided; its digest (SHA-256 of the decided lines) goes into the security log. Enterprise; admins."
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: The signed campaign.
+          content: { application/json: { schema: { type: object } } }
+        "404": { description: No such campaign. }
+        "409": { description: "Lines are undecided (listed), or it is signed already." }
+        "403": { description: Not an admin. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
   /api/access/main-write:
     get:
       tags: [account]
@@ -4105,6 +4179,20 @@ paths:
           description: Reset.
           content: { application/json: { schema: { type: object } } }
         "403": { description: "A step-up is needed ({stepup: true}), or the policy requires a second factor first ({mfa: enrol})." }
+        "404": { description: No such account. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/users/{id}/enable:
+    post:
+      tags: [auth]
+      summary: "An account an access review disabled, let sign in again (admins; a step-up). Its keys and sessions do not come back. Free in every edition."
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: "{enabled, wasDisabled}"
+          content: { application/json: { schema: { type: object } } }
+        "403": { description: "Not an admin, or a step-up is needed ({stepup: true})." }
         "404": { description: No such account. }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
