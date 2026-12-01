@@ -263,6 +263,10 @@ func initSchemaOnce(db *sql.DB) error {
 		_, _ = conn.ExecContext(ctx, "ROLLBACK")
 		return err
 	}
+	if _, err := conn.ExecContext(ctx, breachSchema); err != nil {
+		_, _ = conn.ExecContext(ctx, "ROLLBACK")
+		return err
+	}
 	if err := migrate(ctx, conn); err != nil {
 		_, _ = conn.ExecContext(ctx, "ROLLBACK")
 		return err

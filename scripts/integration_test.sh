@@ -16,6 +16,8 @@ S="${FOX_BIN:-/tmp/fox}"
 # A step-up stands this long here, not five minutes, so §11bg can see one
 # asked again (point 15). Only accounts with a second factor ask for one.
 export FOX_MFA_STEPUP=20s
+# The breach warnings' sweep looks every five minutes; §11bl waits for it.
+export FOX_BREACH_SWEEP=5s
 # The Gateway authenticates with an API key, passed via PGPASSWORD where used.
 GATEWAY="postgresql://dbadmin@127.0.0.1:6432"
 PASS=0
@@ -6137,6 +6139,87 @@ assert_eq "lifting needs a reason; lifted, she is seen again everywhere, and eac
 assert_eq "the security log has the restriction, its use, the correction and the lift, with no value" \
   "$($S audit --limit 60 2>/dev/null | grep -cE 'privacy\.(restrict|restricted_read|rectify|lift)' | awk '{print ($1 >= 5)}')|$($S audit --limit 60 2>/dev/null | grep 'privacy\.' | grep -c 'ana.rs@\|ben.rs@\|99999999')" "1|0"
 RSOFF
+
+echo "### 11bl. the GDPR's erasure, retention and breaches: Article 17's ground, the year of Rule 8(3), the breach register and its warnings, Article 32 (points 16.4, 16.5)"
+# Synthetic people only. bl_people holds them; a webhook on this machine
+# receives the breach warnings, which the control plane's sweep sends
+# (FOX_BREACH_SWEEP=5s for this suite).
+BLD=/tmp/bl-hook; BLP=18091
+BLOFF() {
+  $S privacy breach notify off >/dev/null 2>&1
+  [ -n "${BLPID:-}" ] && kill "$BLPID" 2>/dev/null; BLPID=""
+  for p in bl_people; do $S dpdp unset "$p" --branch main >/dev/null 2>&1; done
+  pg pg-main "SET bb.allow_destructive=on; DROP TABLE IF EXISTS bl_people" >/dev/null
+  $S privacy laws dpdp --reason "§11bl cleanup" >/dev/null 2>&1
+  rm -rf "${BLD:?}"
+}
+BLOFF
+mkdir -p "$BLD"
+cat > "$BLD/hook.py" <<'PY'
+import http.server, os, sys
+d = sys.argv[1]
+class H(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        b = self.rfile.read(int(self.headers.get('Content-Length', 0)))
+        n = len([f for f in os.listdir(d) if f.endswith('.json')]) + 1
+        open(os.path.join(d, '%d.json' % n), 'wb').write(b)
+        open(os.path.join(d, '%d.sig' % n), 'w').write(self.headers.get('X-FoxByte-Signature', ''))
+        self.send_response(200); self.end_headers()
+    def log_message(self, *a): pass
+http.server.HTTPServer(('127.0.0.1', int(sys.argv[2])), H).serve_forever()
+PY
+python3 "$BLD/hook.py" "$BLD" "$BLP" >/dev/null 2>&1 & BLPID=$!
+pg pg-main "CREATE TABLE bl_people (id int PRIMARY KEY, email text, created_at timestamptz NOT NULL DEFAULT now())" >/dev/null
+pg pg-main "INSERT INTO bl_people VALUES (1, 'eve.bl@example.eu', now() - interval '100 days')" >/dev/null
+$S pii scan --branch main >/dev/null 2>&1
+for id in $($S pii --branch main --json | hjson "print(' '.join(str(f['id']) for f in d['findings'] if f['table']=='bl_people' and f['state']=='suggested'))"); do
+  $S pii mark "$id" confirm --branch main >/dev/null 2>&1
+done
+$S privacy laws gdpr --reason "§11bl" >/dev/null 2>&1
+$S dpdp set bl_people --gdpr-basis 6a --purpose 'Newsletter' --principals customer --keep 90d --from collection --reason purpose --branch main >/dev/null 2>&1
+
+# 16.4: Article 17's ground.
+assert_eq "under the GDPR an erasure request names its Article 17(1) ground; it is kept with the request and in its evidence" \
+  "$(printf 'email:eve.bl@example.eu\n' | $S dpdp erase new 2>&1 | grep -c 'Art. 17(1)')|$(printf 'email:eve.bl@example.eu\n' | $S dpdp erase new --ground 17z 2>&1 | grep -c '17a, 17b')|$(BLE="$(printf 'email:eve.bl@example.eu\n' | $S dpdp erase new --ground 17b 2>&1 | grep -o 'Erasure request #[0-9]*' | head -1 | grep -o '[0-9]*')"; echo "$BLE" > "$BLD/erasure"; $S dpdp erase show "$BLE" --json 2>/dev/null | hjson "print(d['ground'], 'withdrew consent' in d['groundLabel'])")|$($S dpdp erase evidence "$(cat "$BLD/erasure")" --json 2>/dev/null | hjson "print('17(1)(b)' in d['request']['ground'])")" \
+  "1|1|17b True|True"
+$S dpdp erase withdraw "$(cat "$BLD/erasure")" >/dev/null 2>&1
+# 16.4: the year of Rule 8(3) is the DPDP Act's.
+RTS() { $S dpdp retention status --json 2>/dev/null | hjson "t=[t for t in d['tables'] if t['table']=='bl_people'][0]; print(t['raised'])"; }
+assert_eq "the GDPR alone: a 90-day period is not raised to a year; with the DPDP Act too, it is" \
+  "$(RTS)|$($S privacy laws dpdp,gdpr --reason "§11bl both" >/dev/null 2>&1; $S dpdp set bl_people --basis consent --gdpr-basis 6a --purpose 'Newsletter' --principals customer --keep 90d --from collection --reason purpose --branch main >/dev/null 2>&1; RTS)" \
+  "False|True"
+
+# 16.5: the breach register.
+AWARE="$(date -u -d '-50 hours' +%Y-%m-%dT%H:%M:%SZ)"
+OUT="$($S privacy breach open --title 'Laptop stolen (§11bl)' --aware "$AWARE" --place public.bl_people --subjects 1 --records 1 2>&1)"
+BID="$(grep -o '^#[0-9]*' <<<"$OUT" | head -1 | tr -d '#')"
+assert_eq "a breach has each law's clocks from when it became known: the authority's 72 hours, the Board's intimation (late) and report; people to decide" \
+  "$(grep -cE '^  \[due\] the GDPR: Notify the supervisory authority within 72 hours.* — 2[12]h[0-9]{2}m left' <<<"$OUT")|$(grep -c '^  \[late\] the DPDP Act: Intimate the Data Protection Board' <<<"$OUT")|$(grep -c '^  \[due\] the DPDP Act: Send the Board the detailed report' <<<"$OUT")|$(grep -c '^  \[decide\]' <<<"$OUT")" \
+  "1|1|1|2"
+assert_eq "fox check fails on the late clock" "$($S check 2>&1 | grep -cE "breach #$BID.*Laptop stolen.*late by")" "1"
+assert_eq "the warnings' address is https, or http to this machine; its key is said once" \
+  "$($S privacy breach notify http://hooks.example/b 2>&1 | grep -c 'HTTPS')|$($S privacy breach notify "http://127.0.0.1:$BLP/b" 2>&1 | grep -cE 'keyed with [0-9a-f]{64}')" "1|1"
+BLKEY="$(sudo python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["secret"])' "$HOME/$BRAND_STATE_DIR/breach-notify.json")"
+for _ in $(seq 1 30); do [ "$(ls "$BLD"/*.json 2>/dev/null | wc -l)" -ge 4 ] && break; sleep 1; done
+assert_eq "the control plane warns the webhook: the Board's intimation (24h and late), its report and the authority's (24h left), each once, signed" \
+  "$(python3 -c 'import json,glob,sys; print(sorted(json.load(open(f))["clock"]["id"]+":"+json.load(open(f))["kind"] for f in glob.glob(sys.argv[1]+"/*.json")))' "$BLD")|$(python3 -c 'import hmac,hashlib,sys; b=open(sys.argv[1]+"/1.json","rb").read(); print(open(sys.argv[1]+"/1.sig").read().strip() == "sha256=" + hmac.new(sys.argv[2].encode(), b, hashlib.sha256).hexdigest())' "$BLD" "$BLKEY")" \
+  "['dpdp-board:24h', 'dpdp-board:late', 'dpdp-report:24h', 'gdpr-authority:24h']|True"
+# The GDPR lets people go untold for Article 34(3)'s reasons; the DPDP Rules
+# do not, so that clock stays to decide, and fox check keeps saying so.
+assert_eq "people not told needs Article 34(3)'s why; the clocks met one by one; fox check then warns only that the DPDP Act's people are still to be told" \
+  "$($S privacy breach update "$BID" --people-told no 2>&1 | grep -c 'Art. 34(3)')|$($S privacy breach update "$BID" --authority-told now --authority-ref 'SA-2026-17' --board-intimated now --board-report now --people-why 'one encrypted record: no high risk' --people-told no 2>&1 | grep -c '^  \[met\]')|$($S check 2>&1 | grep -cE "breach #$BID.*still to decide: Intimate each affected Data Principal")" \
+  "1|4|1"
+assert_eq "who read its table: from the audit log, which says what it can see" \
+  "$($S privacy breach reads "$BID" --json 2>/dev/null | hjson "print(type(d['readers']).__name__, any('audit' in n for n in d['notes']))")" "list True"
+assert_eq "Article 32's view: each part read from the Rule 6 clause that asks the same" \
+  "$($S privacy security --json 2>/dev/null | hjson "print(d['format'], [p['article'] for p in d['parts']], all(p['checks'] or p['verdict']=='open' for p in d['parts']))")" \
+  "gdpr-security/1 ['32(1)(a)', '32(1)(b)', '32(1)(c)', '32(1)(d)', '28(3)(c)'] True"
+assert_eq "closing needs a reason; closed, it is no longer on fox check; over the API, the register lists it" \
+  "$($S privacy breach close "$BID" 2>&1 | grep -c 'say why')|$($S privacy breach close "$BID" --reason 'contained, everyone told' 2>&1 | grep -c '(closed)')|$($S check 2>&1 | grep -c "breach #$BID")|$(as "$KEY" https://localhost:8080/api/privacy/breaches | hjson "print([b['state'] for b in d['breaches'] if b['id']==$BID][0])")" \
+  "1|1|0|closed"
+assert_eq "the security log has the breach's steps and warnings, with no value" \
+  "$($S audit --limit 60 2>/dev/null | grep -cE 'breach\.(opened|updated|warned|closed)' | awk '{print ($1 >= 6)}')|$($S audit --limit 60 2>/dev/null | grep 'breach\.' | grep -c 'eve.bl@')" "1|0"
+BLOFF
 
 echo "### 12. fox uninstall (B1)"
 # Removal used to be a list of commands to run by hand. This runs last: it takes

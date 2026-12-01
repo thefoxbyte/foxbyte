@@ -1315,6 +1315,9 @@ export type ErasureStale = { branch: string; parent: string; made?: string; owne
 export type BranchAge = { branch: string; made: string; days: number; personal?: boolean | null }
 export type ErasureRequest = {
   id: number
+  // The GDPR's Article 17(1) ground (point 16.4), on an install that follows it.
+  ground?: string
+  groundLabel?: string
   branch: string
   state: 'planned' | 'applying' | 'applied' | 'withdrawn'
   note: string
@@ -1347,8 +1350,17 @@ export type ReapplyDone = { request: number; keys: string; result: { rows: numbe
 const erasureURL = `${API}/api/dpdp/erasures`
 export const listErasures = () => req('GET', erasureURL) as Promise<ErasureRequest[]>
 export const getErasure = (id: number) => req('GET', `${erasureURL}/${id}`) as Promise<ErasureRequest>
-export const newErasure = (values: ErasureValue[], note: string, events: Record<string, string>) =>
-  req('POST', erasureURL, { values, note, events }) as Promise<ErasureRequest>
+// ground is the GDPR's Article 17(1) ground, asked of an install that follows it (point 16.4).
+export const newErasure = (values: ErasureValue[], note: string, events: Record<string, string>, ground?: string) =>
+  req('POST', erasureURL, ground ? { values, note, events, ground } : { values, note, events }) as Promise<ErasureRequest>
+export const ART17_GROUNDS: { value: string; label: string }[] = [
+  { value: '17a', label: 'No longer necessary for the purposes collected for (Art. 17(1)(a))' },
+  { value: '17b', label: 'The person withdrew consent, and there is no other basis (Art. 17(1)(b))' },
+  { value: '17c', label: 'The person objected, and there are no overriding grounds (Art. 17(1)(c))' },
+  { value: '17d', label: 'Processed unlawfully (Art. 17(1)(d))' },
+  { value: '17e', label: 'A legal obligation to erase (Art. 17(1)(e))' },
+  { value: '17f', label: 'Collected for an information society service offered to a child (Art. 17(1)(f))' },
+]
 export const replanErasure = (id: number, values: ErasureValue[]) =>
   req('POST', `${erasureURL}/${id}/plan`, { values }) as Promise<ErasureRequest>
 export const applyErasure = (id: number, values: ErasureValue[], branch = '') =>
@@ -1756,3 +1768,27 @@ export const exportRestricted = (id: number, ground: string, reason: string, bra
   req('POST', `${API}/api/privacy/requests/${id}/export`, { ground, reason, branch, format: 'json' }) as Promise<AccessExport>
 export const rectifyPerson = (values: ErasureValue[], sets: string[], note: string) =>
   req('POST', `${API}/api/privacy/rectifications`, { values, sets, note }) as Promise<PrivacyRequest>
+
+// --- the breach register (point 16.5) ---
+export type BreachClock = { id: string; law: string; what: string; due?: string; done?: string; state: 'met' | 'due' | 'late' | 'decide'; left?: string }
+export type Breach = {
+  id: number; title: string; awareAt: string; openedBy: string; openedAt: string; nature: string; places: string[]
+  subjects: number; records: number; consequences: string; measures: string; authorityAt?: string; authorityRef: string
+  peopleTold: '' | 'yes' | 'no'; peopleWhy: string; boardAt?: string; boardReportAt?: string; state: 'open' | 'closed'
+  closedBy?: string; closedAt?: string; closedWhy?: string; clocks: BreachClock[]
+}
+export type BreachUpdate = Partial<{
+  authorityAt: string; authorityRef: string; boardAt: string; boardReportAt: string; peopleTold: 'yes' | 'no'; peopleWhy: string
+  nature: string; places: string[]; subjects: number; records: number; consequences: string; measures: string
+}>
+export type BreachReader = { login: string; table: string; reads: number; writes: number; first: string; last: string }
+export const getBreaches = () => req('GET', `${API}/api/privacy/breaches`) as Promise<{ breaches: Breach[]; notify: string }>
+export const openBreach = (b: { title: string; awareAt?: string; nature?: string; places?: string[]; subjects?: number; records?: number }) =>
+  req('POST', `${API}/api/privacy/breaches`, b) as Promise<Breach>
+export const updateBreach = (id: number, u: BreachUpdate) => req('POST', `${API}/api/privacy/breaches/${id}`, u) as Promise<Breach>
+export const closeBreach = (id: number, reason: string) => req('POST', `${API}/api/privacy/breaches/${id}/close`, { reason }) as Promise<Breach>
+export const breachReads = (id: number, branch = 'main') =>
+  req('GET', `${API}/api/privacy/breaches/${id}/reads?branch=${encodeURIComponent(branch)}`) as Promise<{ readers: BreachReader[]; notes: string[] }>
+export const setBreachNotify = (url: string) => req('PUT', `${API}/api/privacy/breach-notify`, { url }) as Promise<{ url: string; secret: string }>
+export const breachNotifyOff = () => req('DELETE', `${API}/api/privacy/breach-notify`) as Promise<{ off: boolean }>
+export const privacySecurityUrl = () => `${API}/api/privacy/security`

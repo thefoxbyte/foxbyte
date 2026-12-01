@@ -92,6 +92,7 @@ func checks() []check {
 		one("change feed", checkRealtime),
 		one("personal data", checkPersonalData),
 		one("DPDP inventory", checkDPDP),
+		{"breaches", checkBreaches},
 		one("Branch age", checkBranchAge),
 		group("audit log", checkAuditLogLines),
 		group("vault", checkVaultLines),
@@ -1087,4 +1088,49 @@ func checkMainWrite() checkLine {
 func firstLine(s string) string {
 	l, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
 	return l
+}
+
+// checkBreaches says how each open breach's clocks stand (point 16.5): a
+// deadline passed is a failure; one running, or a decision not yet recorded,
+// a warning.
+func checkBreaches() []checkLine {
+	st := openStore()
+	defer st.Close()
+	bs, err := branch.Breaches(st)
+	if err != nil {
+		return []checkLine{warn("breaches", "could not be read: "+err.Error(), "")}
+	}
+	var out []checkLine
+	for _, b := range bs {
+		if b.State != "open" {
+			continue
+		}
+		name := fmt.Sprintf("breach #%d", b.ID)
+		fix := fmt.Sprintf("%s privacy breach show %d", brand.CLI, b.ID)
+		var late, due, decide []string
+		for _, c := range b.Clocks {
+			switch c.State {
+			case "late":
+				late = append(late, c.What+": "+c.Left)
+			case "due":
+				due = append(due, c.What+": "+c.Left)
+			case "decide":
+				decide = append(decide, c.What)
+			}
+		}
+		switch {
+		case len(late) > 0:
+			out = append(out, fail(name, b.Title+" — "+strings.Join(late, "; "), fix))
+		case len(due) > 0:
+			out = append(out, warn(name, b.Title+" — "+strings.Join(due, "; "), fix))
+		case len(decide) > 0:
+			out = append(out, warn(name, b.Title+" — still to decide: "+strings.Join(decide, "; "), fix))
+		default:
+			out = append(out, ok(name, b.Title+" — every clock met; close it when the work is done"))
+		}
+	}
+	if len(out) == 0 {
+		return []checkLine{ok("breaches", "none open")}
+	}
+	return out
 }

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/thefoxbyte/foxbyte/internal/auth"
-	"github.com/thefoxbyte/foxbyte/internal/edition"
 )
 
 // Erasure requests (point 11.2, F4; docs/FOX_F4_Erasure_Design.md). One
@@ -352,7 +351,9 @@ var (
 )
 
 func erasureEngine() (*ErasureEngine, error) {
-	if err := requireFeature(edition.DPDP); err != nil {
+	// The licence of the laws the install follows (point 16.4): dpdp for the
+	// DPDP Act, gdpr for the GDPR.
+	if err := RequirePrivacyFeatures(LoadPrivacy()); err != nil {
 		return nil, err
 	}
 	if erasure == nil {
@@ -380,6 +381,10 @@ type ErasureView struct {
 	// Restores are the restores past the request an admin decided, and how
 	// applying it again to each copy went (step 4). Read with the request.
 	Restores []auth.ErasureRestore `json:"restores"`
+	// Ground is the request's Article 17(1) ground on a GDPR install (point
+	// 16.4). Read with the request.
+	Ground      string `json:"ground,omitempty"`
+	GroundLabel string `json:"groundLabel,omitempty"`
 }
 
 // ViewErasure decodes a request's record. Free in every edition.
@@ -767,6 +772,7 @@ func GetErasure(s *auth.Store, id int64) (ErasureView, error) {
 	if v.Restores, err = s.ErasureRestores(v.ID); err != nil {
 		return v, err
 	}
+	gdprErasure(s, &v)
 	return v, nil
 }
 

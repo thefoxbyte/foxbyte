@@ -4427,6 +4427,144 @@ paths:
         "403": { description: "Not an admin, not licensed, or a step-up is needed ({stepup: true})." }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
+  /api/privacy/breaches:
+    get:
+      tags: [dpdp]
+      summary: "The breach register (point 16.5; admins): each breach with the clocks of every law the install follows (GDPR Art. 33-34, DPDP Rule 7), and the warnings' address."
+      responses:
+        "200":
+          description: Done.
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: "Not one that can be done (a time not RFC 3339, a field too long, a closed breach)." }
+        "403": { description: "Not an admin, or not licensed (the gdpr or dpdp feature)." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [dpdp]
+      summary: "Record a breach ({title, awareAt, nature, places, subjects, records, consequences, measures}); its clocks run from awareAt."
+      requestBody:
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "200":
+          description: Done.
+          content: { application/json: { schema: { type: object } } }
+        "201":
+          description: Recorded.
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: "Not one that can be done (a time not RFC 3339, a field too long, a closed breach)." }
+        "403": { description: "Not an admin, or not licensed (the gdpr or dpdp feature)." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/privacy/breaches/{id}:
+    get:
+      tags: [dpdp]
+      summary: "One breach, with its clocks."
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: Done.
+          content: { application/json: { schema: { type: object } } }
+        "404": { description: No such breach. }
+        "400": { description: "Not one that can be done (a time not RFC 3339, a field too long, a closed breach)." }
+        "403": { description: "Not an admin, or not licensed (the gdpr or dpdp feature)." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [dpdp]
+      summary: "What was done or learnt ({authorityAt, authorityRef, boardAt, boardReportAt, peopleTold: yes|no, peopleWhy, nature, places, subjects, records, consequences, measures}); a clock is met when its time is given."
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "200":
+          description: Done.
+          content: { application/json: { schema: { type: object } } }
+        "404": { description: No such breach. }
+        "400": { description: "Not one that can be done (a time not RFC 3339, a field too long, a closed breach)." }
+        "403": { description: "Not an admin, or not licensed (the gdpr or dpdp feature)." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/privacy/breaches/{id}/close:
+    post:
+      tags: [dpdp]
+      summary: "Close a breach ({reason})."
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "200":
+          description: Done.
+          content: { application/json: { schema: { type: object } } }
+        "404": { description: No such breach. }
+        "400": { description: "Not one that can be done (a time not RFC 3339, a field too long, a closed breach)." }
+        "403": { description: "Not an admin, or not licensed (the gdpr or dpdp feature)." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/privacy/breaches/{id}/reads:
+    get:
+      tags: [dpdp]
+      summary: "Who read or changed the breach's places, and when, from the audit log (?branch=&from=&to=, RFC 3339)."
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+        - { name: branch, in: query, required: false, schema: { type: string } }
+        - { name: from, in: query, required: false, schema: { type: string } }
+        - { name: to, in: query, required: false, schema: { type: string } }
+      responses:
+        "200":
+          description: Done.
+          content: { application/json: { schema: { type: object } } }
+        "404": { description: No such breach. }
+        "400": { description: "Not one that can be done (a time not RFC 3339, a field too long, a closed breach)." }
+        "403": { description: "Not an admin, or not licensed (the gdpr or dpdp feature)." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/privacy/breach-notify:
+    get:
+      tags: [dpdp]
+      summary: "Where the breach clocks' warnings go (no key)."
+      responses:
+        "200":
+          description: Done.
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: "Not one that can be done (a time not RFC 3339, a field too long, a closed breach)." }
+        "403": { description: "Not an admin, or not licensed (the gdpr or dpdp feature)." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    put:
+      tags: [dpdp]
+      summary: "Send them to an address ({url}: https, or http to this machine), at 24 hours left and when a deadline passes, signed (X-FoxByte-Signature); answers the key, once."
+      requestBody:
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "200":
+          description: Done.
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: "Not one that can be done (a time not RFC 3339, a field too long, a closed breach)." }
+        "403": { description: "Not an admin, or not licensed (the gdpr or dpdp feature)." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    delete:
+      tags: [dpdp]
+      summary: "Stop the webhook; the console and fox check still warn."
+      responses:
+        "200":
+          description: Done.
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: "Not one that can be done (a time not RFC 3339, a field too long, a closed breach)." }
+        "403": { description: "Not an admin, or not licensed (the gdpr or dpdp feature)." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/privacy/security:
+    get:
+      tags: [dpdp]
+      summary: "The GDPR's Article 32(1) view of the safeguards evidence, each part read from the DPDP Rules' clause that asks the same (the gdpr feature; an install that follows the GDPR)."
+      responses:
+        "200":
+          description: Done.
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: "Not one that can be done (a time not RFC 3339, a field too long, a closed breach)." }
+        "403": { description: "Not an admin, or not licensed (the gdpr or dpdp feature)." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
   /api/branches/{name}/privacy/record:
     get:
       tags: [dpdp]

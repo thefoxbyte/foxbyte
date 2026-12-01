@@ -758,6 +758,12 @@ fox privacy restrict --value email:asha@example.in --ground 18a [--note "…"]  
 fox privacy restriction [list] | show <id> | lift <id> --reason "…"
 fox privacy restriction export <id> --ground claims --reason "…" [--branch b] [--csv]   # an Art. 18(2) use, recorded
 fox privacy rectify --value email:asha@example.in --set 'public.customers.phone=+91 98765 43210'   # Art. 16; DPDP s.12
+fox dpdp erase new --ground 17b         # under the GDPR, an erasure names its Article 17(1) ground
+fox privacy breach open --title "…" --aware 2026-12-01T09:30:00Z --place public.customers   # the breach register
+fox privacy breach [list] | show <id> | update <id> --authority-told now | close <id> --reason "…"
+fox privacy breach reads <id>             # who read its tables (the audit log)
+fox privacy breach notify https://…       # warnings at 24 hours left and at the deadline, signed
+fox privacy security                      # the GDPR's Article 32 view of the safeguards evidence
 ```
 
 The inventory is built from the places `fox pii` review confirmed. Each table
@@ -799,6 +805,15 @@ session, table owners included, by a forced row-level policy; only FoxByte reads
 them, for a use Article 18(2) allows (`fox privacy restriction export`, with its
 ground, recorded), until `lift`. `fox privacy rectify` sets a column of their rows
 on main and every branch. Neither keeps a value.
+
+**Breaches.** `fox privacy breach open` records a breach from when you became
+aware of it, with the clocks of every law the install follows: the GDPR's 72 hours
+to the supervisory authority (Art. 33) and telling the people (Art. 34); the DPDP
+Rules' intimation to the Board without delay, its report within 72 hours and each
+person told (Rule 7). The console shows an open breach on every page, `fox check`
+fails a deadline passed, and a webhook is warned at 24 hours left and at the
+deadline. Under the GDPR an erasure request names its Article 17(1) ground, and
+retention's year (Rule 8(3)) applies only where the DPDP Act is followed.
 
 **Accounts & keys**
 

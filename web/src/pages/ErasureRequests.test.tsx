@@ -19,11 +19,12 @@ vi.mock('../api', async () => {
     getErasureOutcomes: vi.fn(),
     checkErasure: vi.fn(),
     getStatus: vi.fn(),
+    getPrivacy: vi.fn(),
   }
 })
 
 import {
-  ApiError, applyErasure, checkErasure, getErasure, getErasureOutcomes, getStatus, listErasures, newErasure, remakeErasureBranch,
+  ApiError, applyErasure, checkErasure, getErasure, getErasureOutcomes, getPrivacy, getStatus, listErasures, newErasure, remakeErasureBranch,
   type ErasureOutcomes, type ErasureRequest, type ErasureTable, type Status,
 } from '../api'
 import { ConfirmProvider } from '../confirm'
@@ -81,8 +82,23 @@ describe('Erasure requests', () => {
     vi.mocked(getErasure).mockReset().mockResolvedValue(request())
     vi.mocked(newErasure).mockReset()
     vi.mocked(applyErasure).mockReset()
+    vi.mocked(getPrivacy).mockReset().mockResolvedValue({ settings: { laws: ['dpdp'], controller: { name: '', contact: '', dpo: '', representative: '', measures: '' } }, gdpr: { bases: [], conditions: [], special: [], safeguards: [] } })
   })
   afterEach(cleanup)
+
+  it('asks the GDPR’s Article 17 ground on an install that follows it, and shows it on the request', async () => {
+    vi.mocked(getPrivacy).mockResolvedValue({ settings: { laws: ['gdpr'], controller: { name: '', contact: '', dpo: '', representative: '', measures: '' } }, gdpr: { bases: [], conditions: [], special: [], safeguards: [] } })
+    vi.mocked(newErasure).mockResolvedValue({ ...request(), ground: '17b', groundLabel: 'The person withdrew consent, and there is no other basis (Art. 17(1)(b))' })
+    page()
+    fireEvent.click(await screen.findByRole('button', { name: 'New request…' }))
+    const form = screen.getByTestId('erasure-new')
+    const ground = await within(form).findByLabelText('Erasure ground')
+    fireEvent.change(ground, { target: { value: '17c' } })
+    fireEvent.change(within(form).getByLabelText('Values'), { target: { value: 'email:anna@example.eu' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Plan the erasure' }))
+    await waitFor(() => expect(newErasure).toHaveBeenCalledWith([{ category: 'email', value: 'anna@example.eu' }], '', {}, '17c'))
+    expect((await screen.findByTestId('erasure-ground')).textContent).toContain('Art. 17(1)(b)')
+  })
 
   it('reads values one a line, with or without a category', () => {
     expect(readValues('email:Asha@Example.in\n\n 98765 43210 \nmobile: +91 98765 43210')).toEqual([

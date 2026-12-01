@@ -60,7 +60,7 @@ func install(name string) error {
 		// bb.pii_findings.
 		{edition.Has(edition.PersonalData), "personal-data discovery", schemaPII},
 		// The DPDP inventory (point 11.1): bb.dpdp_entries and its history.
-		{edition.Has(edition.DPDP), "the DPDP inventory", schemaDPDP},
+		{edition.Has(edition.DPDP) || edition.Has(edition.GDPR), "the DPDP inventory", schemaDPDP},
 	} {
 		if !s.want {
 			continue

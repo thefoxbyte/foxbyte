@@ -11,7 +11,6 @@ import (
 
 	"github.com/thefoxbyte/foxbyte/internal/auth"
 	"github.com/thefoxbyte/foxbyte/internal/branch"
-	"github.com/thefoxbyte/foxbyte/internal/edition"
 )
 
 // Erasure requests over HTTP (point 11.2, F4, Gate 1 step 1).
@@ -68,6 +67,8 @@ func registerErasure(mux *http.ServeMux, store *auth.Store) {
 		Events map[string]string     `json:"events"`
 		Tables []string              `json:"tables"`
 		Branch string                `json:"branch"`
+		// Ground is the GDPR's Article 17(1) ground (point 16.4).
+		Ground string `json:"ground"`
 	}
 	body := func(w http.ResponseWriter, r *http.Request) (valuesBody, bool) {
 		var b valuesBody
@@ -174,7 +175,7 @@ func registerErasure(mux *http.ServeMux, store *auth.Store) {
 		writeJSON(w, 200, ev)
 	})
 	mux.HandleFunc("POST /api/dpdp/erasures", func(w http.ResponseWriter, r *http.Request) {
-		if !admin(w, r) || !requireFeature(w, edition.DPDP) {
+		if !admin(w, r) || !requirePrivacy(w) {
 			return
 		}
 		b, ok := body(w, r)
@@ -182,7 +183,7 @@ func registerErasure(mux *http.ServeMux, store *auth.Store) {
 			return
 		}
 		u, _ := auth.UserFrom(r.Context())
-		v, err := branch.NewErasure(store, "main", b.Values, b.Events, b.Note, u.Email)
+		v, err := branch.NewErasureWithGround(store, b.Values, b.Events, b.Note, b.Ground, u.Email)
 		if err != nil {
 			fail(w, err)
 			return
@@ -191,7 +192,7 @@ func registerErasure(mux *http.ServeMux, store *auth.Store) {
 		writeJSON(w, 201, v)
 	})
 	mux.HandleFunc("POST /api/dpdp/erasures/{id}/plan", func(w http.ResponseWriter, r *http.Request) {
-		if !admin(w, r) || !requireFeature(w, edition.DPDP) {
+		if !admin(w, r) || !requirePrivacy(w) {
 			return
 		}
 		n, ok := id(w, r)
@@ -212,7 +213,7 @@ func registerErasure(mux *http.ServeMux, store *auth.Store) {
 		writeJSON(w, 200, v)
 	})
 	mux.HandleFunc("POST /api/dpdp/erasures/{id}/apply", func(w http.ResponseWriter, r *http.Request) {
-		if !admin(w, r) || !requireFeature(w, edition.DPDP) {
+		if !admin(w, r) || !requirePrivacy(w) {
 			return
 		}
 		n, ok := id(w, r)
@@ -259,7 +260,7 @@ func registerErasure(mux *http.ServeMux, store *auth.Store) {
 		writeJSON(w, 200, v)
 	})
 	mux.HandleFunc("POST /api/dpdp/erasures/{id}/rewrite", func(w http.ResponseWriter, r *http.Request) {
-		if !admin(w, r) || !requireFeature(w, edition.DPDP) {
+		if !admin(w, r) || !requirePrivacy(w) {
 			return
 		}
 		n, ok := id(w, r)
@@ -280,7 +281,7 @@ func registerErasure(mux *http.ServeMux, store *auth.Store) {
 		writeJSON(w, 200, v)
 	})
 	mux.HandleFunc("POST /api/dpdp/erasures/{id}/withdraw", func(w http.ResponseWriter, r *http.Request) {
-		if !admin(w, r) || !requireFeature(w, edition.DPDP) {
+		if !admin(w, r) || !requirePrivacy(w) {
 			return
 		}
 		n, ok := id(w, r)
