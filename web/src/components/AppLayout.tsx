@@ -10,6 +10,7 @@ import UpgradeModal from './UpgradeModal'
 import { refreshEntitlement, useLicense } from '../features'
 import { BRAND } from '../brand'
 import * as I from './icons'
+import BreachBanner from './BreachBanner'
 
 type NavItem = {
   to: string
@@ -49,6 +50,7 @@ export const APP_NAV: NavSection[] = [
       { to: '/aadhaar-exposure', label: 'Aadhaar exposure', icon: I.IconPersonalData },
       { to: '/dpdp-inventory', label: 'DPDP inventory', icon: I.IconPersonalData },
       { to: '/privacy', label: 'Privacy', icon: I.IconPersonalData },
+      { to: '/breaches', label: 'Breaches', icon: I.IconPolicies },
       { to: '/erasure-requests', label: 'Erasure requests', icon: I.IconPersonalData },
       { to: '/retention', label: 'Retention', icon: I.IconPersonalData },
       { to: '/safeguards', label: 'Safeguards evidence', icon: I.IconPolicies },
@@ -232,7 +234,7 @@ export default function AppLayout() {
             property of whichever page you happen to be on, and putting it in
             each one would be fifteen copies of the same strip. */}
         <LicenseBanner />
-        <main className={'app-content' + (pathname.startsWith('/console') ? ' full-bleed' : '')}><Outlet /></main>
+        <main className={'app-content' + (pathname.startsWith('/console') ? ' full-bleed' : '')}><BreachBanner /><Outlet /></main>
       </div>
     </div>
   )

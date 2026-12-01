@@ -133,6 +133,7 @@ func Serve(addr string) error {
 	registerDPDP(api)                  // /api/branches/{name}/dpdp/* (the DPDP inventory; setting it is Enterprise; point 11.1)
 	registerErasure(api, store)        // /api/dpdp/erasures* (erasure requests, admins; making and applying are Enterprise; F4)
 	registerPrivacy(api, store)        // /api/privacy*, /api/branches/{name}/privacy/* (the laws, the GDPR record, access; point 16)
+	registerBreaches(api, store)       // /api/privacy/breaches*, /api/privacy/security (the breach register; point 16.5)
 	registerRetention(api, store)      // /api/dpdp/retention* (retention acted on, admins; acting is Enterprise; point 11.3)
 	registerSafeguards(api, store)     // /api/dpdp/evidence, /api/dpdp/declarations (Rule 6 safeguards evidence, admins; Enterprise; point 11.4)
 	registerVault(api)                 // /api/vault* (admins; Enterprise; point 13)
@@ -162,7 +163,8 @@ func Serve(addr string) error {
 	branch.StartBackupScheduler()
 	// Retention acted on (point 11.3): a run a day while it is on.
 	branch.StartRetentionScheduler(store)
-	startSSOSweep(store) // the directory's hourly sweep for leavers (point 14.4)
+	startSSOSweep(store)    // the directory's hourly sweep for leavers (point 14.4)
+	startBreachSweep(store) // the breach clocks' warnings (point 16.5)
 	// And proof that they restore: a backup nothing has ever restored is a hope,
 	// not a backup.
 	branch.StartRestoreVerifier()

@@ -38,6 +38,9 @@ func privacyCmd(args []string) {
   %[1]s privacy restriction [list] | show <id> | lift <id> --reason "…"
   %[1]s privacy restriction export <id> --ground consent|claims|rights|public-interest --reason "…" [--branch b] [--csv]
   %[1]s privacy rectify --value [category:]value … --set schema.table.column=value … [--note "…"]
+  %[1]s privacy breach open --title "…" [--aware <time>|now] [--place schema.table]… | list | show <id> | update <id> … | close <id> --reason "…"
+  %[1]s privacy breach reads <id> [--branch b] [--from <time>] [--to <time>] | notify <https://…>|off
+  %[1]s privacy security [--json]
 `, brand.CLI)
 		os.Exit(2)
 	}
@@ -159,6 +162,10 @@ func privacyCmd(args []string) {
 				fmt.Fprintf(os.Stderr, "  %s: %s\n", e.Branch, e.Note)
 			}
 		}
+	case "breach":
+		breachCmd(args[1:])
+	case "security":
+		securityCmd(args[1:])
 	case "restrict", "restriction", "rectify":
 		privacyRightsCmd(sub, ps, args, audit)
 	default:

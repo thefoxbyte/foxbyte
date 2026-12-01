@@ -107,7 +107,53 @@ partition queried directly rather than through its parent is not held; a masked
 reader (point 7) reads masks, which hold no real value; the Blackbox keeps a
 corrected row's history, as it keeps every change.
 
-## Still to come
+## Erasure and retention on the GDPR's terms (16.4)
 
-16.4 erasure and retention on the GDPR's terms (Arts. 17, 5(1)(e)), and 16.5
-security of processing and the breach register (Arts. 32–34).
+Decided 1 Dec 2026. Erasure and retention are point 11's (11.2, 11.3), on main and
+every branch; under the GDPR:
+
+- An erasure request names its **Article 17(1) ground**: `--ground 17a` (no longer
+  necessary), `17b` (consent withdrawn), `17c` (objection), `17d` (unlawful), `17e`
+  (a legal obligation to erase), `17f` (a child's information society service).
+  It is asked of an install that follows the GDPR, refused of one that does not,
+  kept with the request and in its evidence. A place a law keeps reads as **Article
+  17(3)(b)** (a legal obligation). Retention's own requests are 17(1)(a).
+- **The year of Rule 8(3)** (a row kept at least a year) is the DPDP Act's: an install
+  that follows the GDPR alone erases when the entry's period ends (storage
+  limitation, Art. 5(1)(e)).
+- Erasure and retention ask the licence of the laws the install follows: `dpdp`
+  for the DPDP Act, `gdpr` for the GDPR.
+
+## Breaches and security of processing (16.5)
+
+**One register for every law the install follows**, each law's clocks from when the
+controller became aware (`fox privacy breach open --title … --aware <time>|now
+--place schema.table`):
+
+| Law | Clock | Source |
+|---|---|---|
+| GDPR | notify the supervisory authority within 72 hours, unless unlikely to result in a risk | Art. 33(1) |
+| GDPR | tell the people without undue delay if a high risk, or record why not | Art. 34, 34(3) |
+| DPDP Act | intimate the Data Protection Board without delay | Rule 7(2)(a) |
+| DPDP Act | the detailed report to the Board within 72 hours | Rule 7(2)(b) |
+| DPDP Act | intimate each affected Data Principal without delay | Rule 7(1) |
+
+`fox privacy breach update <id> --authority-told <time>|now --board-intimated …
+--board-report … --people-told yes|no --people-why …` records each one done;
+`close <id> --reason`. Either licence feature (`gdpr` or `dpdp`) unlocks it.
+
+**Warnings**: a banner on every console page while a breach is open, `fox check`
+(a deadline passed is a failure), and, with `fox privacy breach notify https://…`,
+a webhook at 24 hours left and when a deadline passes, signed as retention's
+notices are (`X-FoxByte-Signature`), each once.
+
+**Who read its tables**: `fox privacy breach reads <id>` reads the audit log (point
+3.1) for statements on the places the breach names: by login, reads and writes,
+first and last. Only marked tables on a branch with audit on are there.
+
+**Security of processing (Art. 32)**: `fox privacy security` reads Article 32(1)(a)–(d)
+(and Article 28(3)(c), a processor's contract) from the checks and declarations of
+the DPDP Rules' Rule 6 clause that asks the same of the database (11.4).
+
+FoxByte keeps the record and the clocks; telling the authority, the Board and the
+people is the controller's.

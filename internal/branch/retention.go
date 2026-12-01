@@ -25,7 +25,6 @@ import (
 
 	"github.com/thefoxbyte/foxbyte/internal/auth"
 	"github.com/thefoxbyte/foxbyte/internal/brand"
-	"github.com/thefoxbyte/foxbyte/internal/edition"
 	"github.com/thefoxbyte/foxbyte/internal/safego"
 )
 
@@ -147,7 +146,7 @@ func checkNotifyURL(raw string) error {
 // to. It returns the secret notices are signed with, shown this once.
 // Enterprise.
 func SetRetentionOn(s *auth.Store, notify, by string) (string, error) {
-	if err := requireFeature(edition.DPDP); err != nil {
+	if err := RequirePrivacyFeatures(LoadPrivacy()); err != nil {
 		return "", err
 	}
 	if err := checkNotifyURL(notify); err != nil {
@@ -226,6 +225,12 @@ func retentionCutoff(k DPDPKeep, now time.Time) (cutoff time.Time, raised bool, 
 		cutoff = now.AddDate(-k.Count, 0, 0)
 	default:
 		return time.Time{}, false, false
+	}
+	// The year of Rule 8(3) is the DPDP Act's: an install that follows the
+	// GDPR alone erases when the entry's period ends (point 16.4; storage
+	// limitation, Art. 5(1)(e)).
+	if !LoadPrivacy().Follows(LawDPDP) {
+		return cutoff, false, true
 	}
 	floor := now.AddDate(-1, 0, 0)
 	if cutoff.After(floor) {
@@ -335,9 +340,13 @@ func GetRetentionStatus(s *auth.Store) (RetentionStatus, error) {
 }
 
 func retentionLimits() []string {
+	year := "A row is kept at least a year from that date, whatever the entry says: Rule 8(3) keeps personal data and the logs of its processing a year from the processing."
+	if !LoadPrivacy().Follows(LawDPDP) {
+		year = "A row is erased when its entry's period ends (storage limitation, GDPR Art. 5(1)(e)); the DPDP Act's year (Rule 8(3)) applies only where the install follows it."
+	}
 	return []string{
 		"A row's period runs from the date in the column named for its table; a row with no date there is never acted on, and is counted.",
-		"A row is kept at least a year from that date, whatever the entry says: Rule 8(3) keeps personal data and the logs of its processing a year from the processing.",
+		year,
 		"Only the table's own rows go, by key, on main and every branch; a row of another table goes only where a foreign key takes it with a delete. Logs (the Blackbox, query history, the audit log) follow their own retention.",
 		"The notice is posted to the customer's address, signed; telling the person is the customer's. A row whose notice was not delivered is not erased.",
 		"The periods are the customer's entries; FoxByte does not check them against the Third Schedule or the notices given.",
@@ -768,6 +777,11 @@ func applyRetention(s *auth.Store, eng *ErasureEngine, table, kept, column strin
 	rec, err := s.CreateErasure(auth.NewErasureRequest{Branch: "main", Refs: "[]", Events: "{}", Note: note, Plan: string(pj), Fingerprint: fp, Actor: by})
 	if err != nil {
 		return ErasureView{}, err
+	}
+	// Under the GDPR, retention's erasure is storage limitation: the data is
+	// no longer necessary (Art. 17(1)(a)).
+	if LoadPrivacy().GDPR() {
+		_ = s.SetErasureGround(rec.ID, "17a")
 	}
 	v, err := ViewErasure(rec)
 	if err != nil {

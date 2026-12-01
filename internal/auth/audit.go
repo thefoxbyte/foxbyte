@@ -290,10 +290,16 @@ const (
 	// A person's restriction and correction (point 16.3): made, lifted, an
 	// Article 18(2) read of restricted rows, and a correction applied. The
 	// values' last four characters and counts; never a value, old or new.
-	EvPrivacyRestrict  = "privacy.restrict"
-	EvPrivacyLift      = "privacy.lift"
-	EvPrivacyRead18    = "privacy.restricted_read"
-	EvPrivacyRectify   = "privacy.rectify"
+	EvPrivacyRestrict = "privacy.restrict"
+	EvPrivacyLift     = "privacy.lift"
+	EvPrivacyRead18   = "privacy.restricted_read"
+	EvPrivacyRectify  = "privacy.rectify"
+	// The breach register (point 16.5): opened, changed (a clock met, people
+	// told or not), a warning sent, closed. Words and counts, no value.
+	EvBreachOpen       = "breach.opened"
+	EvBreachEdit       = "breach.updated"
+	EvBreachWarn       = "breach.warned"
+	EvBreachClose      = "breach.closed"
 	EvSafeguardDeclare = "safeguards.declare"
 )
 

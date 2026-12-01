@@ -603,7 +603,8 @@ func BuildDPDPInventory(name string, findings []PIIFinding, entries []DPDPEntry)
 		}
 		// Rule 8(3) keeps personal data and the logs of its processing a
 		// year from the processing: retention acts no sooner (point 11.3).
-		if e := t.Entry; e != nil && keepsUnderAYear(e.Keep) {
+		// The DPDP Act's alone (point 16.4).
+		if e := t.Entry; e != nil && keepsUnderAYear(e.Keep) && LoadPrivacy().Follows(LawDPDP) {
 			t.Notices = append(t.Notices, fmt.Sprintf(
 				"its entry keeps the data %s, under a year: Rule 8(3) keeps personal data and the logs of its processing at least a year from the processing, so retention erases these rows no sooner than a year from their date",
 				e.Keep.String()))

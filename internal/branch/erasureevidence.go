@@ -61,6 +61,9 @@ type ErasureEvidence struct {
 		Created   time.Time    `json:"created"`
 		CreatedBy string       `json:"createdBy"`
 		Values    []ErasureRef `json:"values"` // categories and last four characters
+		// Ground is the GDPR's Article 17(1) ground, on an install that
+		// follows it (point 16.4).
+		Ground string `json:"ground,omitempty"`
 	} `json:"request"`
 	Branches []ErasureEvidenceBranch `json:"branches"`
 	Outcomes ErasureOutcomes         `json:"outcomes"`
@@ -92,6 +95,9 @@ func ErasureEvidenceFor(s *auth.Store, id int64, o ErasureEvidenceOptions) (*Era
 	}
 	ev.Request.ID, ev.Request.State, ev.Request.Branch, ev.Request.Note = v.ID, v.State, v.Branch, v.Note
 	ev.Request.Created, ev.Request.CreatedBy, ev.Request.Values = v.Created, v.CreatedBy, v.Refs
+	if v.Ground != "" {
+		ev.Request.Ground = v.GroundLabel
+	}
 	ev.Branches = append(ev.Branches, evidenceBranch(v.Branch, v.State, v.Result, "", o.Keys))
 	for _, b := range v.Branches {
 		ev.Branches = append(ev.Branches, evidenceBranch(b.Branch, b.State, b.Result, b.Why, o.Keys))

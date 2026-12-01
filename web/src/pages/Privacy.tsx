@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  accessRequest, getAccount, getBranches, getPrivacy, privacyRecordUrl, setPrivacyController, setPrivacyLaws,
+  accessRequest, getAccount, getBranches, getPrivacy, privacyRecordUrl, privacySecurityUrl, setPrivacyController, setPrivacyLaws,
   type AccessExport, type Branch, type ErasureValue, type PrivacyController, type PrivacySettings,
 } from '../api'
 import { useFeatures, why } from '../features'
@@ -141,6 +141,7 @@ export default function Privacy() {
                 <button className="primary" disabled={busy || !ctl.name.trim() || !reason.trim() || !can('gdpr')}>Save the controller</button>
                 <a className="btn ghost" href={privacyRecordUrl(branch, 'csv')} download data-testid="record-csv">The record (CSV)</a>
                 <a className="btn ghost" href={privacyRecordUrl(branch, 'json')} download>The record (JSON)</a>
+                <a className="btn ghost" href={privacySecurityUrl()} download="article-32.json" data-testid="security-link">Article 32 (JSON)</a>
               </div>
             </form>
           )}
