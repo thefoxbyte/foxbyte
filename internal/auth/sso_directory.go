@@ -981,6 +981,11 @@ func (s *Store) IsLeaver(userID int64) bool { return s.isLeaver(userID) }
 // directory that cannot be read refuses: it is the company's say on who has
 // left, and the operator on the machine can take it away (fox sso ldap off).
 func (s *Store) directoryAllows(ctx context.Context, u User, ip string) (bool, string) {
+	// An account an access review disabled (point 4.9) signs in no way:
+	// password, GitHub and Google, and SSO all ask here.
+	if s.IsDisabled(u.ID) {
+		return false, ErrDisabled.Error()
+	}
 	if _, covered := s.ldapCovers(u.Email); !covered {
 		if s.isLeaver(u.ID) {
 			return false, ErrLeaver.Error()

@@ -296,10 +296,18 @@ const (
 	EvPrivacyRectify  = "privacy.rectify"
 	// The breach register (point 16.5): opened, changed (a clock met, people
 	// told or not), a warning sent, closed. Words and counts, no value.
-	EvBreachOpen       = "breach.opened"
-	EvBreachEdit       = "breach.updated"
-	EvBreachWarn       = "breach.warned"
-	EvBreachClose      = "breach.closed"
+	EvBreachOpen  = "breach.opened"
+	EvBreachEdit  = "breach.updated"
+	EvBreachWarn  = "breach.warned"
+	EvBreachClose = "breach.closed"
+	// Access review campaigns (point 4.9): started, a line decided (and what
+	// revoking it did), signed off with its digest; an account disabled by
+	// one, or enabled again.
+	EvCampaignStart    = "campaign.started"
+	EvCampaignDecide   = "campaign.decided"
+	EvCampaignSign     = "campaign.signed"
+	EvAccountDisable   = "account.disabled"
+	EvAccountEnable    = "account.enabled"
 	EvSafeguardDeclare = "safeguards.declare"
 )
 

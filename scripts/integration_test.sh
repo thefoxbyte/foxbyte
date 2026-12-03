@@ -6221,6 +6221,78 @@ assert_eq "the security log has the breach's steps and warnings, with no value" 
   "$($S audit --limit 60 2>/dev/null | grep -cE 'breach\.(opened|updated|warned|closed)' | awk '{print ($1 >= 6)}')|$($S audit --limit 60 2>/dev/null | grep 'breach\.' | grep -c 'eve.bl@')" "1|0"
 BLOFF
 
+echo "### 11bm. access review campaigns: a line each for the access that grants power, a revoke when decided, nobody their own, sign-off sealed (point 4.9)"
+# Synthetic accounts only: rv-dev (a key and a vault grant), rv-admin (an
+# install admin), rv-masked (masked, with unmask on main). The operator at
+# this machine decides as an admin who holds no account; test@foxbyte.dev
+# decides over the API.
+RVOFF() {
+  $S mask unmask rv-masked@foxbyte.dev --branch main --off --yes >/dev/null 2>&1
+  $S mask account rv-masked@foxbyte.dev --off --yes >/dev/null 2>&1
+  $S admin revoke rv-admin@foxbyte.dev >/dev/null 2>&1
+  for u in rv-dev rv-admin rv-masked; do $S user delete "$u@foxbyte.dev" >/dev/null 2>&1; done
+}
+RVOFF
+for u in rv-dev rv-admin rv-masked; do printf 'password123\n' | $S user create "$u@foxbyte.dev" >/dev/null 2>&1; done
+RVK="$($S apikey create rv-dev@foxbyte.dev rvci 2>/dev/null | grep -o 'key_[A-Za-z0-9_-]*')"
+$S vault grant rv-dev@foxbyte.dev --kind aadhaar --use --yes >/dev/null 2>&1 || bad "a vault grant for rv-dev"
+$S admin grant rv-admin@foxbyte.dev >/dev/null 2>&1
+$S mask account rv-masked@foxbyte.dev --yes >/dev/null 2>&1 || bad "masking rv-masked"
+$S mask unmask rv-masked@foxbyte.dev --branch main --yes >/dev/null 2>&1 || bad "unmask for rv-masked"
+sleep 2
+login() { curl -sk -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d "{\"email\":\"$1\",\"password\":\"password123\"}" https://localhost:8080/auth/login; }
+
+assert_eq "before any campaign, fox check says one is due" \
+  "$($S check 2>&1 | grep -c 'no campaign has been signed off; one is due every 90 days')" "1"
+OUT="$($S access campaign start --name '§11bm' --days 7 2>&1)"
+RVC="$(grep -o 'campaign #[0-9]*' <<<"$OUT" | head -1 | grep -o '[0-9]*')"
+RV() { $S access campaign show "$RVC" --json 2>/dev/null | hjson "$1"; }
+LN() { RV "print([l['n'] for l in d['lines'] if l['account']=='$1' and l['kind']=='$2'][0])"; }
+assert_eq "a campaign has a line for each piece of power: rv-dev's account, key and vault grant; rv-admin's admin grant; rv-masked's unmask on main" \
+  "$(grep -c "started campaign #$RVC \"§11bm\"" <<<"$OUT")|$(RV "print(sorted(l['kind'] for l in d['lines'] if l['account'].startswith('rv-')))")|$(RV "print([l['ref'] for l in d['lines'] if l['kind']=='unmask' and l['account']=='rv-masked@foxbyte.dev'])")|$(RV "print(d['state'], d['undecided']==len(d['lines']))")" \
+  "1|['account', 'account', 'account', 'admin', 'key', 'unmask', 'vault']|['main']|open True"
+
+# Over the API, as test@foxbyte.dev.
+CA="https://localhost:8080/api/access-review/campaigns/$RVC"
+OWN="$(RV "print([l['n'] for l in d['lines'] if l['account']=='test@foxbyte.dev'][0])")"
+KN="$(LN rv-dev@foxbyte.dev key)"
+assert_eq "nobody decides their own line (403); a revoke of rv-dev's key over the API takes it away now; a decision is approve or revoke" \
+  "$(code "$KEY" -X POST -H 'Content-Type: application/json' -d '{"decision":"approve"}' "$CA/lines/$OWN")|$(as "$KEY" -X POST -H 'Content-Type: application/json' -d '{"decision":"revoke","note":"§11bm unused"}' "$CA/lines/$KN" | hjson "print(d['outcome'], d['decidedBy'])")|$(code "$RVK" https://localhost:8080/api/keys)|$(code "$KEY" -X POST -H 'Content-Type: application/json' -d '{"decision":"maybe"}' "$CA/lines/$OWN")" \
+  "403|the key revoked test@foxbyte.dev|401|400"
+assert_eq "…and a revoke is not undone by an approval" \
+  "$(as "$KEY" -X POST -H 'Content-Type: application/json' -d '{"decision":"approve"}' "$CA/lines/$KN" | grep -c 'revoked already')" "1"
+
+# At this machine, the operator.
+assert_eq "revoking rv-admin's admin grant takes it; rv-masked's unmask on main; rv-dev's vault grant" \
+  "$($S access campaign decide "$RVC" "$(LN rv-admin@foxbyte.dev admin)" revoke --note '§11bm' 2>&1 | grep -c 'revoke: the admin grant taken')|$($S access review --json 2>/dev/null | hjson "print([a['admin'] for a in d['accounts'] if a['email']=='rv-admin@foxbyte.dev'][0])")|$($S access campaign decide "$RVC" "$(LN rv-masked@foxbyte.dev unmask)" revoke 2>&1 | grep -c 'unmask on main taken')|$($S mask --json | hjson "print('rv-masked@foxbyte.dev' in [g['email'] for g in d['unmasks']])")|$($S access campaign decide "$RVC" "$(LN rv-dev@foxbyte.dev vault)" revoke 2>&1 | grep -c 'the vault grant revoked')|$($S vault grants --json | hjson "print(len([g for g in d if g['email']=='rv-dev@foxbyte.dev']))")" \
+  "1|False|1|False|1|0"
+assert_eq "revoking rv-dev's account disables it: its sign-in is refused, saying why; fox user list says so" \
+  "$(login rv-dev@foxbyte.dev)|$($S access campaign decide "$RVC" "$(LN rv-dev@foxbyte.dev account)" revoke --note 'left' 2>&1 | grep -c 'revoke: disabled')|$(login rv-dev@foxbyte.dev)|$(curl -sk -X POST -H 'Content-Type: application/json' -d '{"email":"rv-dev@foxbyte.dev","password":"password123"}' https://localhost:8080/auth/login | grep -c 'disabled by an access review')|$($S user list | grep 'rv-dev@' | grep -c 'disabled by an access review')" \
+  "200|1|403|1|1"
+
+assert_eq "undecided lines block the sign-off, listed" \
+  "$($S access campaign sign "$RVC" 2>&1 | grep -cE 'lines are undecided: [0-9]+ \(lines [0-9, ]+\)')|$(RV "print(d['state'])")" "1|open"
+UND="$(RV "print(','.join(str(l['n']) for l in d['lines'] if l['decision']==''))")"
+$S access campaign decide "$RVC" "$UND" approve --note '§11bm' >/dev/null 2>&1 || bad "approving the rest"
+OUT="$($S access campaign sign "$RVC" 2>&1)"
+DIG="$(grep -oE 'sha256 [0-9a-f]{64}' <<<"$OUT" | cut -d' ' -f2)"
+assert_eq "signed off once every line is decided; the digest is in the security log; nothing changes after" \
+  "$(grep -c "signed off campaign #$RVC" <<<"$OUT")|$(RV "print(d['state'], d['signedBy'].startswith('cli:'), d['digest']=='$DIG', d['revoked'])")|$($S audit --limit 200 2>/dev/null | grep 'campaign.signed' | grep -c "$DIG")|$($S access campaign decide "$RVC" 1 approve 2>&1 | grep -c 'signed off')|$($S access campaign sign "$RVC" 2>&1 | grep -c 'signed off')" \
+  "1|signed True True 5|1|1|1"
+assert_eq "fox check: signed off today; quarterly by default, FOX_REVIEW_EVERY otherwise; the API agrees" \
+  "$($S check 2>&1 | grep -c 'access review.*signed off .*; the next is due by')|$(FOX_REVIEW_EVERY=1ns $S check 2>&1 | grep -c 'access review.*more than 0 days ago')|$(as "$KEY" https://localhost:8080/api/access-review/campaigns | hjson "print(d['due'], d['everyDays'], [c['state'] for c in d['campaigns'] if c['id']==$RVC])")" \
+  "1|1|False 90 ['signed']"
+assert_eq "the campaign as CSV: a header and a row a line; the list without lines" \
+  "$($S access campaign show "$RVC" --csv | head -1)|$(( $($S access campaign show "$RVC" --csv | wc -l) - 1 ))|$(RV "print(len(d['lines']))")|$(as "$KEY" "$CA?format=csv" | head -1 | cut -d, -f1-3)|$($S access campaign list --json | hjson "print('lines' in [c for c in d if c['id']==$RVC][0])")" \
+  "line,kind,account,what,detail,group_given,decision,decided_by,decided_at,note,outcome|$(RV "print(len(d['lines']))")|$(RV "print(len(d['lines']))")|line,kind,account|False"
+assert_eq "an account a review disabled is enabled again by an admin at this machine: it signs in; its key does not come back" \
+  "$($S user enable rv-dev@foxbyte.dev 2>&1 | grep -c 'enabled rv-dev@foxbyte.dev')|$(login rv-dev@foxbyte.dev)|$(code "$RVK" https://localhost:8080/api/keys)|$($S user enable rv-dev@foxbyte.dev 2>&1 | grep -c 'was not disabled')" \
+  "1|200|401|1"
+assert_eq "the security log has the campaign's start, its decisions, the disabling and the enabling" \
+  "$($S audit --limit 200 2>/dev/null | grep -c "campaign.started.*campaign #$RVC")|$($S audit --limit 300 2>/dev/null | grep -c "campaign.decided.*campaign #$RVC" | awk '{print ($1 >= 6)}')|$($S audit --limit 200 2>/dev/null | grep -c 'account.disabled.*rv-dev@')|$($S audit --limit 200 2>/dev/null | grep -c 'account.enabled.*rv-dev@')" \
+  "1|1|1|1"
+RVOFF
+
 echo "### 12. fox uninstall (B1)"
 # Removal used to be a list of commands to run by hand. This runs last: it takes
 # the stack apart, so nothing after it has a stack to use.

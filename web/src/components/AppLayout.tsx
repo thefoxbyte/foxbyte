@@ -57,6 +57,7 @@ export const APP_NAV: NavSection[] = [
       { to: '/masking', label: 'Masking', icon: I.IconPersonalData },
       { to: '/vault', label: 'Vault', icon: I.IconKey },
       { to: '/access-review', label: 'Access review', icon: I.IconKey },
+      { to: '/access-campaigns', label: 'Review campaigns', icon: I.IconKey },
       { to: '/applications', label: 'Applications', icon: I.IconKey },
       { to: '/audit-log', label: 'Audit log', icon: I.IconIntegrity },
       { to: '/hardening', label: 'Hardening', icon: I.IconPolicies },

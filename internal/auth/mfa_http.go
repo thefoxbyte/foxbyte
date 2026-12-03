@@ -76,6 +76,11 @@ func (s *Store) pending(w http.ResponseWriter, r *http.Request) (User, string, b
 func (s *Store) completeSignIn(w http.ResponseWriter, r *http.Request, u User, pend, method string) {
 	s.endPending(pend)
 	s.clearPendingCookie(w)
+	// Disabled by an access review (point 4.9) while it waited.
+	if s.IsDisabled(u.ID) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": ErrDisabled.Error()})
+		return
+	}
 	s.throttle.clear("email:" + strings.ToLower(u.Email))
 	tok, _ := s.createSession(u.ID)
 	s.markSession(tok, true)

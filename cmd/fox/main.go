@@ -148,6 +148,9 @@ Stack:
   access review [--dormant 90] [--json] [--csv accounts|keys|branches|applications]
                        Who can reach what, with which keys, who may override the guardrails,
                        who has gone quiet, and the applications that assert their users (Enterprise)
+  access campaign start|list|show|decide|sign
+                       A review campaign: each piece of power approved or revoked (a revoke
+                       takes effect at once), then signed off; quarterly (Enterprise)
   access main-write [all|granted]
                        Who may change main: every account, or admins and accounts granted write
   access write grant|revoke <email> | access list
@@ -326,6 +329,7 @@ Agent Branch API:
 Auth (admin):
   user create <email> [--sso]    Create an account (prompts for a password; --sso: none, it signs in
                                  through the company's provider only)
+  user enable <email>            Let an account an access review disabled sign in again
   user mfa status [<email>] | reset <email> --reason "…"
                                  Accounts' second factors; take one's off when it is lost
   mfa policy [none|admins|grants|everyone] --reason "…"
@@ -1678,7 +1682,7 @@ func accountOwnsBranch(name string) bool {
 // userCmd is `fox user`: accounts, for whoever runs the engine (audit v2 G16).
 func userCmd(args []string) {
 	usage := func() {
-		fmt.Printf("usage: %[1]s user create <email> [--sso]\n       %[1]s user list\n       %[1]s user passwd <email>\n       %[1]s user delete <email>\n       %[1]s user mfa status [<email>] | reset <email> --reason \"…\"\n", brand.CLI)
+		fmt.Printf("usage: %[1]s user create <email> [--sso]\n       %[1]s user list\n       %[1]s user passwd <email>\n       %[1]s user delete <email>\n       %[1]s user enable <email>\n       %[1]s user mfa status [<email>] | reset <email> --reason \"…\"\n", brand.CLI)
 		os.Exit(2)
 	}
 	if len(args) == 0 {
@@ -1701,8 +1705,32 @@ func userCmd(args []string) {
 		must(err)
 		fmt.Printf("%-4s  %-40s  %-10s  %4s  %8s\n", "ID", "EMAIL", "CREATED", "KEYS", "BRANCHES")
 		for _, a := range list {
-			fmt.Printf("%-4d  %-40s  %-10s  %4d  %8d\n", a.ID, a.Email, time.Unix(a.Created, 0).Format("2006-01-02"), a.Keys, a.Branches)
+			fmt.Printf("%-4d  %-40s  %-10s  %4d  %8d", a.ID, a.Email, time.Unix(a.Created, 0).Format("2006-01-02"), a.Keys, a.Branches)
+			if a.Disabled {
+				fmt.Print("  disabled by an access review")
+			}
+			fmt.Println()
 		}
+	case "enable":
+		// An account an access review disabled (point 4.9), let in again.
+		// Free: a licence lapsing must not strand it.
+		if len(args) < 2 {
+			usage()
+		}
+		must(refuseIfAccountsAreACopy("an account enabled"))
+		s := openStore()
+		u, ok := s.UserByEmail(args[1])
+		if !ok {
+			must(fmt.Errorf("no such user: %s", args[1]))
+		}
+		was, err := s.EnableAccount(u.ID)
+		must(err)
+		if !was {
+			fmt.Printf("%s was not disabled\n", u.Email)
+			return
+		}
+		s.Audit(auth.EvAccountEnable, cliActor(), u.Email, "", "fox user enable")
+		fmt.Printf("enabled %s: it can sign in again; its keys and sessions do not come back\n", u.Email)
 	case "passwd":
 		if len(args) < 2 {
 			usage()

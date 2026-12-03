@@ -31,11 +31,15 @@ func accessCmd(args []string) {
 		case "main-write", "write", "list":
 			mainWriteCmd(args)
 			return
+		case "campaign", "campaigns":
+			campaignCmd(args[1:])
+			return
 		}
 	}
 	if len(args) == 0 || args[0] != "review" {
 		fmt.Fprintf(os.Stderr, "usage: %s access review [--dormant 90] [--json] [--csv accounts|keys|branches|applications]\n", brand.CLI)
 		fmt.Fprint(os.Stderr, mainWriteUsage())
+		fmt.Fprint(os.Stderr, campaignUsage())
 		os.Exit(2)
 	}
 	requireFeature(edition.AccessReview)

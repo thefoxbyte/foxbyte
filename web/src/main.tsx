@@ -19,6 +19,7 @@ import Import from './pages/Import'
 import Pipelines from './pages/Pipelines'
 import PersonalData from './pages/PersonalData'
 import AccessReview from './pages/AccessReview'
+import Campaigns from './pages/Campaigns'
 import AadhaarExposure from './pages/AadhaarExposure'
 import DpdpInventory from './pages/DpdpInventory'
 import ErasureRequests from './pages/ErasureRequests'
@@ -148,6 +149,7 @@ const router = createBrowserRouter([
       { path: 'retention', element: <Retention /> },
       { path: 'safeguards', element: <Safeguards /> },
       { path: 'access-review', element: <AccessReview /> },
+      { path: 'access-campaigns', element: <Campaigns /> },
       { path: 'applications', element: <Applications /> },
       { path: 'audit-log', element: <AuditLog /> },
       { path: 'hardening', element: <Hardening /> },

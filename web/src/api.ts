@@ -1394,6 +1394,26 @@ export const checkErasure = (id: number) => req('POST', `${erasureURL}/${id}/che
 export const erasureEvidenceUrl = (id: number, keys = false) =>
   `${erasureURL}/${id}/evidence?download=1${keys ? '&keys=1' : ''}`
 
+// Access review campaigns (point 4.9): each line approved or revoked, a
+// revoke applied when it is decided, then signed off.
+export type CampaignLine = {
+  n: number; kind: 'account' | 'admin' | 'key' | 'vault' | 'unmask'; account: string; ref: string; what: string; detail: string
+  groupGiven?: string; decision: '' | 'approve' | 'revoke'; decidedBy?: string; decidedAt?: string; note?: string; outcome?: string
+}
+export type Campaign = {
+  id: number; name: string; createdBy: string; createdAt: string; deadline: string; state: 'open' | 'signed'
+  signedBy?: string; signedAt?: string; digest?: string; lines?: CampaignLine[]; lineCount: number; undecided: number; revoked: number; overdue: boolean
+}
+const campaignURL = `${API}/api/access-review/campaigns`
+export const getCampaigns = () => req('GET', campaignURL) as Promise<{ campaigns: Campaign[]; lastSigned: string | null; due: boolean; overdue: number; everyDays: number }>
+export const startCampaign = (name: string, days: number) => req('POST', campaignURL, { name, days }) as Promise<Campaign>
+export const getCampaign = (id: number) => req('GET', `${campaignURL}/${id}`) as Promise<Campaign>
+export const decideLine = (id: number, n: number, decision: 'approve' | 'revoke', note: string) =>
+  req('POST', `${campaignURL}/${id}/lines/${n}`, { decision, note }) as Promise<CampaignLine>
+export const signCampaign = (id: number) => req('POST', `${campaignURL}/${id}/sign`) as Promise<Campaign>
+export const campaignCsvUrl = (id: number) => `${campaignURL}/${id}?format=csv`
+export const enableUser = (id: number) => req('POST', `${API}/api/users/${id}/enable`) as Promise<{ enabled: string; wasDisabled: boolean }>
+
 export const accessReviewCsvUrl = (dormant: number, section: 'accounts' | 'keys' | 'branches' | 'applications' | 'vault') =>
   `${API}/api/access-review?dormant=${dormant}&format=csv&section=${section}`
 
@@ -1670,7 +1690,7 @@ export const declareSafeguard = (item: string, value: string) => req('POST', `${
 export type Passkey = { id: string; name: string; created: string; lastUsed?: string }
 export type MFAStatus = { totp: boolean; since?: string; passkeys: Passkey[]; recovery: number; required: boolean; policy: string; methods: string[] }
 export type MFAPolicy = 'none' | 'admins' | 'grants' | 'everyone'
-export type AccountWithMFA = { id: number; email: string; created: number; keys: number; branches: number; mfa: MFAStatus }
+export type AccountWithMFA = { id: number; email: string; created: number; keys: number; branches: number; mfa: MFAStatus; disabled?: boolean }
 const mfaURL = `${API}/api/mfa`
 export const getMFA = () => req('GET', mfaURL) as Promise<MFAStatus>
 export const beginTOTP = () => req('POST', `${mfaURL}/totp`) as Promise<{ secret: string; uri: string }>
