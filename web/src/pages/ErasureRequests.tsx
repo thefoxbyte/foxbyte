@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  ApiError, applyErasure, checkErasure, deleteErasureBranch, erasureEvidenceUrl, getErasure, getErasureOutcomes, listErasures,
+  ApiError, applyErasure, checkErasure, decideMentions, deleteErasureBranch, erasureEvidenceUrl, getErasure, getErasureOutcomes, listErasures,
   ART17_GROUNDS, getPrivacy, newErasure, remakeErasureBranch, replanErasure, rewriteErasure, withdrawErasure,
   type ErasureBranch, type ErasureOutcomes, type ErasureRequest, type ErasureRestore, type ErasureTable, type ErasureValue, type ReapplyDone,
 } from '../api'
 import { useConfirm } from '../confirm'
 import { useFeatures, why } from '../features'
+import { MentionList } from '../MentionList'
 
 // Erasure requests (point 11.2, F4, Gate 1 step 1). One request erases one
 // person's personal data on main: the rows found from the values given and
@@ -303,6 +304,7 @@ function Detail({ r, licensed, onDone, onError, reload }: {
       {p.tables.length === 0 && <p className="muted">No row holds any of the values in a confirmed place.</p>}
       {p.tables.map((t, i) => <PlanTable key={`${t.schema}.${t.table}.${t.action}.${i}`} t={t} />)}
 
+      <Mentions r={r} licensed={licensed} onDone={onDone} onError={onError} />
       {(r.branches ?? []).length > 0 && <Branches r={r} licensed={licensed}
         onApply={b => { setAsking('apply'); setOnBranch(b); setValues(''); setTyped(''); window.scrollTo?.(0, 0) }} />}
       {r.state === 'applied' && <MadeBefore r={r} onDone={onDone} onError={onError} />}
@@ -372,6 +374,48 @@ function Detail({ r, licensed, onDone, onError, reload }: {
   )
 }
 
+// Rows that are not the person's own, whose text mentions them (point 4.3):
+// as planned, then as applying left them. Nothing here changes a row; what
+// somebody did about them is recorded, for every branch.
+function Mentions({ r, licensed, onDone, onError }: {
+  r: ErasureRequest; licensed: boolean; onDone: (r: ErasureRequest, msg: string) => void; onError: (e: string) => void
+}) {
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const places = [
+    { branch: r.branch, at: r.result?.applied, mentions: (r.result ?? r.plan).mentions ?? [] },
+    ...(r.branches ?? []).filter(b => b.state !== 'gone' && !b.done)
+      .map(b => ({ branch: b.branch, at: b.result?.applied, mentions: (b.result ?? b.plan)?.mentions ?? [] })),
+  ].filter(b => b.mentions.length > 0)
+  if (places.length === 0) return null
+  const d = r.result?.decided
+  // A branch applied after the decision has text nobody has decided.
+  const open = !d || places.some(b => b.at && new Date(b.at) > new Date(d.at))
+  return (
+    <div data-testid="erasure-mentions">
+      <h3>Text that mentions them</h3>
+      <p className="muted">
+        Rows that are not the person&rsquo;s own, whose text holds one of the values. They are left as they are: edit or keep each yourself.
+      </p>
+      {places.map(b => <div key={b.branch}><b>{b.branch}</b><MentionList mentions={b.mentions} /></div>)}
+      {d && <p data-testid="erasure-decided">Decided by {d.by}, {when(d.at)}: {d.note}</p>}
+      {r.state === 'applied' && open && (
+        <form className="form" aria-label="Record what was done" onSubmit={async e => {
+          e.preventDefault()
+          setBusy(true)
+          try { onDone(await decideMentions(r.id, note.trim()), `Request #${r.id}: what was done about the text is recorded.`); setNote('') }
+          catch (x) { onError((x as Error).message) } finally { setBusy(false) }
+        }}>
+          <label className="field">What was done about them (never the person&rsquo;s details)
+            <input aria-label="What was done" maxLength={500} value={note} onChange={e => setNote(e.target.value)} placeholder="edited two notes; kept one, a court record" />
+          </label>
+          <button className="primary" type="submit" style={{ alignSelf: 'flex-start' }} disabled={!licensed || busy || !note.trim()}>Record it</button>
+        </form>
+      )}
+    </div>
+  )
+}
+
 const outcomeState: Record<string, string> = {
   met: 'Met', pending: 'Pending', never: 'Never, as things stand', lost: 'Lost', kept: 'Kept by law',
   'not traced': 'Not traced', 'not applicable': 'Not applicable', outside: 'Outside FoxByte',
@@ -389,7 +433,7 @@ function Outcomes({ r, licensed, onError }: { r: ErasureRequest; licensed: boole
     let live = true
     getErasureOutcomes(r.id).then(x => { if (live) setO(x) }).catch(x => { if (live) errRef.current((x as Error).message) })
     return () => { live = false }
-  }, [r.id, r.result?.applied])
+  }, [r.id, r.result?.applied, r.result?.decided?.at])
   const day = (s?: string, about?: boolean) => (s ? (about ? `about ${new Date(s).toLocaleDateString()}` : new Date(s).toLocaleString()) : '')
   if (!o) return <p className="muted" data-testid="erasure-outcomes-loading">Reading the outcomes…</p>
   return (

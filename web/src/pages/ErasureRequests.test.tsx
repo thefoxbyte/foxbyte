@@ -18,13 +18,14 @@ vi.mock('../api', async () => {
     deleteErasureBranch: vi.fn(),
     getErasureOutcomes: vi.fn(),
     checkErasure: vi.fn(),
+    decideMentions: vi.fn(),
     getStatus: vi.fn(),
     getPrivacy: vi.fn(),
   }
 })
 
 import {
-  ApiError, applyErasure, checkErasure, getErasure, getErasureOutcomes, getPrivacy, getStatus, listErasures, newErasure, remakeErasureBranch,
+  ApiError, applyErasure, checkErasure, decideMentions, getErasure, getErasureOutcomes, getPrivacy, getStatus, listErasures, newErasure, remakeErasureBranch,
   type ErasureOutcomes, type ErasureRequest, type ErasureTable, type Status,
 } from '../api'
 import { ConfirmProvider } from '../confirm'
@@ -225,6 +226,30 @@ describe('Erasure requests', () => {
     expect(done.textContent).toContain('2 Aadhaar log report place(s) removed')
     expect(done.textContent).toContain('1 Aadhaar exposure report place(s)')
     expect(done.textContent).toContain('a law keeps the number')
+  })
+
+  it('lists the rows whose text mentions the person, and records what was done', async () => {
+    const mentions = [
+      { schema: 'public', table: 'tickets', column: 'body', rows: 2, keyColumns: ['id'], keys: [['7'], ['9']] },
+      { schema: 'public', table: 'logs', column: 'doc', path: '$.note', rows: 0, note: 'not searched: canceling statement' },
+    ]
+    const result = { applied: '2026-11-25T10:00:00Z', by: 'dpo@example.com', tables: [], rows: 1, verified: true, rewrites: [], notes: [], mentions }
+    vi.mocked(getErasure).mockResolvedValue(request({ state: 'applied', result }))
+    vi.mocked(listErasures).mockResolvedValue([request({ state: 'applied', result })])
+    vi.mocked(decideMentions).mockResolvedValue(request({ state: 'applied',
+      result: { ...result, decided: { at: '2026-11-26T10:00:00Z', by: 'dpo@example.com', note: 'edited both' } } }))
+    page()
+    fireEvent.click(await screen.findByRole('button', { name: 'Open' }))
+    const box = await screen.findByTestId('erasure-mentions')
+    expect(box.textContent).toContain('public.tickets.body: 2 row(s), id 7, 9')
+    expect(box.textContent).toContain('public.logs.doc $.note: not searched')
+    const form = within(box).getByRole('form', { name: 'Record what was done' })
+    expect(within(form).getByRole('button', { name: 'Record it' })).toHaveProperty('disabled', true)
+    fireEvent.change(within(form).getByLabelText('What was done'), { target: { value: ' edited both ' } })
+    fireEvent.submit(form)
+    await waitFor(() => expect(decideMentions).toHaveBeenCalledWith(7, 'edited both'))
+    expect((await screen.findByTestId('erasure-decided')).textContent).toContain('edited both')
+    expect(screen.queryByRole('form', { name: 'Record what was done' })).toBeNull()
   })
 
   it('shows the outcomes and the one date, searches again, and offers the evidence', async () => {

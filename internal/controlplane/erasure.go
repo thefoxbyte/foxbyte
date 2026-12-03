@@ -23,6 +23,7 @@ import (
 //	                                        changed; {"values", "branch": "b"} applies it to a branch it skipped
 //	POST /api/dpdp/erasures/{id}/rewrite    rewrite the tables left for later, or {"tables": ["schema.table"]}, on main or {"branch": "b"} (Enterprise)
 //	POST /api/dpdp/erasures/{id}/withdraw   close a planned request (Enterprise)
+//	POST /api/dpdp/erasures/{id}/mentions   record what was done about text that mentions the person (Enterprise): {"note": "…"}
 //	POST /api/dpdp/erasures/{id}/branches/{name}/remake   remake a branch the request lists as made before the erasure, from its parent
 //	POST /api/dpdp/erasures/{id}/branches/{name}/delete   delete one
 //	GET  /api/dpdp/branch-ages              the branches older than FOX_BRANCH_MAX_AGE
@@ -295,6 +296,27 @@ func registerErasure(mux *http.ServeMux, store *auth.Store) {
 			return
 		}
 		audit(r, auth.EvErasureWithdrawn, v.Branch, fmt.Sprintf("request #%d withdrawn", v.ID))
+		writeJSON(w, 200, v)
+	})
+	mux.HandleFunc("POST /api/dpdp/erasures/{id}/mentions", func(w http.ResponseWriter, r *http.Request) {
+		if !admin(w, r) || !requirePrivacy(w) {
+			return
+		}
+		n, ok := id(w, r)
+		if !ok {
+			return
+		}
+		b, ok := body(w, r)
+		if !ok {
+			return
+		}
+		u, _ := auth.UserFrom(r.Context())
+		v, err := branch.DecideMentions(store, n, b.Note, u.Email)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		audit(r, auth.EvErasureMentions, v.Branch, fmt.Sprintf("request #%d: the text that mentions the person decided", v.ID))
 		writeJSON(w, 200, v)
 	})
 	// Remaking and deleting a branch are free, as they are anywhere else; from

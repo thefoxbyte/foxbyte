@@ -1266,6 +1266,14 @@ export type ErasurePlan = {
   review: string
   blackbox?: { redact: number; flagged: number; originals: number }
   copies?: ErasureCopies
+  mentions?: ErasureMention[]
+  textSearched?: number
+}
+// Other rows whose confirmed free text mentions the person (point 4.3), by
+// key: FoxByte leaves them as they are, for a person to decide.
+export type ErasureMention = {
+  schema: string; table: string; column: string; path?: string
+  rows: number; keyColumns?: string[]; keys?: unknown[][]; note?: string
 }
 // What the install keeps of the person beside the branches (F4 step 3b).
 export type ErasureCopies = {
@@ -1291,6 +1299,9 @@ export type ErasureResult = {
   statistics?: string
   blackbox?: { redacted: number; flagged: number[]; entry?: number; originals: number }
   aadhaarPlaces?: number
+  mentions?: ErasureMention[]
+  textSearched?: number
+  decided?: { at: string; by: string; note: string }
   copies?: { history: number; forensic: number; requests: number; vault: number; vaultKept: number; logPlaces: number; notes: string[] }
   notes: string[]
 }
@@ -1372,6 +1383,8 @@ export const remakeErasureBranch = (id: number, branch: string) =>
 export const deleteErasureBranch = (id: number, branch: string) =>
   req('POST', `${erasureURL}/${id}/branches/${encodeURIComponent(branch)}/delete`) as Promise<ErasureRequest>
 export const getBranchAges = () => req('GET', `${API}/api/dpdp/branch-ages`) as Promise<{ maxAgeHours: number; branches: BranchAge[] }>
+export const decideMentions = (id: number, note: string) =>
+  req('POST', `${erasureURL}/${id}/mentions`, { note }) as Promise<ErasureRequest>
 export const withdrawErasure = (id: number) => req('POST', `${erasureURL}/${id}/withdraw`) as Promise<ErasureRequest>
 
 // A request's outcomes and its one date (F4 step 5): read now, never stored.
@@ -1759,7 +1772,8 @@ export type PrivacySettings = { laws: string[]; controller: PrivacyController; s
 export type AccessTable = { schema: string; table: string; why: string; depth: number; rows: Record<string, unknown>[]; entry: DPDPEntry | null }
 export type AccessExport = {
   branch: string; made: string; by: string; laws: string[]; refs: { categories: string[]; last4: string }[]
-  tables: AccessTable[]; rows: number; elsewhere: { branch: string; rows: number; note?: string }[]; limits: string[]
+  tables: AccessTable[]; rows: number; elsewhere: { branch: string; rows: number; mentions?: number; note?: string }[]
+  mentions?: ErasureMention[]; limits: string[]
 }
 export const getPrivacy = () => req('GET', `${API}/api/privacy`) as Promise<{ settings: PrivacySettings; gdpr: GDPRVocabulary }>
 export const setPrivacyLaws = (laws: string[], reason: string) => req('PUT', `${API}/api/privacy/laws`, { laws, reason }) as Promise<PrivacySettings>

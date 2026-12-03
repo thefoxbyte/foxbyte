@@ -78,7 +78,7 @@ func personOn(ctx context.Context, tx pgx.Tx, name string, values []branch.Erasu
 	if err != nil {
 		return nil, err
 	}
-	_, _, st, _, err := build(ctx, tx, name, ms, refs, nil, actor, false, nil, nil, buildOpts{})
+	_, _, st, _, err := build(ctx, tx, name, ms, refs, nil, actor, false, nil, nil, buildOpts{noText: true})
 	return st, err
 }
 

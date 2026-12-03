@@ -19,6 +19,7 @@ const exp: AccessExport = {
   tables: [{ schema: 'public', table: 'users', why: 'holds the value in email', depth: 0, rows: [{ id: 7, email: 'asha@x.com', note: '=1+1' }], entry: null },
     { schema: 'public', table: 'orders', why: 'refers to public.users', depth: 1, rows: [{ id: 9, total: 3.5 }], entry: null }],
   elsewhere: [{ branch: 'dev', rows: 1 }, { branch: 'old', rows: -1, note: 'not searched: exited' }], limits: ['a limit'],
+  mentions: [{ schema: 'public', table: 'tickets', column: 'body', rows: 1, keyColumns: ['id'], keys: [['7']] }],
 }
 
 function page() { render(<MemoryRouter><Privacy /></MemoryRouter>) }
@@ -64,6 +65,7 @@ describe('Privacy', () => {
       [{ category: 'email', value: 'asha@x.com' }, { category: '', value: '9876543210' }], 'ticket 4711'))
     const r = await screen.findByTestId('access-result')
     expect(r.textContent).toContain('2 row(s) in 2 table(s) on main, for email ending .com')
+    expect(screen.getByTestId('access-mentions').textContent).toContain('public.tickets.body: 1 row(s), id 7')
     expect(screen.getByTestId('access-elsewhere').textContent).toContain('dev (1), old (not searched: exited)')
     expect((within(f).getByLabelText('Values') as HTMLTextAreaElement).value).toBe('')
     fireEvent.click(within(r).getByRole('button', { name: 'Clear' }))

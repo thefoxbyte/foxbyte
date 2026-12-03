@@ -44,7 +44,9 @@ type AccessTable struct {
 type AccessElsewhere struct {
 	Branch string `json:"branch"`
 	Rows   int    `json:"rows"`
-	Note   string `json:"note,omitempty"`
+	// Mentions is how many other rows' free text mentions the person.
+	Mentions int    `json:"mentions,omitempty"`
+	Note     string `json:"note,omitempty"`
 }
 
 // AccessExport is what a person's access request hands over.
@@ -57,12 +59,17 @@ type AccessExport struct {
 	Tables    []AccessTable     `json:"tables"`
 	Rows      int               `json:"rows"`
 	Elsewhere []AccessElsewhere `json:"elsewhere"`
-	Limits    []string          `json:"limits"`
+	// Mentions are other rows whose free text mentions the person (4.3), by
+	// key: their text can hold other people, so a person reads them and
+	// decides what to hand over.
+	Mentions []ErasureMention `json:"mentions,omitempty"`
+	Limits   []string         `json:"limits"`
 }
 
 // AccessLimits are what the export cannot claim.
 var AccessLimits = []string{
 	"Rows are found from the values given, in the places reviewers confirmed hold personal data, and along foreign keys; a row holding the person only in a place not confirmed is not found.",
+	"Other rows whose confirmed free text mentions the person are listed by key, not handed over: the text can hold other people, so read it and decide.",
 	"Copies outside the database (backups, exports, logs, other systems) are not searched; the erasure evidence lists them.",
 	"Rows another person's row refers to through the person's are left out: they are someone else's.",
 }
@@ -71,11 +78,11 @@ var AccessLimits = []string{
 // branch, read in one snapshot; and how many rows a branch holds.
 var (
 	accessFind  func(branch string, values []ErasureValue, actor string) (AccessExport, error)
-	accessCount func(branch string, values []ErasureValue, actor string) (int, error)
+	accessCount func(branch string, values []ErasureValue, actor string) (rows, mentions int, err error)
 )
 
 // SetAccess installs it. Called from enterprise/dpdp's init.
-func SetAccess(find func(string, []ErasureValue, string) (AccessExport, error), count func(string, []ErasureValue, string) (int, error)) {
+func SetAccess(find func(string, []ErasureValue, string) (AccessExport, error), count func(string, []ErasureValue, string) (int, int, error)) {
 	accessFind, accessCount = find, count
 }
 
@@ -112,13 +119,13 @@ func Access(name string, values []ErasureValue, actor string) (AccessExport, err
 			x.Elsewhere = append(x.Elsewhere, AccessElsewhere{Branch: b, Rows: -1, Note: "not searched: " + bi.State})
 			continue
 		}
-		n, err := accessCount(b, values, actor)
+		n, text, err := accessCount(b, values, actor)
 		if err != nil {
 			x.Elsewhere = append(x.Elsewhere, AccessElsewhere{Branch: b, Rows: -1, Note: "not searched: " + err.Error()})
 			continue
 		}
-		if n > 0 {
-			x.Elsewhere = append(x.Elsewhere, AccessElsewhere{Branch: b, Rows: n})
+		if n > 0 || text > 0 {
+			x.Elsewhere = append(x.Elsewhere, AccessElsewhere{Branch: b, Rows: n, Mentions: text})
 		}
 	}
 	sort.Slice(x.Elsewhere, func(i, j int) bool { return x.Elsewhere[i].Branch < x.Elsewhere[j].Branch })

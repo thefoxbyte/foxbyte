@@ -6293,6 +6293,80 @@ assert_eq "the security log has the campaign's start, its decisions, the disabli
   "1|1|1|1"
 RVOFF
 
+echo "### 11bn. free text: scored as a risk, reviewed from masked samples, searched for a person in a request (point 4.3)"
+# Synthetic people only. FT is the person asked about: a customer row of their
+# own, with notes; a ticket of somebody else's that mentions them twice over,
+# and a JSON log that does. 234567890124 passes Verhoeff and is nobody's.
+FT=ft.person@example.in; FP=9811155544
+FTOFF() { pg pg-main "SET bb.allow_destructive=on; DROP TABLE IF EXISTS ft_people, ft_tickets, ft_logs, ft_plain" >/dev/null; }
+FTOFF
+pg pg-main "CREATE TABLE ft_people (id int PRIMARY KEY, email text, notes text);
+  CREATE TABLE ft_tickets (id int PRIMARY KEY, body text);
+  CREATE TABLE ft_logs (id int PRIMARY KEY, doc jsonb);
+  CREATE TABLE ft_plain (id int PRIMARY KEY, remark text);
+  INSERT INTO ft_people VALUES (1, '$FT', 'prefers a call on +91 98111 55544 after six'), (2, 'ft.other@example.in', 'Smt. Lakshmi asked for a paper copy');
+  INSERT INTO ft_tickets SELECT g, 'the parcel was late and the box was damaged' FROM generate_series(1, 30) g;
+  UPDATE ft_tickets SET body = 'my neighbour (FT.Person@example.in) has diabetes, call 98111-55544 instead' WHERE id = 7;
+  UPDATE ft_tickets SET body = 'Aadhaar 2345 6789 0124 was left in the box' WHERE id = 9;
+  UPDATE ft_tickets SET body = 'write to ft.person@example.in.example about it' WHERE id = 11;
+  INSERT INTO ft_logs VALUES (1, '{\"event\": {\"msg\": \"spoke to the driver, then told $FT about the delay\"}}'), (2, '{\"event\": {\"msg\": \"van left the depot on time\"}}');
+  INSERT INTO ft_plain SELECT g, 'left with the guard at the gate' FROM generate_series(1, 20) g;" >/dev/null
+OUT="$($S pii scan --branch main 2>&1)"
+assert_eq "the scan reads free text, and says text with nothing recognised can still name somebody" \
+  "$(grep -c 'Free text is read by rules.*can still name somebody' <<<"$OUT")" "1"
+FJ="$($S pii --branch main --json 2>/dev/null)"
+ftfind() { hjson "print(' '.join(sorted(f['table']+'.'+f['column']+f['path']+':'+f['confidence'] for f in d['findings'] if f['category']=='free_text' and f['table'].startswith('ft_'))))" <<<"$FJ"; }
+ftid() { hjson "print([f['id'] for f in d['findings'] if f['category']=='free_text' and f['table']=='$1'][0])" <<<"$FJ"; }
+assert_eq "…one finding a column or JSON path, with a risk; none for text that mentions nobody" \
+  "$(ftfind)" "ft_logs.doc\$.event.msg:high ft_people.notes:high ft_tickets.body:high"
+assert_eq "…it says how much of the text, and which kinds, never a value" \
+  "$(hjson "print([f['why'] for f in d['findings'] if f['category']=='free_text' and f['table']=='ft_tickets'][0])" <<<"$FJ")|$(grep -ci 'ft.person\|lakshmi\|98111' <<<"$FJ")" \
+  "free text: 3 of 30 sampled texts mention email (2), Aadhaar (1), mobile number (1)|0"
+TID="$(ftid ft_tickets)"
+OUT="$($S pii samples "$TID" --branch main 2>&1)"
+assert_eq "a reviewer's samples show what was recognised, masked, and none of the words around it" \
+  "$(grep -c 'email F\*\*\*@example.in, mobile number XXXXX-X5544' <<<"$OUT")|$(grep -c 'Aadhaar XXXXXXXX0124' <<<"$OUT")|$(grep -ci 'diabetes\|neighbour\|left in the box' <<<"$OUT")" "1|1|0"
+
+for id in $(hjson "print(' '.join(str(f['id']) for f in d['findings'] if f['table']=='ft_people' and f['category'] == 'email'))" <<<"$FJ"); do $S pii mark "$id" confirm --branch main >/dev/null 2>&1; done
+assert_eq "text nobody has confirmed is not searched for a person" \
+  "$(printf 'email:%s\n' "$FT" | $S dpdp erase new --json 2>/dev/null | hjson "print(d['plan'].get('mentions'), d['plan'].get('textSearched'), d['id'])" | cut -d' ' -f1,2)" "None None"
+$S dpdp erase withdraw "$($S dpdp erase list --json | hjson "print(max(r['id'] for r in d))")" >/dev/null 2>&1
+for t in ft_people ft_tickets ft_logs; do $S pii mark "$(ftid $t)" confirm --branch main >/dev/null 2>&1; done
+assert_eq "fox subject find: confirmed text is searched, however the number is written, and never a longer address" \
+  "$($S subject find "$FT" --json 2>/dev/null | hjson "print(sorted((p['table'], p['category'], p['rows']) for p in d['places'] if p['branch']=='main' and p['table'].startswith('ft_')))")|$($S subject find "$FP" --json 2>/dev/null | hjson "print(sorted((p['table'], p['rows']) for p in d['places'] if p['branch']=='main' and p['table'].startswith('ft_')))")" \
+  "[('ft_logs', 'free_text', 1), ('ft_people', 'email', 1), ('ft_tickets', 'free_text', 1)]|[('ft_people', 1), ('ft_tickets', 1)]"
+
+FV() { printf 'email:%s\nmobile:%s\n' "$FT" "$FP"; }
+OUT="$(FV | $S dpdp erase new --note 'ft' 2>&1)"
+FID="$(grep -o 'Erasure request #[0-9]*' <<<"$OUT" | head -1 | grep -o '[0-9]*')"
+assert_eq "a request clears the person's own notes, and lists the other rows that mention them by key" \
+  "$(grep -c 'notes (free_text) → NULL' <<<"$OUT")|$(grep -c 'public.ft_tickets.body: 1 row(s), id \["7"\]' <<<"$OUT")|$(grep -c 'public.ft_logs.doc at \$.event.msg: 1 row(s), id \["1"\]' <<<"$OUT")|$(grep -c 'ft_people.notes: ' <<<"$OUT")|$(grep -c 'left as they are, for a person to decide' <<<"$OUT")" "1|1|1|0|1"
+# A mention written since the plan is listed by the apply, and does not stop it.
+pg pg-main "UPDATE ft_tickets SET body = 'also seen: $FT' WHERE id = 12" >/dev/null
+OUT="$(FV | $S dpdp erase apply "$FID" --yes 2>&1)"; RC=$?
+assert_eq "applying leaves those rows exactly as they were" \
+  "$RC|$(pg pg-main "SELECT notes IS NULL AND email IS NULL FROM ft_people WHERE id = 1")|$(pg pg-main "SELECT count(*) FROM ft_tickets WHERE body ILIKE '%$FT%'")|$(pg pg-main "SELECT count(*) FROM ft_logs WHERE doc::text LIKE '%$FT%'")" "0|t|3|1"
+FS() { $S dpdp erase status "$FID" --json 2>/dev/null | hjson "o=d.get('outcomes', d); o=o.get('outcomes', o) if isinstance(o, dict) else o; x=[y for y in o if y['key']=='text'][0]; print($1)"; }
+assert_eq "its outcome is never met by itself: the text waits for a person, the row written since the plan included" \
+  "$(FS "x['state'], 'main: 2 row(s) of public.ft_tickets.body' in x['why']")" "never True"
+FE="https://localhost:8080/api/dpdp/erasures/$FID/mentions"; H='Content-Type: application/json'
+assert_eq "POST …/mentions: a note is needed, and an admin; fox dpdp erase mentions lists them" \
+  "$(code "$KEY" -H "$H" -X POST -d '{"note":" "}' "$FE")|$(code "$KEY" -H "$H" -X POST -d '{"note":"x"}' https://localhost:8080/api/dpdp/erasures/99999/mentions)|$(curl -sk -o /dev/null -w '%{http_code}' -H "$H" -X POST -d '{"note":"x"}' "$FE")|$($S dpdp erase mentions "$FID" | grep -c 'id \["7"\] \["12"\]')" "400|404|401|1"
+pg pg-main "UPDATE ft_tickets SET body = 'edited' WHERE id IN (7, 12)" >/dev/null
+assert_eq "…what was done is recorded, and the outcome is met by it" \
+  "$($S dpdp erase mentions "$FID" --decided 'edited two tickets, kept one log' 2>&1 | grep -c 'recorded for every branch')|$(FS "x['state'], any('kept one log' in e for e in x['evidence'])")|$($S audit --limit 200 | grep -c "erasure.mentions.*request #$FID")|$(code "$KEY" -H "$H" -X POST -d '{"note":"again"}' "$FE")" "1|met True|1|200"
+assert_eq "the evidence lists the places, and the row keys only when asked" \
+  "$($S dpdp erase evidence "$FID" --json | hjson "print([('keys' in m, m['table']) for b in d['branches'] if b['branch']=='main' for m in b['mentions']])")|$($S dpdp erase evidence "$FID" --keys --json | grep -c '"keys"' | awk '{print ($1>0)}')" \
+  "[(False, 'ft_logs'), (False, 'ft_tickets')]|1"
+
+# The right of access: the same rows, listed and not handed over.
+OUT="$($S privacy access --value "email:ft.other@example.in" --branch main 2>/dev/null)"
+pg pg-main "UPDATE ft_tickets SET body = 'ask ft.other@example.in, who knows Ravi' WHERE id = 20" >/dev/null
+AX="$($S privacy access --value "email:ft.other@example.in" --branch main 2>/dev/null)"
+assert_eq "an access request hands over the person's rows, and lists by key the text that mentions them" \
+  "$(hjson "print(d.get('mentions'))" <<<"$OUT")|$(hjson "print([(m['table'], m['keys']) for m in d['mentions']], d['rows'])" <<<"$AX")|$(grep -c 'who knows Ravi' <<<"$AX")" "None|[('ft_tickets', [['20']])] 1|0"
+FTOFF
+
 echo "### 12. fox uninstall (B1)"
 # Removal used to be a list of commands to run by hand. This runs last: it takes
 # the stack apart, so nothing after it has a stack to use.

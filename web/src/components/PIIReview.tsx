@@ -63,7 +63,9 @@ export function PIIReview({ branch, finding, label, canDecide, onDecided, onClos
         style={{ maxWidth: 620, width: '100%' }} onClick={e => e.stopPropagation()}>
         <h3 id={titleId}>Review {where(finding)}</h3>
         <p className="modal-body" style={{ marginTop: 0 }}>
-          The scan suggests <b>{label}</b>, with {finding.confidence} confidence: {finding.why}.
+          {finding.category === 'free_text'
+            ? <>The scan found text that mentions people, at <b>{finding.confidence} risk</b>: {finding.why}. A sample shows what was recognised in it, never the words around it.</>
+            : <>The scan suggests <b>{label}</b>, with {finding.confidence} confidence: {finding.why}.</>}
         </p>
 
         <h4 style={{ margin: '14px 0 6px' }}>Masked samples</h4>
@@ -81,7 +83,8 @@ export function PIIReview({ branch, finding, label, canDecide, onDecided, onClos
               {samples.samples!.map((s, i) => (
                 <li key={i}>
                   <code>{s.masked}</code>{' '}
-                  <span className="muted" style={{ fontSize: 12 }}>{s.matches ? `looks like ${label.toLowerCase()}` : 'does not look like it'}</span>
+                  <span className="muted" style={{ fontSize: 12 }}>{finding.category === 'free_text' ? (s.matches ? 'mentions somebody' : 'can still name somebody')
+                    : s.matches ? `looks like ${label.toLowerCase()}` : 'does not look like it'}</span>
                 </li>
               ))}
             </ul>

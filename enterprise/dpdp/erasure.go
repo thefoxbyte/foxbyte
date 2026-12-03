@@ -359,6 +359,7 @@ type state struct {
 type buildOpts struct {
 	only      string
 	retention bool
+	noText    bool // the caller has no use for the text that mentions them
 }
 
 func (s *state) table(k tkey) (*tableRows, error) {
@@ -1162,9 +1163,14 @@ func build(ctx context.Context, tx pgx.Tx, name string, ms matchSet, refs []bran
 	raw, _ := json.Marshal(fp)
 	sum := sha256.Sum256(raw)
 
+	if !bo.noText {
+		plan.Mentions, plan.TextSearched = st.mentions(ds)
+	}
+
 	plan.Limits = append(st.limits,
-		fmt.Sprintf("Only places a reviewer confirmed as personal data were searched (%d here); a value in a column no scan found, in free text, or spelt differently is not found.", st.searched),
+		fmt.Sprintf("Only places a reviewer confirmed as personal data were searched (%d here); a value in a column no scan found, in free text nobody confirmed, or spelt differently is not found.", st.searched),
 		"Values are compared whole, after normalising case and separators.",
+		"Confirmed free text is searched for the values standing in it. The rows found that are not the person's own are listed for a person to decide, and left as they are; text naming the person some other way is not found.",
 		"In a JSON column, every value at a confirmed path in the person's rows is cleared.",
 		"In the Blackbox, a value is found in a statement as it was given and in its normalised form, case-blind; written another way there, it is not found.",
 		"Backups are not edited: they hold the person until they are pruned, the next step of F4. A restore to a time before this erasure "+
@@ -1384,7 +1390,8 @@ func erasureApply(name string, a branch.ErasureApply) (branch.ErasurePlan, strin
 	if plan.Blocked {
 		return plan, fp, res, fmt.Errorf("%w: a table has a problem", branch.ErrErasureBlocked)
 	}
-	res = branch.ErasureResult{Applied: time.Now().UTC(), By: a.Actor, Tables: []branch.ErasureDone{}, Rewrites: []branch.ErasureRewrite{}, Notes: []string{}}
+	res = branch.ErasureResult{Applied: time.Now().UTC(), By: a.Actor, Tables: []branch.ErasureDone{}, Rewrites: []branch.ErasureRewrite{}, Notes: []string{},
+		Mentions: plan.Mentions, TextSearched: plan.TextSearched}
 	names, err := relNames(ctx, tx, st)
 	if err != nil {
 		return plan, fp, res, err

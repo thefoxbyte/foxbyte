@@ -109,3 +109,35 @@ func TestFindSubjectPhoneNormalises(t *testing.T) {
 		t.Error("an unrecognised value was searched")
 	}
 }
+
+func TestFindSubjectSearchesConfirmedFreeText(t *testing.T) {
+	var got []SubjectMatch
+	src := &textSubjects{got: &got, findings: []branch.PIIFinding{
+		finding("tickets", "body", FreeText, branch.PIIConfirmed),
+		finding("chats", "line", FreeText, branch.PIISuggested),
+	}}
+	rep, err := FindSubject("asha@example.com", "", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Category != FreeText || got[0].Value == "" {
+		t.Fatalf("searched %+v", got)
+	}
+	if len(rep.Places) != 1 || rep.Places[0].Table != "tickets" || rep.Places[0].Category != "free_text" {
+		t.Fatalf("places %+v", rep.Places)
+	}
+}
+
+type textSubjects struct {
+	findings []branch.PIIFinding
+	got      *[]SubjectMatch
+}
+
+func (*textSubjects) Branches() ([]string, error) { return []string{"main"}, nil }
+func (f *textSubjects) Findings(string) ([]branch.PIIFinding, error) {
+	return f.findings, nil
+}
+func (f *textSubjects) Count(_ string, _ branch.PIIFinding, m SubjectMatch) (int64, error) {
+	*f.got = append(*f.got, m)
+	return 2, nil
+}

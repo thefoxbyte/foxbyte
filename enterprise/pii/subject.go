@@ -163,6 +163,7 @@ func FindSubject(value string, only Category, src SubjectSource) (SubjectReport,
 		cats[m.Category] = m
 		rep.Categories = append(rep.Categories, string(m.Category))
 	}
+	text := TextPatterns(matches)
 	names, err := src.Branches()
 	if err != nil {
 		return rep, err
@@ -178,6 +179,11 @@ func FindSubject(value string, only Category, src SubjectSource) (SubjectReport,
 		seen := map[string]bool{}
 		for _, f := range fs {
 			m, ok := cats[Category(f.Category)]
+			if f.Category == branch.PIIFreeText && text != "" {
+				// Text that mentions people (4.3): searched for the value
+				// standing in it.
+				m, ok = SubjectMatch{Category: FreeText, Value: text}, true
+			}
 			if !ok {
 				continue
 			}
@@ -218,8 +224,9 @@ func FindSubject(value string, only Category, src SubjectSource) (SubjectReport,
 		return a.Schema+"."+a.Table+"."+a.Column < b.Schema+"."+b.Table+"."+b.Column
 	})
 	rep.Limits = append(rep.Limits,
-		"Only columns a reviewer confirmed were searched; a column no scan found, or free text that mentions the person, is not covered.",
-		"Values are compared whole, after normalising case and separators; a value stored inside a longer string is not found.",
+		"Only columns a reviewer confirmed were searched; a column no scan found is not covered.",
+		"Values are compared whole, after normalising case and separators; only in confirmed free text is a value found inside a longer string.",
+		"Free text that mentions the person some other way, by name or by a number not given here, is not found.",
 		"Stopped branches, the ledgers, the audit log and backups are not searched.")
 	return rep, nil
 }
@@ -259,7 +266,10 @@ func (PostgresSubjects) Count(name string, f branch.PIIFinding, m SubjectMatch) 
 	rel := branch.QuoteIdent(f.Schema) + "." + branch.QuoteIdent(f.Table)
 	col := branch.QuoteIdent(f.Column)
 	var n int64
-	if f.Path == "" {
+	if m.Category == FreeText {
+		where, args := TextWhere(col, f.Path, m.Value)
+		err = tx.QueryRow(ctx, "SELECT count(*) FROM "+rel+" WHERE "+where, args...).Scan(&n)
+	} else if f.Path == "" {
 		err = tx.QueryRow(ctx, fmt.Sprintf("SELECT count(*) FROM %s WHERE %s = $1", rel, subjectSQL(m.Category, col+"::text")), m.Value).Scan(&n)
 	} else {
 		err = tx.QueryRow(ctx, fmt.Sprintf(`SELECT count(*) FROM %s WHERE EXISTS (

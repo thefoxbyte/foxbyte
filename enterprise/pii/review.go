@@ -220,6 +220,9 @@ func recogniserFor(c Category) func(string) bool {
 	if c == Child {
 		return minor
 	}
+	if c == FreeText {
+		return func(v string) bool { return isText(v) && len(mentions(v)) > 0 }
+	}
 	for _, r := range recognisers {
 		if r.cat == c {
 			return func(v string) bool { return len(v) <= longest && r.value(v) }
@@ -234,6 +237,9 @@ func recogniserFor(c Category) func(string) bool {
 // first letter and its domain, a date of birth its year, an IP address its
 // network. A value with four letters and digits or fewer is masked whole.
 func Mask(c Category, v string) string {
+	if c == FreeText {
+		return MaskText(v)
+	}
 	if len([]rune(v)) > longest {
 		v = string([]rune(v)[:longest]) + "…"
 	}

@@ -269,6 +269,10 @@ const (
 	PIIRejected  = "rejected"
 )
 
+// PIIFreeText is the category of text that mentions people (point 4.3): notes
+// and comments, scored as a risk rather than read as one kind of identifier.
+const PIIFreeText = "free_text"
+
 // PIIDecision is one decision on a finding, kept for good: bb.pii_decisions is
 // append-only.
 type PIIDecision struct {

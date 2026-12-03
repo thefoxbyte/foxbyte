@@ -113,7 +113,7 @@ func TestClassify(t *testing.T) {
 	t.Run("long text is not read as an identifier", func(t *testing.T) {
 		long := "Customer called about " + aadhaars(1)[0] + " and asked for a callback the next day please"
 		if _, ok := cats(Classify("notes", "S", []string{long, long, long}))[Aadhaar]; ok {
-			t.Fatal("free text is step 4.3")
+			t.Fatal("free text is not read as one identifier (ClassifyText reads it)")
 		}
 	})
 	t.Run("a column with nothing personal gives nothing", func(t *testing.T) {
