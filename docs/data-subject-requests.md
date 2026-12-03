@@ -117,8 +117,10 @@ the security log without the value searched for.
 It looks only in columns a reviewer has **confirmed** as personal data
 (`fox pii scan`, then `fox pii mark <id> confirm`; see the personal-data pages of
 the guide). Scan and review first, or it has nowhere to look. It compares whole
-values after normalising case and separators, so a value buried inside free text,
-or in a column no scan found, is not found. Its output lists what it could not
+values after normalising case and separators. In notes, comments and other free
+text a reviewer has confirmed, it finds a value standing in the middle of a
+sentence, however its digits are grouped. Text that names the person some other
+way, or a column no scan found, is not found. Its output lists what it could not
 cover.
 
 ### Who else can see them
@@ -167,6 +169,12 @@ You record that decision once, per table, in the [DPDP inventory](dpdp-inventory
   collected with when they go. Without one, `fox audit-log purge --user <login>` removes
   the statement text a database login left; the records stay. Text forwarded
   to a SIEM is outside FoxByte.
+- **Notes and comments that mention them:** the notes in the person's own rows
+  are cleared with the rest. Other rows whose confirmed free text holds one of
+  the values are listed by key and left as they are: the row, and the rest of
+  its text, belong to somebody else. Edit or keep each yourself, then record
+  what was done (`fox dpdp erase mentions <request> --decided "…"`); the request
+  does not clear until you have.
 - **The vault:** an erasure request given an Aadhaar number deletes the
   vault's record of it, unless a law keeps the number, and finds the rows
   holding its reference key on every branch.

@@ -265,7 +265,7 @@ func verify(name string, rec branch.MaskedBranch, before string) ([]string, erro
 	for _, fd := range rep.Findings {
 		// A masked category anywhere, and anything a reviewer confirmed as
 		// personal data: either is real values left where no rule masked them.
-		if fd.LastScan != rep.Scan.ID || fd.State == branch.PIIRejected || !(cats[fd.Category] || fd.State == branch.PIIConfirmed) {
+		if fd.LastScan != rep.Scan.ID || !realValues(fd, cats) {
 			continue
 		}
 		// A rule on the column masks every path in it; one on a path, that path.
@@ -281,6 +281,20 @@ func verify(name string, rec branch.MaskedBranch, before string) ([]string, erro
 			at, fd.Category, why, rec.From))
 	}
 	return problems, nil
+}
+
+// realValues reports whether a finding on a masked branch says real values are
+// left there: one of a masked category, or one a reviewer confirmed. Free text
+// is a risk until it is confirmed, not a value of a kind (4.3): a rule on one
+// column's text does not make every other text a place real values are left.
+func realValues(fd branch.PIIFinding, masked map[string]bool) bool {
+	switch fd.State {
+	case branch.PIIRejected:
+		return false
+	case branch.PIIConfirmed:
+		return true
+	}
+	return masked[fd.Category] && fd.Category != branch.PIIFreeText
 }
 
 func lastLine(s string) string {

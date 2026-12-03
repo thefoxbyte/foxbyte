@@ -28,6 +28,7 @@ import (
 //	fox dpdp erase rewrite <id> [--branch b] [--table schema.table]     (Enterprise)
 //	fox dpdp erase status <id> [--json]
 //	fox dpdp erase withdraw <id>                                        (Enterprise)
+//	fox dpdp erase mentions <id> [--decided "what was done"]             (Enterprise to record)
 //	fox dpdp erase list [--json]
 //	fox dpdp erase show <id> [--json]
 //
@@ -40,7 +41,7 @@ func erasureCmd(args []string) {
 	// The host's exports folder, as a host listed it for the VM (F4 step 5):
 	// kept for every request to read, and taken out of the arguments.
 	args = takeHostExports(args)
-	ps := positionals(args, "--note", "--event", "--table", "--branch", "--reason", "--ground")
+	ps := positionals(args, "--decided", "--note", "--event", "--table", "--branch", "--reason", "--ground")
 	onBranch := optValue(args, "--branch")
 	if onBranch == "main" {
 		onBranch = ""
@@ -169,6 +170,21 @@ func erasureCmd(args []string) {
 		must(err)
 		s.Audit(auth.EvErasureWithdrawn, cliActor(), v.Branch, "", fmt.Sprintf("request #%d withdrawn", v.ID))
 		fmt.Printf("request #%d withdrawn; nothing was applied\n", v.ID)
+	case "mentions":
+		n := id()
+		s := openStore()
+		defer s.Close()
+		if hasFlag(args, "--decided") {
+			requirePrivacy()
+			v, err := branch.DecideMentions(s, n, optValue(args, "--decided"), cliActor())
+			must(err)
+			s.Audit(auth.EvErasureMentions, cliActor(), v.Branch, "", fmt.Sprintf("request #%d: the text that mentions the person decided", v.ID))
+			fmt.Printf("request #%d: recorded for every branch\n", v.ID)
+			return
+		}
+		v, err := branch.GetErasure(s, n)
+		must(err)
+		printRequestMentions(os.Stdout, v)
 	case "list":
 		s := openStore()
 		defer s.Close()
@@ -242,6 +258,7 @@ func erasureCmd(args []string) {
   %[1]s dpdp erase rewrite <request> [--branch b] [--table schema.table]   rewrite the tables left for later
   %[1]s dpdp erase status <request> [--branch b] [--json]              the branches, the outcomes and "clears on", searched again
   %[1]s dpdp erase evidence <request> [--keys] [--json]                the evidence for an auditor (--keys adds the row keys)
+  %[1]s dpdp erase mentions <request> [--decided "what was done"]      the rows whose text mentions the person, and what was done about them
   %[1]s dpdp erase withdraw <request>                                  close a request without applying it
   %[1]s dpdp erase list [--json]
   %[1]s dpdp erase show <request> [--json]
@@ -596,6 +613,7 @@ func printPlan(w io.Writer, v branch.ErasureView) {
 	if len(p.Tables) == 0 {
 		fmt.Fprintln(w, "\n  No row holds any of the values in a confirmed place.")
 	}
+	printMentions(w, p.Mentions, "they are left as they are, for a person to decide")
 	if r := v.Result; r != nil {
 		fmt.Fprintf(w, "\nApplied at %s by %s: %d row(s) changed", r.Applied.Local().Format("2006-01-02 15:04"), r.By, r.Rows)
 		if r.Verified {
@@ -659,6 +677,66 @@ func printPlan(w io.Writer, v branch.ErasureView) {
 	}
 	fmt.Fprintf(w, "  - %s\n", p.Review)
 
+}
+
+// printMentions lists the rows whose text mentions the person, by key.
+func printMentions(w io.Writer, ms []branch.ErasureMention, then string) {
+	if len(ms) == 0 {
+		return
+	}
+	fmt.Fprintf(w, "\nOther rows whose text mentions them; %s:\n", then)
+	for _, m := range ms {
+		if m.Note != "" {
+			fmt.Fprintf(w, "  %s: %s\n", m.Where(), m.Note)
+			continue
+		}
+		fmt.Fprintf(w, "  %s: %d row(s)", m.Where(), m.Rows)
+		if len(m.Keys) > 0 {
+			ks := make([]string, len(m.Keys))
+			for i, k := range m.Keys {
+				ks[i] = string(k)
+			}
+			fmt.Fprintf(w, ", %s %s", strings.Join(m.KeyColumns, ", "), strings.Join(ks, " "))
+			if m.Rows > len(m.Keys) {
+				fmt.Fprintf(w, " and %d more", m.Rows-len(m.Keys))
+			}
+		}
+		fmt.Fprintln(w)
+	}
+}
+
+// printRequestMentions is a request's text on every branch: as applied, or
+// as planned while it is not.
+func printRequestMentions(w io.Writer, v branch.ErasureView) {
+	any := false
+	one := func(name string, p *branch.ErasurePlan, r *branch.ErasureResult) {
+		var ms []branch.ErasureMention
+		switch {
+		case r != nil:
+			ms = r.Mentions
+		case p != nil:
+			ms = p.Mentions
+		}
+		if len(ms) > 0 {
+			any = true
+			fmt.Fprintf(w, "On %s:", name)
+			printMentions(w, ms, "they are left as they are, for a person to decide")
+		}
+	}
+	one(v.Branch, &v.Plan, v.Result)
+	for _, b := range v.Branches {
+		one(b.Branch, b.Plan, b.Result)
+	}
+	if !any {
+		fmt.Fprintf(w, "request #%d: no confirmed free text mentions the person in a row that is not theirs\n", v.ID)
+		return
+	}
+	if v.Result != nil && v.Result.Decided != nil {
+		d := v.Result.Decided
+		fmt.Fprintf(w, "Decided by %s at %s: %s\n", d.By, d.At.Local().Format("2006-01-02 15:04"), d.Note)
+	} else if v.Result != nil {
+		fmt.Fprintf(w, "Edit or keep each, then record it: %s dpdp erase mentions %d --decided \"what was done\"\n", brand.CLI, v.ID)
+	}
 }
 
 func humanSize(n int64) string {
@@ -774,6 +852,13 @@ func printEvidence(w io.Writer, ev *branch.ErasureEvidence) {
 				keys = "; keys " + strings.Join(ks, " ")
 			}
 			fmt.Fprintf(w, "    %s.%s: %s %d row(s)%s\n", t.Schema, t.Table, t.Action, t.Rows, keys)
+		}
+		for _, m := range b.Mentions {
+			if m.Note != "" {
+				fmt.Fprintf(w, "    %s: text %s\n", m.Where(), m.Note)
+				continue
+			}
+			fmt.Fprintf(w, "    %s: %d row(s) of text mention the person, left for a person to decide\n", m.Where(), m.Rows)
 		}
 		if b.Why != "" {
 			fmt.Fprintf(w, "    %s\n", b.Why)

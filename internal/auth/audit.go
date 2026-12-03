@@ -235,6 +235,7 @@ const (
 	EvErasureRewritten = "erasure.rewritten"
 	EvErasureBranch    = "erasure.branch" // one branch applied or skipped, or remade or deleted from the request
 	EvErasureWithdrawn = "erasure.withdrawn"
+	EvErasureMentions  = "erasure.mentions" // text that mentions the person: what was done, recorded
 	EvErasureRestore   = "erasure.restore"  // an admin restored past a request; the erasure is applied again
 	EvErasureEvidence  = "erasure.evidence" // a request's evidence produced; whether it carried the row keys
 	// Copies FoxByte makes that an erasure lists but does not reach (F4 step

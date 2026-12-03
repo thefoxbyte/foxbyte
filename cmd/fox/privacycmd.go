@@ -155,9 +155,14 @@ func privacyCmd(args []string) {
 			printJSON(x)
 		}
 		fmt.Fprintf(os.Stderr, "%d row(s) in %d table(s) on %s; nothing was kept\n", x.Rows, len(x.Tables), b)
+		printMentions(os.Stderr, x.Mentions, "read them and decide what to hand over")
 		for _, e := range x.Elsewhere {
-			if e.Rows > 0 {
-				fmt.Fprintf(os.Stderr, "  also on %s: %d row(s)\n", e.Branch, e.Rows)
+			if e.Rows > 0 || e.Mentions > 0 {
+				fmt.Fprintf(os.Stderr, "  also on %s: %d row(s)", e.Branch, e.Rows)
+				if e.Mentions > 0 {
+					fmt.Fprintf(os.Stderr, ", and %d more whose text mentions them", e.Mentions)
+				}
+				fmt.Fprintln(os.Stderr)
 			} else if e.Note != "" {
 				fmt.Fprintf(os.Stderr, "  %s: %s\n", e.Branch, e.Note)
 			}

@@ -42,6 +42,9 @@ type ErasureEvidenceBranch struct {
 	Rows    int                    `json:"rows"`
 	Tables  []ErasureEvidenceTable `json:"tables"`
 	Why     string                 `json:"why,omitempty"`
+	// Mentions are the rows whose free text mentions the person, left as
+	// they are for a person to decide (4.3).
+	Mentions []ErasureMention `json:"mentions,omitempty"`
 }
 
 // ErasureEvidence is the document.
@@ -137,6 +140,12 @@ func evidenceBranch(name, state string, r *ErasureResult, why string, keys bool)
 			t.Keys = d.Keys
 		}
 		b.Tables = append(b.Tables, t)
+	}
+	for _, m := range r.Mentions {
+		if !keys {
+			m.Keys = nil
+		}
+		b.Mentions = append(b.Mentions, m)
 	}
 	return b
 }

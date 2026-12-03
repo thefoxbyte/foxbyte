@@ -5,6 +5,7 @@ import {
   accessRequest, getAccount, getBranches, getPrivacy, privacyRecordUrl, privacySecurityUrl, setPrivacyController, setPrivacyLaws,
   type AccessExport, type Branch, type ErasureValue, type PrivacyController, type PrivacySettings,
 } from '../api'
+import { MentionList } from '../MentionList'
 import { useFeatures, why } from '../features'
 import PrivacyRights from './PrivacyRights'
 
@@ -172,8 +173,14 @@ export default function Privacy() {
                   <li key={`${t.schema}.${t.table}`}>{t.schema}.{t.table}: {t.rows.length} row(s), {t.why}{t.entry ? `; for ${t.entry.purpose}` : '; no inventory entry'}</li>
                 ))}
               </ul>
+              {(got.mentions ?? []).length > 0 && (
+                <div className="pii-warning" role="status" data-testid="access-mentions">
+                  Other rows whose text mentions them, not handed over: the text can hold other people, so read it and decide.
+                  <MentionList mentions={got.mentions ?? []} />
+                </div>
+              )}
               {got.elsewhere.length > 0 && (
-                <p className="muted" data-testid="access-elsewhere">Elsewhere: {got.elsewhere.map(e => e.rows >= 0 ? `${e.branch} (${e.rows})` : `${e.branch} (${e.note})`).join(', ')}</p>
+                <p className="muted" data-testid="access-elsewhere">Elsewhere: {got.elsewhere.map(e => e.rows >= 0 ? `${e.branch} (${e.rows}${e.mentions ? `, and ${e.mentions} whose text mentions them` : ''})` : `${e.branch} (${e.note})`).join(', ')}</p>
               )}
               <div className="row" style={{ gap: 8 }}>
                 <button type="button" className="primary" onClick={() => download(`access-${got.branch}.json`, JSON.stringify(got, null, 2), 'application/json')}>Download JSON</button>

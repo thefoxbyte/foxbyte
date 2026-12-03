@@ -173,9 +173,15 @@ func scan(name string, o branch.PIIScanOptions) (branch.PIIScan, error) {
 					for _, sig := range Classify(p.name, "S", p.values) {
 						all = append(all, found{t, c.name, p.path, sig})
 					}
+					if sig, ok := ClassifyText("S", p.values); ok {
+						all = append(all, found{t, c.name, p.path, sig})
+					}
 				}
 			} else {
 				for _, sig := range Classify(c.name, c.typcat, samples[i]) {
+					all = append(all, found{t, c.name, "", sig})
+				}
+				if sig, ok := ClassifyText(c.typcat, samples[i]); ok {
 					all = append(all, found{t, c.name, "", sig})
 				}
 			}
@@ -332,6 +338,10 @@ func sample(ctx context.Context, conn *pgx.Conn, t table, cols []column, n int) 
 	for i, c := range cols {
 		q := branch.QuoteIdent(c.name)
 		sel[i] = q + "::text"
+		if c.typcat == "S" {
+			// Enough of a long text to read for mentions (4.3), and no more.
+			sel[i] = fmt.Sprintf("left(%s::text, %d)", q, maxText)
+		}
 		if isJSON(c) {
 			// Not a large document as itself: it would have to cross the
 			// connection, be parsed, and be held, to be walked once.
@@ -401,7 +411,8 @@ func limits(n int, sampled bool, js jsonStats) []string {
 	l := []string{
 		fmt.Sprintf("Up to %d rows of each table were read. A value in a row that was not read is not seen, so finding nothing does not show a table holds nothing.", n),
 		"A check digit shows a value is well-formed, not that it was issued, or whose it is.",
-		"Values longer than 64 characters are not read as identifiers: free text is a later step (4.3).",
+		fmt.Sprintf("Free text is read by rules, for the identifiers they know and cues such as a title before a name, in the first %d characters of each value. "+
+			"It is a risk to review, not a list of people: text in which nothing was recognised can still name somebody.", maxText),
 		"Views are not scanned: they show what tables hold, and the tables are.",
 	}
 	if sampled {

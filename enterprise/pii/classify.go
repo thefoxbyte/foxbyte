@@ -31,8 +31,8 @@ type Signal struct {
 }
 
 // longest is the longest value checked against the recognisers. Every
-// identifier they know is far shorter; a longer value is free text, which is
-// step 4.3 and not read as an identifier here.
+// identifier they know is far shorter; a longer value is free text, which
+// ClassifyText reads for what it mentions.
 const longest = 64
 
 // Classify finds the categories a column holds, from its name, its type

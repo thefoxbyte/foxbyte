@@ -32,6 +32,7 @@ export const CATEGORY: Record<string, string> = {
   date_of_birth: 'Date of birth',
   ip_address: 'IP address',
   child: "A child's data",
+  free_text: 'Free text (a risk)',
 }
 
 const FOUND_BY: Record<PIIFinding['rule'], string> = {

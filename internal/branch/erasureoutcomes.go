@@ -33,6 +33,7 @@ const (
 	OutcomeVault     = "vault"     // vault record deleted
 	OutcomeDerived   = "derived"   // derived data
 	OutcomeBranches  = "branches"  // dependent branches cleared
+	OutcomeText      = "text"      // free text that mentions them (4.3)
 	OutcomeBackups   = "backups"   // backup and WAL expiry
 	OutcomeAudit     = "audit"     // audit records aged out
 	OutcomeException = "exception" // a law's retention exception
@@ -257,6 +258,9 @@ func reckonOutcomes(v ErasureView, f outcomeFacts) ErasureOutcomes {
 	add(vaultOutcome(v))
 	add(ErasureOutcome{Key: OutcomeDerived, Name: "Derived data", State: StateNotTraced,
 		Evidence: []string{"Derived data (aggregates, models, caches built from the person's rows) is not traced: FoxByte cannot tell what was derived from whom (design, section 10)."}})
+	if x, ok := textOutcome(v); ok {
+		add(x)
+	}
 	add(branchesOutcome(v))
 	add(backupsOutcome(v, f))
 	add(auditOutcome(v, f))
@@ -339,6 +343,77 @@ func liveOutcome(v ErasureView) ErasureOutcome {
 	}
 	x.State, x.Date = StateMet, atTime(latest)
 	return x
+}
+
+// branchMentions is what applying a request left on one branch.
+type branchMentions struct {
+	Branch   string
+	Applied  time.Time
+	Mentions []ErasureMention
+}
+
+// mentionsLeft are the branches with text that mentions the person.
+func mentionsLeft(v ErasureView) []branchMentions {
+	var out []branchMentions
+	each := func(name string, r *ErasureResult) {
+		if r != nil && len(r.Mentions) > 0 {
+			out = append(out, branchMentions{name, r.Applied, r.Mentions})
+		}
+	}
+	each(v.Branch, v.Result)
+	for _, b := range v.Branches {
+		if b.State != BranchGone && b.Done == "" {
+			each(b.Branch, b.Result)
+		}
+	}
+	return out
+}
+
+// textOutcome is the text that mentions the person in rows that are not
+// theirs: never met by itself, and met by a person's recorded decision. None
+// where no text was searched.
+func textOutcome(v ErasureView) (ErasureOutcome, bool) {
+	searched := 0
+	if v.Result != nil {
+		searched = v.Result.TextSearched
+	}
+	for _, b := range v.Branches {
+		if b.Result != nil {
+			searched += b.Result.TextSearched
+		}
+	}
+	if searched == 0 {
+		return ErasureOutcome{}, false
+	}
+	x := ErasureOutcome{Key: OutcomeText, Name: "Text that mentions them", State: StateMet, Date: atTime(v.Result.Applied)}
+	left := mentionsLeft(v)
+	if len(left) == 0 {
+		x.Evidence = append(x.Evidence, fmt.Sprintf("%d confirmed place(s) of free text searched: no other row mentions the values", searched))
+		return x, true
+	}
+	done := v.Result.Decided
+	open := []string{}
+	for _, b := range left {
+		for _, m := range b.Mentions {
+			w := fmt.Sprintf("%s: %d row(s) of %s", b.Branch, m.Rows, m.Where())
+			if m.Note != "" {
+				w = fmt.Sprintf("%s: %s, %s", b.Branch, m.Where(), m.Note)
+			}
+			x.Evidence = append(x.Evidence, w)
+			if done == nil || b.Applied.After(done.At) {
+				open = append(open, w)
+			}
+		}
+	}
+	if len(open) > 0 {
+		x.State, x.Date = StateNever, nil
+		x.Why = fmt.Sprintf("FoxByte leaves these rows as they are, so a person decides: %s. Edit or keep each, then record it (%s dpdp erase mentions %d --decided \"…\")",
+			strings.Join(open, "; "), brand.CLI, v.ID)
+		return x, true
+	}
+	x.Date = atTime(done.At)
+	x.Evidence = append(x.Evidence, fmt.Sprintf("decided by %s at %s: %s", done.By, day(done.At), done.Note))
+	return x, true
 }
 
 func verifiedNote(r ErasureResult) string {

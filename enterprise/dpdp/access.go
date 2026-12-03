@@ -50,6 +50,7 @@ func accessFind(name string, values []branch.ErasureValue, actor string) (branch
 	if err != nil {
 		return x, err
 	}
+	x.Mentions = plan.Mentions
 	names, err := relNames(ctx, tx, st)
 	if err != nil {
 		return x, err
@@ -96,17 +97,19 @@ func accessFind(name string, values []branch.ErasureValue, actor string) (branch
 	return x, nil
 }
 
-// accessCount is how many of the person's rows a branch holds.
-func accessCount(name string, values []branch.ErasureValue, actor string) (int, error) {
+// accessCount is how many of the person's rows a branch holds, and how many
+// others' text mentions them.
+func accessCount(name string, values []branch.ErasureValue, actor string) (int, int, error) {
 	plan, _, _, err := erasurePlan(name, values, nil, actor, nil, nil)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
+	text, _ := branch.MentionRows(plan.Mentions)
 	n := 0
 	for _, t := range plan.Tables {
 		if t.Action != branch.ErasureActReferral {
 			n += t.Rows
 		}
 	}
-	return n, nil
+	return n, text, nil
 }

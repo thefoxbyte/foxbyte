@@ -912,7 +912,7 @@ paths:
         cannot claim, and every finding any scan has made: a column, a
         category (aadhaar, pan, gstin, mobile, card, email, upi, ifsc,
         passport, voter_id, vehicle_registration, date_of_birth, ip_address,
-        child), how it was found, and how much of the sample matched. Never a
+        child, free_text), how it was found, and how much of the sample matched. Never a
         value. Free in every edition; scan is null before the first scan.
       parameters: [{ $ref: "#/components/parameters/BranchName" }]
       responses:
@@ -1293,6 +1293,36 @@ paths:
         "403": { description: Not an admin, or the edition does not include it. }
         "404": { description: No such request. }
         "409": { description: The request is not planned. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/dpdp/erasures/{id}/mentions:
+    post:
+      tags: [branches]
+      summary: Record what was done about text that mentions the person (admins; Enterprise).
+      description: >-
+        An applied request lists the rows, not the person's own, whose
+        confirmed free text holds one of the values (result.mentions, by row
+        key). FoxByte leaves them as they are: a person edits or keeps each,
+        and records it here for every branch.
+      parameters:
+        - { $ref: "#/components/parameters/ErasureID" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [note]
+              properties:
+                note: { type: string, maxLength: 500, description: What was done; never the person's details. }
+      responses:
+        "200":
+          description: Recorded.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErasureRequest" } } }
+        "400": { description: No note was given. }
+        "403": { description: Not an admin, or the edition does not include it. }
+        "404": { description: No such request. }
+        "409": { description: The request is not applied, or left no text to decide. }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
   /api/dpdp/retention:

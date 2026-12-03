@@ -139,6 +139,48 @@ type ErasurePlan struct {
 	// Copies are what the install keeps of the person beside the branches
 	// (step 3b): on main's plan only.
 	Copies *ErasureCopies `json:"copies,omitempty"`
+	// Mentions are the other rows whose confirmed free text holds a value
+	// (point 4.3): listed for a person to decide, never changed. TextSearched
+	// is how many places of text were searched.
+	Mentions     []ErasureMention `json:"mentions,omitempty"`
+	TextSearched int              `json:"textSearched,omitempty"`
+}
+
+// ErasureMention is a place whose text mentions the person, in rows the plan
+// leaves as they are. The rows are named by key, never by what they say.
+type ErasureMention struct {
+	Schema     string            `json:"schema"`
+	Table      string            `json:"table"`
+	Column     string            `json:"column"`
+	Path       string            `json:"path,omitempty"`
+	Rows       int               `json:"rows"`
+	KeyColumns []string          `json:"keyColumns,omitempty"`
+	Keys       []json.RawMessage `json:"keys,omitempty"` // the first ErasureMentionKeys of them
+	// Note is why a place was not searched.
+	Note string `json:"note,omitempty"`
+}
+
+// ErasureMentionKeys is how many rows' keys a mention lists.
+const ErasureMentionKeys = 100
+
+// Where is the place in a line.
+func (m ErasureMention) Where() string {
+	w := m.Schema + "." + m.Table + "." + m.Column
+	if m.Path != "" {
+		w += " at " + m.Path
+	}
+	return w
+}
+
+// MentionRows counts the rows mentions name, and the places not searched.
+func MentionRows(ms []ErasureMention) (rows, unsearched int) {
+	for _, m := range ms {
+		rows += m.Rows
+		if m.Note != "" {
+			unsearched++
+		}
+	}
+	return rows, unsearched
 }
 
 // ErasureText is what a Blackbox holds of a person's values: data changes
@@ -232,7 +274,21 @@ type ErasureResult struct {
 	AadhaarPlaces int `json:"aadhaarPlaces,omitempty"`
 	// Copies is what was removed beside the branches (main's result only).
 	Copies *ErasureCopiesDone `json:"copies,omitempty"`
-	Notes  []string           `json:"notes"`
+	// Mentions are the rows whose free text still holds a value, left for a
+	// person to decide (point 4.3); Decided is what was done about them, on
+	// main's result, for every branch.
+	Mentions     []ErasureMention `json:"mentions,omitempty"`
+	TextSearched int              `json:"textSearched,omitempty"`
+	Decided      *ErasureDecided  `json:"decided,omitempty"`
+	Notes        []string         `json:"notes"`
+}
+
+// ErasureDecided is a person's record of what was done about the rows whose
+// text mentions somebody erased.
+type ErasureDecided struct {
+	At   time.Time `json:"at"`
+	By   string    `json:"by"`
+	Note string    `json:"note"`
 }
 
 // RewritesPending counts the tables still to be rewritten.
@@ -753,6 +809,40 @@ func WithdrawErasure(s *auth.Store, id int64, actor string) (ErasureView, error)
 		return ErasureView{}, err
 	}
 	return ViewErasure(rec)
+}
+
+// DecideMentions records what a person did about the rows whose free text
+// mentions somebody a request erased (point 4.3), on every branch. FoxByte
+// neither edits those rows nor checks the decision: it keeps who made it, when
+// and what they say.
+func DecideMentions(s *auth.Store, id int64, note, actor string) (ErasureView, error) {
+	if _, err := erasureEngine(); err != nil {
+		return ErasureView{}, err
+	}
+	note = strings.TrimSpace(note)
+	if note == "" || len([]rune(note)) > 500 {
+		return ErasureView{}, fmt.Errorf("%w: say what was done about the rows, in up to 500 characters", ErrInvalidRequest)
+	}
+	rec, err := settledErasure(s, id)
+	if err != nil {
+		return ErasureView{}, err
+	}
+	v, err := ViewErasure(rec)
+	if err != nil {
+		return v, err
+	}
+	if v.State != auth.ErasureApplied || v.Result == nil {
+		return v, fmt.Errorf("%w: request %d is %s; the text is decided once it is applied", ErrErasureState, id, v.State)
+	}
+	if len(mentionsLeft(v)) == 0 {
+		return v, fmt.Errorf("%w: request %d left no text to decide", ErrErasureState, id)
+	}
+	v.Result.Decided = &ErasureDecided{At: time.Now().UTC(), By: actor, Note: note}
+	rj, _ := json.Marshal(v.Result)
+	if _, err := s.SaveErasureResult(id, string(rj)); err != nil {
+		return v, err
+	}
+	return GetErasure(s, id)
 }
 
 // GetErasure reads one request, settling one left applying. Free.
