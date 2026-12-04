@@ -14,6 +14,7 @@ set -uo pipefail
 
 . "$(cd "$(dirname "$0")" && pwd)/lib/test_guard.sh" || exit 2
 . "$(cd "$(dirname "$0")" && pwd)/lib/brand.sh"
+. "$(cd "$(dirname "$0")" && pwd)/lib/apparmor.sh"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 S="${FOX_BIN:-/tmp/fox}"
@@ -194,7 +195,7 @@ PL_SRC="uiplsrc"
 sudo docker rm -fv "$PL_SRC" >/dev/null 2>&1
 # At wal_level=logical, for change data capture (point 2.3,
 # pipelines-cdc.spec.ts), which reads a replication slot on it.
-sudo docker run -d --name "$PL_SRC" --network "$DB_NETWORK" -e POSTGRES_PASSWORD=plsrcpw \
+sudo docker run -d $(fox_aa) --name "$PL_SRC" --network "$DB_NETWORK" -e POSTGRES_PASSWORD=plsrcpw \
 	"$(sudo docker inspect -f '{{.Config.Image}}' pg-main)" postgres -c wal_level=logical >/dev/null 2>&1
 for _ in $(seq 60); do sudo docker exec "$PL_SRC" pg_isready -h 127.0.0.1 -U postgres -q 2>/dev/null && break; sleep 1; done
 sudo docker exec "$PL_SRC" psql -U postgres -h 127.0.0.1 -q -c \

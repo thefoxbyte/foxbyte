@@ -511,7 +511,7 @@ func VaultUp() error {
 }
 
 func vaultUp(c *VaultConfig, img string) error {
-	if !vaultRunning(vaultDBContainer) {
+	if !vaultRunning(vaultDBContainer) || appArmorStale(vaultDBContainer) { // apparmor.go
 		removeContainer(vaultDBContainer)
 		args := []string{"run", "-d", "--name", vaultDBContainer, "--network", VaultNetwork, "--ip", c.DBAddr,
 			"--label", managedLabel, "--label", vaultLabel,
@@ -533,7 +533,7 @@ func vaultUp(c *VaultConfig, img string) error {
 		fmt.Println("Replacing the vault service with the image this fox needs…")
 		removeContainer(vaultSvcContainer)
 	}
-	if !vaultRunning(vaultSvcContainer) {
+	if !vaultRunning(vaultSvcContainer) || appArmorStale(vaultSvcContainer) {
 		removeContainer(vaultSvcContainer)
 		_ = os.Remove(VaultSocket())
 		args := []string{"create", "--name", vaultSvcContainer, "--network", VaultNetwork, "--ip", c.SvcAddr,

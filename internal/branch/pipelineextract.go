@@ -120,7 +120,7 @@ func StagePipelineRows(source string, a As, target string, r PipelineRead, stage
 
 	args := []string{"docker", "exec", "-i", "-e", pgImportOptions, container(target),
 		"psql", "-X", "-q", "-tA", "-U", a.psqlRole(), "-d", pgDatabase, "-v", "ON_ERROR_STOP=1"}
-	cmd := exec.Command("sudo", args...)
+	cmd := exec.Command("sudo", sudoArgs(args)...)
 	cmd.Stdin = a.restricted(pr)
 	var out, perr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &perr
@@ -150,7 +150,7 @@ func readCommand(kind, source string, a As, target string, r PipelineRead) (*exe
 		args := append([]string{"docker", "exec"}, noAmbientPasswordEnv...)
 		args = append(args, container(target), "psql", noAmbientPassword(source), "-X", "-q", "-v", "ON_ERROR_STOP=1",
 			"-c", "COPY ("+q+") TO STDOUT")
-		return exec.Command("sudo", args...), nil
+		return exec.Command("sudo", sudoArgs(args)...), nil
 	case "mysql":
 		c := parseMyDSN(source)
 		c.addHosts = a.addHosts()
@@ -158,7 +158,7 @@ func readCommand(kind, source string, a As, target string, r PipelineRead) (*exe
 			return nil, fmt.Errorf("the MySQL connection string must include a database name (…/dbname)")
 		}
 		if r.KeysOnly {
-			return exec.Command("sudo", myArgs(c, "mysql", "-N", "-B", "-D", c.db, "-e", myKeysSQL(r))...), nil
+			return exec.Command("sudo", sudoArgs(myArgs(c, "mysql", "-N", "-B", "-D", c.db, "-e", myKeysSQL(r)))...), nil
 		}
 		args := append([]string{"docker", "run", "--rm", "--network", network}, c.addHosts...)
 		args = append(args, mysqlImage, "mysqldump", "-h", c.host, "-P", c.port, "-u", c.user)
@@ -171,9 +171,9 @@ func readCommand(kind, source string, a As, target string, r PipelineRead) (*exe
 			args = append(args, "--where="+w)
 		}
 		args = append(args, c.db, r.Table)
-		return exec.Command("sudo", args...), nil
+		return exec.Command("sudo", sudoArgs(args)...), nil
 	case "mongodb":
-		return exec.Command("sudo", mongoArgs(source, a, mongoReadJS(r))...), nil
+		return exec.Command("sudo", sudoArgs(mongoArgs(source, a, mongoReadJS(r)))...), nil
 	}
 	return nil, fmt.Errorf("unsupported source")
 }
@@ -360,7 +360,7 @@ func MongoMaxWatermark(source string, a As, coll, field string) (string, error) 
 		fmt.Sprintf("var f=%s,q={};q[f]={$exists:true};var s={};s[f]=-1;", jsStr(field)) +
 		fmt.Sprintf("db.getCollection(%s).find(q).sort(s).limit(1).forEach(function(d){var v=get(d,f);if(v!=null)print(%s+EJSON.stringify({v:v},{relaxed:false}))});",
 			jsStr(coll), jsStr(wmMarker))
-	out, err := exec.Command("sudo", mongoArgs(source, a, js)...).Output()
+	out, err := exec.Command("sudo", sudoArgs(mongoArgs(source, a, js))...).Output()
 	if err != nil {
 		return "", fmt.Errorf("could not reach the MongoDB source: %w", err)
 	}

@@ -632,7 +632,7 @@ func BranchBeforeEntryAfter(src string, entryID int64, newName string, logf func
 		"-v", mountpoint(newName)+":/var/lib/postgresql/data",
 		"--entrypoint", "bash",
 		pgImage(), "-c", restoreBeforeScript)
-	out, err := exec.Command("sudo", args...).CombinedOutput()
+	out, err := exec.Command("sudo", sudoArgs(args)...).CombinedOutput()
 	noteStateChange()
 	if err != nil {
 		return fail(fmt.Errorf("starting the restore: %v: %s", err, strings.TrimSpace(string(out))))

@@ -45,7 +45,7 @@ func CDCName(branchName string) string {
 func cdcPSQL(ctr, source, sql string) (string, error) {
 	args := append([]string{"docker", "exec", "-e", "PGCONNECT_TIMEOUT=10"}, noAmbientPasswordEnv...)
 	args = append(args, container(ctr), "psql", noAmbientPassword(source), "-X", "-q", "-tA", "-v", "ON_ERROR_STOP=1", "-c", sql)
-	cmd := exec.Command("sudo", args...)
+	cmd := exec.Command("sudo", sudoArgs(args)...)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
@@ -247,7 +247,7 @@ func AdvanceCDC(source, target, slot, lsn string) error {
 func RunPipelineScript(target string, a As, script io.Reader) (string, error) {
 	args := []string{"docker", "exec", "-i", "-e", pgImportOptions, container(target),
 		"psql", "-X", "-q", "-tA", "-U", a.psqlRole(), "-d", pgDatabase, "-v", "ON_ERROR_STOP=1"}
-	cmd := exec.Command("sudo", args...)
+	cmd := exec.Command("sudo", sudoArgs(args)...)
 	cmd.Stdin = a.restricted(script)
 	var out, perr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &perr

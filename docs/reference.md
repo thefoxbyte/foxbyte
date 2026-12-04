@@ -378,6 +378,32 @@ The first run opens **https://localhost:8080** with a one-time setup token in
 the link. `fox setup-token` prints it again. The first account is the admin.
 Nothing is hardcoded, and no API key is minted for you.
 
+### Containers and AppArmor
+
+On a host with AppArmor (the macOS VM, Ubuntu), FoxByte's containers run under
+its own AppArmor profile, `fox-default`, rather than Docker's `docker-default`.
+The profile is Docker's own, as Docker now generates it upstream, so a
+container is confined exactly as before. It adds one pair of rules: a
+container's processes may signal and trace each other when the kernel labels
+them `fox-default//&unconfined`.
+
+Ubuntu's kernels from 7.0.0-42 on label container processes that way, because
+`kernel.apparmor_restrict_unprivileged_unconfined` turns Docker's switch into a
+profile into a stack. Under Docker 29.1's `docker-default`, nothing in a
+container can then signal anything else. The postgres image's entrypoint hangs
+in `gosu` at 99% CPU with an empty log, Postgres cannot wake or stop its own
+workers, and `fox setup` fails with `psql: … Connection refused`.
+
+- `fox setup` and `fox start` write the profile to `/etc/apparmor.d/fox-default`,
+  so it loads at boot before Docker restarts anything, and load it with
+  `apparmor_parser`.
+- A container an earlier fox made under `docker-default` is made again from its
+  own data by `fox start`, and by a branch's next wake.
+- `fox check` has a **container profile** line. It shows the profile in use, or
+  why there is none, and warns about containers still under Docker's profile.
+- Where there is no AppArmor (WSL, a host without it), nothing changes.
+  `FOX_APPARMOR=off` turns the profile off; containers then get Docker's.
+
 ---
 
 ## Quickstart

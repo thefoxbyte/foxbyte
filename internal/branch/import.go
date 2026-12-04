@@ -436,7 +436,7 @@ func loadMySQL(p *Progress, target, dsn string, a As) error {
 	// code can't be trusted. Show the operator its log, then treat "no tables
 	// landed" as the real success signal.
 	args := append([]string{"docker", "run", "--rm", "--network", network}, a.addHosts()...)
-	out, err := exec.Command("sudo", append(args, pgloaderImage, "pgloader", dsn, pgTarget)...).CombinedOutput()
+	out, err := exec.Command("sudo", sudoArgs(append(args, pgloaderImage, "pgloader", dsn, pgTarget))...).CombinedOutput()
 	p.Logf("%s", string(out))
 	if err != nil {
 		return fmt.Errorf("pgloader: %w", err)
@@ -508,7 +508,7 @@ func mysqlNeedsNative(dsn string, as As) bool {
 	if c.host == "" {
 		return false
 	}
-	out, err := exec.Command("sudo", myArgs(c, "mysql", "-N", "-B", "-e", "SELECT VERSION()")...).Output()
+	out, err := exec.Command("sudo", sudoArgs(myArgs(c, "mysql", "-N", "-B", "-e", "SELECT VERSION()"))...).Output()
 	if err != nil {
 		return false
 	}
@@ -578,7 +578,7 @@ func loadMySQLNative(p *Progress, target, dsn string, a As) error {
 
 func mysqlTables(c myDSN) ([]string, error) {
 	q := fmt.Sprintf("SELECT table_name FROM information_schema.tables WHERE table_schema=%s AND table_type='BASE TABLE' ORDER BY table_name", sqlQuote(c.db))
-	out, err := exec.Command("sudo", myArgs(c, "mysql", "-N", "-B", "-e", q)...).Output()
+	out, err := exec.Command("sudo", sudoArgs(myArgs(c, "mysql", "-N", "-B", "-e", q))...).Output()
 	if err != nil {
 		return nil, fmt.Errorf("could not reach the MySQL source: %w", err)
 	}
@@ -598,7 +598,7 @@ func mysqlCreateTable(c myDSN, table string) (string, error) {
 	q := fmt.Sprintf(`SELECT column_name, data_type, column_type, is_nullable, column_key, extra `+
 		`FROM information_schema.columns WHERE table_schema=%s AND table_name=%s ORDER BY ordinal_position`,
 		sqlQuote(c.db), sqlQuote(table))
-	out, err := exec.Command("sudo", myArgs(c, "mysql", "-N", "-B", "-e", q)...).Output()
+	out, err := exec.Command("sudo", sudoArgs(myArgs(c, "mysql", "-N", "-B", "-e", q))...).Output()
 	if err != nil {
 		return "", err
 	}
@@ -697,7 +697,7 @@ func mysqldumpData(c myDSN) (string, error) {
 	}
 	args = append(args, "--no-create-info", "--compatible=ansi", "--skip-extended-insert",
 		"--no-tablespaces", "--skip-comments", "--skip-set-charset", "--default-character-set=utf8mb4", c.db)
-	out, err := exec.Command("sudo", args...).Output()
+	out, err := exec.Command("sudo", sudoArgs(args)...).Output()
 	if err != nil {
 		return "", fmt.Errorf("mysqldump failed: %w", err)
 	}
@@ -743,7 +743,7 @@ func mongoArgs(uri string, a As, script string) []string {
 }
 
 func mongoCollections(uri string, a As) ([]string, error) {
-	out, err := exec.Command("sudo", mongoArgs(uri, a, "db.getCollectionNames().forEach(c=>print(c))")...).Output()
+	out, err := exec.Command("sudo", sudoArgs(mongoArgs(uri, a, "db.getCollectionNames().forEach(c=>print(c))"))...).Output()
 	if err != nil {
 		return nil, fmt.Errorf("could not reach the MongoDB source: %w", err)
 	}
@@ -768,7 +768,7 @@ func mongoImportCollection(p *Progress, target, uri, coll string, a As) error {
 	// Stream each document as one plain-JSON line into the JSON loader.
 	script := fmt.Sprintf("%s db.getCollection(%s).find().forEach(function(d){print(JSON.stringify(clean(d)))})",
 		mongoCleanJS, jsStr(coll))
-	cmd := exec.Command("sudo", mongoArgs(uri, a, script)...)
+	cmd := exec.Command("sudo", sudoArgs(mongoArgs(uri, a, script))...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return err
@@ -888,7 +888,7 @@ func (c *psqlErrorCollector) failure(target string, runErr error) error {
 // stdin r, and collects the psql errors it printed.
 func runCollectingErrors(r io.Reader, name string, args ...string) (*psqlErrorCollector, error) {
 	c := &psqlErrorCollector{}
-	cmd := exec.Command("sudo", append([]string{name}, args...)...)
+	cmd := exec.Command("sudo", sudoArgs(append([]string{name}, args...))...)
 	cmd.Stdin = r
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = io.MultiWriter(os.Stderr, c)
@@ -1144,7 +1144,7 @@ func jsonColumn(key string, kinds map[string]bool) (pgType, expr string) {
 // pipeInto streams r into a command run inside the target's container.
 func pipeInto(target string, r io.Reader, argv ...string) error {
 	full := append([]string{"exec", "-i", "-e", pgImportOptions, container(target)}, argv...)
-	cmd := exec.Command("sudo", append([]string{"docker"}, full...)...)
+	cmd := exec.Command("sudo", sudoArgs(append([]string{"docker"}, full...))...)
 	cmd.Stdin = r
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
