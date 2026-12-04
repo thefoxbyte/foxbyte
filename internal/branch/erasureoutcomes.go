@@ -256,8 +256,7 @@ func reckonOutcomes(v ErasureView, f outcomeFacts) ErasureOutcomes {
 	add(filesOutcome(v))
 	add(logsOutcome(v))
 	add(vaultOutcome(v))
-	add(ErasureOutcome{Key: OutcomeDerived, Name: "Derived data", State: StateNotTraced,
-		Evidence: []string{"Derived data (aggregates, models, caches built from the person's rows) is not traced: FoxByte cannot tell what was derived from whom (design, section 10)."}})
+	add(derivedOutcome(v))
 	if x, ok := textOutcome(v); ok {
 		add(x)
 	}
@@ -414,6 +413,36 @@ func textOutcome(v ErasureView) (ErasureOutcome, bool) {
 	x.Date = atTime(done.At)
 	x.Evidence = append(x.Evidence, fmt.Sprintf("decided by %s at %s: %s", done.By, day(done.At), done.Note))
 	return x, true
+}
+
+// derivedOutcome is what was built from the person's data (point 4.4): erased
+// where a reviewer confirmed what it was built from, and not traced where
+// nobody has.
+func derivedOutcome(v ErasureView) ErasureOutcome {
+	x := ErasureOutcome{Key: OutcomeDerived, Name: "Derived data", State: StateNotTraced, Evidence: []string{}}
+	traced, undecided := 0, 0
+	one := func(name string, r *ErasureResult) {
+		if r == nil || r.Lineage == nil {
+			return
+		}
+		for _, t := range r.Lineage.Traced {
+			traced++
+			x.Evidence = append(x.Evidence, name+": "+t+": erased with it in the rows this erased")
+		}
+		for _, t := range r.Lineage.Undecided {
+			undecided++
+			x.Evidence = append(x.Evidence, name+": "+t+" is a vector nobody has reviewed, and was left")
+		}
+	}
+	one(v.Branch, v.Result)
+	for _, b := range v.Branches {
+		one(b.Branch, b.Result)
+	}
+	if traced > 0 && undecided == 0 {
+		x.State, x.Date = StateMet, atTime(v.Result.Applied)
+	}
+	x.Evidence = append(x.Evidence, "Derived data nobody declared (aggregates, models, caches built from the person's rows) is not traced: FoxByte cannot tell what was derived from whom (design, section 10).")
+	return x
 }
 
 func verifiedNote(r ErasureResult) string {

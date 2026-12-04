@@ -702,6 +702,9 @@ func printMentions(w io.Writer, ms []branch.ErasureMention, then string) {
 			}
 		}
 		fmt.Fprintln(w)
+		if len(m.Rebuild) > 0 {
+			fmt.Fprintf(w, "    edited, build these again from it: %s\n", strings.Join(m.Rebuild, ", "))
+		}
 	}
 }
 

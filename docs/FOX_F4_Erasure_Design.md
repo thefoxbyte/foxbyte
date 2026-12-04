@@ -390,9 +390,15 @@ follow the base table already).
 ## 10. Derived data
 
 Embeddings, chunks, summaries and caches made from the person's data are
-erased only where FoxByte can trace them. **It cannot yet:** point 4's
-lineage is not built. Until it is, each request's "derived data" outcome
-reads **not traced: FoxByte has no lineage for derived data**, never "done".
+erased only where FoxByte can trace them. **Since 4 December 2026 (point 4.4)**
+a scan suggests what each vector was built from, and a reviewer confirms it, or
+says it of any other column. A confirmed column is erased with its source's
+rows, found by a foreign key or by the link the reviewer gave. A vector that
+cannot be empty takes its row with it, when the row holds nothing but text and
+what was built from it; otherwise the plan stops, as for any NOT NULL column.
+The "derived data" outcome reads **met** only when something was traced and no
+vector was left undecided, and **not traced** otherwise. What nobody declared
+(aggregates, models) is never claimed.
 Columns of derived data that a reviewer confirmed as personal data (a
 summary holding an email) are erased as any column is.
 
@@ -500,7 +506,7 @@ Each request shows these, each with its date and its evidence:
 | **Rewritten in the files** | Every affected table on every branch was rewritten (`VACUUM FULL`) | Per table: when, and its new file |
 | **Logs and records cleared** | Blackbox entries redacted and sealed; history deleted; forensic text removed; change requests cleared | Counts; the seals' digest; the open requests and saved queries listed |
 | **Vault record deleted** | The vault answered the delete | The vault's log entry |
-| **Derived data** | Not traced (section 10) | The limit, stated |
+| **Derived data** | Everything confirmed as built from erased data was erased with it (section 10) | Each column and what it was built from; what nobody reviewed or declared |
 | **Dependent branches cleared** | No branch made before the erasure is left | The branches, each remade or deleted, by whom |
 | **Backup and WAL expiry pending** | A prune after the date of section 11 has run | The oldest kept backup's start |
 | **Audit records aged out** | The default-mode records' retention passed | The retention and its date |

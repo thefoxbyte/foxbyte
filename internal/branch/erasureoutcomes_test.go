@@ -254,3 +254,21 @@ func TestLockValidityAndPrefixListing(t *testing.T) {
 		t.Fatalf("prefixes: %q", got)
 	}
 }
+
+// Derived data is met only where a reviewer said what was built from what, and
+// nobody left a vector undecided (point 4.4).
+func TestDerivedOutcome(t *testing.T) {
+	for name, c := range map[string]struct {
+		l    *ErasureLineage
+		want string
+	}{
+		"nothing known":  {nil, StateNotTraced},
+		"traced":         {&ErasureLineage{Traced: []string{"public.chunks.embedding, built from public.notes.body"}}, StateMet},
+		"some undecided": {&ErasureLineage{Traced: []string{"a"}, Undecided: []string{"b"}}, StateNotTraced},
+	} {
+		v := ErasureView{Result: &ErasureResult{Applied: time.Now(), Lineage: c.l}}
+		if got := derivedOutcome(v); got.State != c.want || len(got.Evidence) == 0 {
+			t.Errorf("%s: %s, want %s (%v)", name, got.State, c.want, got.Evidence)
+		}
+	}
+}

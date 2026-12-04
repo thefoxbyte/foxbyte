@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { acceptColumn, getPersonalData, getUnclassified, scanPersonalData, type Branch, type PersonalData as Report, type PIIColumn, type PIIFinding } from '../api'
 import { PIIReview } from '../components/PIIReview'
+import { DeclareSource } from '../components/SourceForm'
 import { useFeatures, why } from '../features'
 import { useBranches } from '../useBranches'
 import { useLatest } from '../useLatest'
@@ -33,6 +34,7 @@ export const CATEGORY: Record<string, string> = {
   ip_address: 'IP address',
   child: "A child's data",
   free_text: 'Free text (a risk)',
+  derived: 'Built from other data',
 }
 
 const FOUND_BY: Record<PIIFinding['rule'], string> = {
@@ -64,6 +66,7 @@ export default function PersonalData() {
   const [err, setErr] = useState('')
   const [view, setView] = useState<View>('suggested')
   const [reviewing, setReviewing] = useState<PIIFinding | null>(null)
+  const [declaring, setDeclaring] = useState(false)
   const { branches } = useBranches()
   const { can, edition } = useFeatures()
   const licensed = can('personal-data')
@@ -127,6 +130,10 @@ export default function PersonalData() {
           title={licensed ? undefined : why(edition, 'Scanning for personal data')}>
           {scanning ? 'Scanning…' : licensed ? 'Scan now' : 'Scan now (Enterprise)'}
         </button>
+        {licensed && s && (
+          <button className="ghost" onClick={() => setDeclaring(true)}
+            title="Say what an embedding, a summary or a chunk of text was built from">Add derived data…</button>
+        )}
       </div>
 
       {err && <div className="err" style={{ marginTop: 12 }}>{err}</div>}
@@ -210,6 +217,11 @@ export default function PersonalData() {
                 {s.skipped!.map(k => <li key={k.object}><code>{k.object}</code>: {k.reason}</li>)}
               </ul>
             </div>
+          )}
+
+          {declaring && (
+            <DeclareSource branch={branch} onClose={() => setDeclaring(false)}
+              onSaved={d => { setDeclaring(false); setView('confirmed'); load().then(() => setReviewing(d.finding)) }} />
           )}
 
           {reviewing && (

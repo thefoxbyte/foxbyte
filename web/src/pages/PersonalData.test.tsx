@@ -11,6 +11,7 @@ vi.mock('../api', async () => {
     scanPersonalData: vi.fn(),
     getFinding: vi.fn(),
     markFinding: vi.fn(),
+    declareSource: vi.fn(),
     getSamples: vi.fn(),
     getUnclassified: vi.fn(),
     acceptColumn: vi.fn(),
@@ -19,7 +20,7 @@ vi.mock('../api', async () => {
   }
 })
 
-import { acceptColumn, getFinding, getPersonalData, getSamples, getStatus, getUnclassified, markFinding, scanPersonalData, type PersonalData as Report, type PIIColumn, type Status } from '../api'
+import { acceptColumn, declareSource, getFinding, getPersonalData, getSamples, getStatus, getUnclassified, markFinding, scanPersonalData, type PersonalData as Report, type PIIColumn, type Status } from '../api'
 import PersonalData from './PersonalData'
 
 const status = (features: string[], edition: 'standard' | 'enterprise' = 'enterprise') =>
@@ -238,5 +239,33 @@ describe('Personal data page', () => {
     const table = await screen.findByRole('table', { name: 'Personal data found' })
     expect(table.textContent).not.toContain('not seen in the latest scan')
     expect(screen.getByTestId('pii-summary').textContent).toContain('(what is new)')
+  })
+
+  // Point 4.4: a vector is reviewed by what it was built from, not by samples.
+  const vector = { id: 9, schema: 'public', table: 'chunks', column: 'embedding', path: '', category: 'derived', rule: 'name' as const,
+    confidence: 'medium' as const, why: 'a vector, and what it was built from could not be traced', matched: 0, sampled: 0,
+    state: 'suggested' as const, firstScan: 1, lastScan: 2, lastSeen: '2026-10-21T10:00:01Z' }
+
+  it('cannot confirm a vector until its source is said, and sends the source', async () => {
+    vi.mocked(getPersonalData).mockResolvedValue({ ...scanned, findings: [vector] })
+    vi.mocked(getSamples).mockResolvedValue({ finding: vector, samples: [{ masked: 'a vector of 3 numbers', matches: false }], read: 1, as: 'owner@example.com' })
+    vi.mocked(declareSource).mockResolvedValue({
+      finding: { ...vector, state: 'confirmed', source: { schema: 'public', table: 'notes', columns: ['body'], on: [{ column: 'note_id', source: 'id' }] } },
+      decisions: [], hidden: ['public.chunks.embedding'],
+    })
+    page()
+    fireEvent.click(await screen.findByRole('button', { name: 'Review public.chunks.embedding (Built from other data)' }))
+    expect((await screen.findByRole('button', { name: 'Confirm' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText('Built from'), { target: { value: 'public.notes.body' } })
+    const link = screen.getByLabelText(/^Linked by/)
+    fireEvent.change(link, { target: { value: 'note_id' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save and confirm' }))
+    expect(await screen.findByText(/column = source column/)).toBeTruthy()
+    expect(declareSource).not.toHaveBeenCalled()
+    fireEvent.change(link, { target: { value: 'note_id = id' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save and confirm' }))
+    await waitFor(() => expect(declareSource).toHaveBeenCalledWith('main', 'public.chunks.embedding', ['public.notes.body'], [{ column: 'note_id', source: 'id' }]))
+    expect((await screen.findByTestId('pii-hidden')).textContent).toContain('public.chunks.embedding')
+    expect(screen.getByText('public.notes.body (note_id = id)')).toBeTruthy()
   })
 })

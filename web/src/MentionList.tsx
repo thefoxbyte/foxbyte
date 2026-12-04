@@ -13,6 +13,7 @@ export function MentionList({ mentions }: { mentions: ErasureMention[] }) {
               {m.rows} row(s)
               {(m.keys ?? []).length > 0 && <>, {(m.keyColumns ?? []).join(', ')} {(m.keys ?? []).map(k => k.join('/')).join(', ')}</>}
               {m.rows > (m.keys ?? []).length && (m.keys ?? []).length > 0 && <> and {m.rows - (m.keys ?? []).length} more</>}
+              {(m.rebuild ?? []).length > 0 && <>; edited, build again from it: <code>{m.rebuild!.join(', ')}</code></>}
             </>
           )}
         </li>

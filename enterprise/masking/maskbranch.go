@@ -262,10 +262,19 @@ func verify(name string, rec branch.MaskedBranch, before string) ([]string, erro
 		cats[r.Category] = true
 		ruled[r.Schema+"\x00"+r.Table+"\x00"+r.Column+"\x00"+r.Path] = true
 	}
+	// A vector that seems to be built from a masked column, and nobody has said
+	// whether it is: the masked text could be read back from it.
+	for _, fd := range branch.MaybeBuiltFromMasked(rep.Findings, rec.Rules) {
+		problems = append(problems, fmt.Sprintf("%s seems to be built from %s, which is masked: confirm or reject that finding on %s",
+			fd.Where(), fd.Source, rec.From))
+	}
 	for _, fd := range rep.Findings {
 		// A masked category anywhere, and anything a reviewer confirmed as
 		// personal data: either is real values left where no rule masked them.
-		if fd.LastScan != rep.Scan.ID || !realValues(fd, cats) {
+		if fd.LastScan != rep.Scan.ID {
+			continue
+		}
+		if !realValues(fd, cats) {
 			continue
 		}
 		// A rule on the column masks every path in it; one on a path, that path.
@@ -294,7 +303,7 @@ func realValues(fd branch.PIIFinding, masked map[string]bool) bool {
 	case branch.PIIConfirmed:
 		return true
 	}
-	return masked[fd.Category] && fd.Category != branch.PIIFreeText
+	return masked[fd.Category] && fd.Category != branch.PIIFreeText && fd.Category != branch.PIIDerived
 }
 
 func lastLine(s string) string {

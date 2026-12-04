@@ -59,6 +59,9 @@ func (s *state) mentions(ds map[tkey]*decided) ([]branch.ErasureMention, int) {
 		if err := s.searchText(&m, pattern, ds[tkey{f.Schema, f.Table}]); err != nil {
 			m.Rows, m.Keys, m.Note = 0, nil, "not searched: "+readErr(err).Error()
 		}
+		if m.Rows > 0 {
+			m.Rebuild = s.rebuild(m.Schema, m.Table, m.Column)
+		}
 		if m.Rows > 0 || m.Note != "" {
 			out = append(out, m)
 		}

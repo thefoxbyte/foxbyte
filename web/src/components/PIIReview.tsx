@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useEffect, useId, useState } from 'react'
-import { getFinding, getSamples, markFinding, type PIIDecision, type PIIFinding, type PIISamples } from '../api'
+import { SourceForm, sourceText } from './SourceForm'
+import { getFinding, getSamples, markFinding, type PIIDecision, type PIIFinding, type PIIFindingDetail, type PIISamples } from '../api'
 
 // Reviewing one finding (point 4.6): what the scan saw, masked samples to
 // decide by, and the decision, with every earlier one listed.
@@ -39,17 +40,24 @@ export function PIIReview({ branch, finding, label, canDecide, onDecided, onClos
     return () => window.removeEventListener('keydown', esc)
   }, [onClose])
 
+  const derived = finding.category === 'derived'
+  const [hideNote, setHideNote] = useState('')
+  const taken = (d: PIIFindingDetail) => {
+    setHistory(d.decisions ?? [])
+    setHideNote(d.hideError
+      ? `It is built from a masked column and could not be hidden, so masked accounts still read it: ${d.hideError}`
+      : (d.hidden ?? []).length ? `Hidden from masked accounts now: ${d.hidden!.join(', ')}.` : '')
+    setAuditNote(d.auditMarked
+      ? `${d.auditMarked} now has its writes audited, by every login: it holds confirmed personal data.`
+      : d.auditMarkError
+        ? `Its table could not be marked for the audit log (${d.auditMarkError}). The Audit log page can mark it later.`
+        : '')
+    onDecided(d.finding)
+  }
   const decide = async (state: PIIFinding['state']) => {
     setBusy(true); setErr('')
     try {
-      const d = await markFinding(branch, finding.id, state, note.trim())
-      setHistory(d.decisions ?? [])
-      setAuditNote(d.auditMarked
-        ? `${d.auditMarked} now has its writes audited, by every login: it holds confirmed personal data.`
-        : d.auditMarkError
-          ? `Its table could not be marked for the audit log (${d.auditMarkError}). The Audit log page can mark it later.`
-          : '')
-      onDecided(d.finding)
+      taken(await markFinding(branch, finding.id, state, note.trim()))
     } catch (e) {
       setErr((e as Error).message)
     } finally {
@@ -63,7 +71,11 @@ export function PIIReview({ branch, finding, label, canDecide, onDecided, onClos
         style={{ maxWidth: 620, width: '100%' }} onClick={e => e.stopPropagation()}>
         <h3 id={titleId}>Review {where(finding)}</h3>
         <p className="modal-body" style={{ marginTop: 0 }}>
-          {finding.category === 'free_text'
+          {derived
+            ? finding.state === 'confirmed' && finding.source
+              ? <>Built from <b>{sourceText(finding.source)}</b>: erased with it, and hidden wherever it is masked.</>
+              : <>The scan found {finding.why}.{finding.source ? ' Confirmed, it is erased with that text, and hidden wherever it is masked.' : ''}</>
+            : finding.category === 'free_text'
             ? <>The scan found text that mentions people, at <b>{finding.confidence} risk</b>: {finding.why}. A sample shows what was recognised in it, never the words around it.</>
             : <>The scan suggests <b>{label}</b>, with {finding.confidence} confidence: {finding.why}.</>}
         </p>
@@ -83,7 +95,7 @@ export function PIIReview({ branch, finding, label, canDecide, onDecided, onClos
               {samples.samples!.map((s, i) => (
                 <li key={i}>
                   <code>{s.masked}</code>{' '}
-                  <span className="muted" style={{ fontSize: 12 }}>{finding.category === 'free_text' ? (s.matches ? 'mentions somebody' : 'can still name somebody')
+                  <span className="muted" style={{ fontSize: 12 }}>{derived ? '' : finding.category === 'free_text' ? (s.matches ? 'mentions somebody' : 'can still name somebody')
                     : s.matches ? `looks like ${label.toLowerCase()}` : 'does not look like it'}</span>
                 </li>
               ))}
@@ -94,6 +106,12 @@ export function PIIReview({ branch, finding, label, canDecide, onDecided, onClos
           </>
         )}
 
+        {canDecide && derived && (
+          <details open={!finding.source} style={{ marginTop: 14 }}>
+            <summary>{finding.source ? 'It was built from something else' : 'Say what it was built from'}</summary>
+            <SourceForm key={finding.id} branch={branch} column={`${finding.schema}.${finding.table}.${finding.column}`} source={finding.source} onSaved={taken} />
+          </details>
+        )}
         {canDecide && (
           <>
             <label htmlFor={titleId + '-note'} style={{ display: 'block', marginTop: 14, fontSize: 13 }}>Note (optional)</label>
@@ -102,6 +120,7 @@ export function PIIReview({ branch, finding, label, canDecide, onDecided, onClos
           </>
         )}
         {err && <div className="err" style={{ marginTop: 10 }}>{err}</div>}
+        {hideNote && <p className="muted" style={{ marginTop: 10, fontSize: 13 }} data-testid="pii-hidden">{hideNote}</p>}
         {auditNote && <p className="muted" style={{ marginTop: 10, fontSize: 13 }} data-testid="pii-audit-mark">{auditNote}</p>}
 
         {history.length > 0 && (
@@ -127,7 +146,7 @@ export function PIIReview({ branch, finding, label, canDecide, onDecided, onClos
               <button className="ghost" disabled={busy || finding.state === 'rejected'} onClick={() => decide('rejected')}>
                 Reject
               </button>
-              <button className="primary" disabled={busy || finding.state === 'confirmed'} onClick={() => decide('confirmed')}>
+              <button className="primary" disabled={busy || finding.state === 'confirmed' || (derived && !finding.source)} onClick={() => decide('confirmed')}>
                 Confirm
               </button>
             </>

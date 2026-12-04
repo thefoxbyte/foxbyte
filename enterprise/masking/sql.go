@@ -411,6 +411,8 @@ func viewSQL(nm names, cols []branch.MaskColumn, own map[string]branch.MaskRule,
 			sel = append(sel, "m."+q+" AS "+q)
 		case ok && r.Rule == branch.MaskPartial:
 			sel = append(sel, partial("n."+q)+" AS "+q)
+		case ok && ours(r) && c.NotNull:
+			sel = append(sel, blank(c, "n."+q)+" AS "+q)
 		case ok && r.Rule == branch.MaskEmpty:
 			sel = append(sel, "NULL::"+c.Type+" AS "+q)
 		default:

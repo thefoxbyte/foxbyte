@@ -21,6 +21,7 @@ import (
 //	GET  /api/branches/{name}/personal-data/findings/{id}           one finding and every decision on it
 //	POST /api/branches/{name}/personal-data/findings/{id}/mark      decide, {"state": confirmed|rejected|suggested, "note"} (Enterprise)
 //	GET  /api/branches/{name}/personal-data/findings/{id}/samples   masked samples, ?n=5, read as the caller's own role (Enterprise)
+//	POST /api/branches/{name}/personal-data/sources                 what a column was built from, {"column", "from", "on", "note"} (4.4, Enterprise)
 //	GET  /api/branches/{name}/personal-data/unclassified            what appeared since the first scan, not yet reviewed
 //	POST /api/branches/{name}/personal-data/columns/{id}/accept     a new column or path holds nothing to classify, {"note"} (Enterprise)
 //	GET  /api/branches/{name}/personal-data/unaudited               tables with confirmed personal data whose writes the
@@ -155,6 +156,34 @@ func registerPersonalDataReview(mux *http.ServeMux) {
 			}
 		}
 		writeJSON(w, 200, d)
+	})
+	mux.HandleFunc("POST /api/branches/{name}/personal-data/sources", func(w http.ResponseWriter, r *http.Request) {
+		if !requireFeature(w, edition.PersonalData) {
+			return
+		}
+		name := r.PathValue("name")
+		var d branch.SourceDecl
+		if err := json.NewDecoder(r.Body).Decode(&d); err != nil {
+			writeErr(w, 400, fmt.Errorf("the body must be JSON: {\"column\": \"schema.table.column\", \"from\": [\"schema.table.column\"], \"on\": [{\"column\", \"source\"}]}"))
+			return
+		}
+		if _, err := branch.EnsureRunning(name); err != nil {
+			writeErr(w, 404, err)
+			return
+		}
+		u, _ := auth.UserFrom(r.Context())
+		f, err := branch.DeclarePersonalDataSource(name, d, u.Email)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		if secLog != nil {
+			secLog.Audit(auth.EvPersonalDataMarked, u.Email, name, remoteIP(r), f.Finding.MarkSummary())
+			if f.AuditMarked != "" {
+				secLog.Audit(auth.EvAuditMarked, u.Email, name, remoteIP(r), "auditing writes of "+f.AuditMarked)
+			}
+		}
+		writeJSON(w, 200, f)
 	})
 	mux.HandleFunc("GET /api/branches/{name}/personal-data/findings/{id}/samples", func(w http.ResponseWriter, r *http.Request) {
 		if !requireFeature(w, edition.PersonalData) {

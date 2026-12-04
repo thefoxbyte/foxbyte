@@ -6367,6 +6367,96 @@ assert_eq "an access request hands over the person's rows, and lists by key the 
   "$(hjson "print(d.get('mentions'))" <<<"$OUT")|$(hjson "print([(m['table'], m['keys']) for m in d['mentions']], d['rows'])" <<<"$AX")|$(grep -c 'who knows Ravi' <<<"$AX")" "None|[('ft_tickets', [['20']])] 1|0"
 FTOFF
 
+echo "### 11bo. embeddings by lineage: traced, confirmed, erased and masked with the text they were built from (point 4.4)"
+# Synthetic people only. A note beside its embedding; chunks that name their
+# note by number with no foreign key, whose vector cannot be NULL; and a vector
+# nothing says the source of.
+EL=el.person@example.in
+ELOFF() { pg pg-main "SET bb.allow_destructive=on; DROP TABLE IF EXISTS el_chunks, el_notes, el_people, el_orphan CASCADE" >/dev/null; }
+$S branch delete elmasked >/dev/null 2>&1
+ELOFF
+pg pg-main "CREATE EXTENSION IF NOT EXISTS vector" >/dev/null
+pg pg-main "CREATE TABLE el_people (id int PRIMARY KEY, email text);
+  CREATE TABLE el_notes (id int PRIMARY KEY, person_id int REFERENCES el_people, body text, embedding vector(3));
+  CREATE TABLE el_chunks (id int PRIMARY KEY, note_ref int, part text, vec vector(3) NOT NULL);
+  CREATE TABLE el_orphan (id int PRIMARY KEY, embedding vector(3));
+  INSERT INTO el_people VALUES (1, '$EL'), (2, 'el.other@example.in');
+  INSERT INTO el_notes VALUES (10, 1, 'Smt. Asha asked us to write to $EL', '[0.11,0.22,0.33]'), (20, 2, 'call +91 98111 55544 after six', '[0.4,0.5,0.6]');
+  INSERT INTO el_chunks VALUES (1, 10, 'Smt. Asha asked us', '[0.7,0.8,0.9]'), (2, 10, 'to write to $EL', '[0.7,0.1,0.2]'), (3, 20, 'call +91 98111 55544', '[0.3,0.1,0.2]');
+  INSERT INTO el_orphan VALUES (1, '[0.1,0.1,0.1]')" >/dev/null
+OUT="$($S pii scan --branch main 2>&1)"
+EJ() { $S pii --branch main --json 2>/dev/null; }
+elid() { EJ | hjson "print([f['id'] for f in d['findings'] if f['table']=='$1' and f['column']=='$2' and f['category']=='$3'][0])"; }
+assert_eq "a scan traces each vector from the schema, and says which it cannot" \
+  "$(EJ | hjson "print(sorted((f['table']+'.'+f['column'], (f.get('source') or {}).get('table','?')+'.'+','.join((f.get('source') or {}).get('columns',[]))) for f in d['findings'] if f['category']=='derived' and f['table'].startswith('el_')))")|$(grep -c 'Vectors are traced by the schema (.* with no clear source' <<<"$OUT")" \
+  "[('el_chunks.vec', 'el_chunks.part'), ('el_notes.embedding', 'el_notes.body'), ('el_orphan.embedding', '?.')]|1"
+assert_eq "a reviewer is shown a vector's size, never its numbers" \
+  "$($S pii samples "$(elid el_notes embedding derived)" --branch main 2>&1 | grep -c 'a vector of 3 numbers')|$($S pii samples "$(elid el_notes embedding derived)" --branch main 2>&1 | grep -c '0\.11')" "2|0"
+assert_eq "a vector with no source cannot be confirmed until it is said" \
+  "$($S pii mark "$(elid el_orphan embedding derived)" confirm --branch main 2>&1 | grep -c 'could not be traced, so say what it was')" "1"
+
+# Masks first: a masked text must not be readable from its embedding.
+$S mask setup --yes >/dev/null 2>&1 || bad "setting masking up"
+printf 'password123\n' | $S user create el-analyst@foxbyte.dev >/dev/null 2>&1
+EK="$($S apikey create el-analyst@foxbyte.dev t 2>/dev/null | grep -o 'key_[A-Za-z0-9_-]*')"
+elm() { PGPASSWORD="$EK" psql "${GATEWAY}/main?sslmode=require" -X -q -tA -c "$1" 2>&1; }
+$S pii mark "$(elid el_notes body free_text)" confirm --branch main >/dev/null 2>&1
+$S mask rule el_notes.body --yes >/dev/null 2>&1 || bad "masking el_notes.body"
+$S mask account el-analyst@foxbyte.dev --yes >/dev/null 2>&1 || bad "masking el-analyst"
+assert_eq "a vector that seems built from masked text and is not reviewed is said to be readable still" \
+  "$($S mask --branch main 2>&1 | grep -c 'NOT HIDDEN: public.el_notes.embedding, from public.el_notes.body')|$(elm "SELECT body IS NULL, embedding FROM el_notes WHERE id = 10")" "1|t|[0.11,0.22,0.33]"
+assert_eq "…and keeps a masked branch closed" \
+  "$($S branch create elmasked --masked 2>&1 | grep -c 'public.el_notes.embedding seems to be built from public.el_notes.body, which is masked')" "1"
+$S branch delete elmasked >/dev/null 2>&1
+OUT="$($S pii mark "$(elid el_notes embedding derived)" confirm --branch main 2>&1)"
+assert_eq "confirmed, it is hidden from masked accounts at once; an admin still reads it" \
+  "$(grep -c 'Hidden from masked accounts now: public.el_notes.embedding' <<<"$OUT")|$(elm "SELECT embedding IS NULL FROM el_notes WHERE id = 10")|$(pg pg-main "SELECT embedding FROM el_notes WHERE id = 10")" "1|t|[0.11,0.22,0.33]"
+assert_eq "what hides it follows its source: not set or taken off by hand" \
+  "$($S mask rule el_notes.embedding --yes 2>&1 | grep -c 'is hidden wherever that one is masked')|$($S mask rule el_notes.embedding --off 2>&1 | grep -c 'because what it is built from is masked')" "1|1"
+
+# Said by a reviewer: the chunks come from the notes, by a column with no key.
+EU=https://localhost:8080/api/branches/main/personal-data/sources; H='Content-Type: application/json'
+assert_eq "a chunk's source is said by a reviewer; with no foreign key, by which column too" \
+  "$($S pii source el_chunks.part --from el_notes.body 2>&1 | grep -c 'no foreign key to public.el_notes')|$($S pii source el_chunks.part --from el_notes.body --on note_ref=id 2>&1 | grep -c 'Built from public.el_notes.body (note_ref = id)')" "1|1"
+assert_eq "POST …/personal-data/sources: a column not there, itself, and nobody signed in are refused" \
+  "$(code "$KEY" -H "$H" -X POST -d '{"column":"public.el_chunks.nope","from":["public.el_notes.body"],"on":[{"column":"note_ref","source":"id"}]}' "$EU")|$(code "$KEY" -H "$H" -X POST -d '{"column":"el_notes.body","from":["el_notes.body"]}' "$EU")|$(curl -sk -o /dev/null -w '%{http_code}' -H "$H" -X POST -d '{}' "$EU")" "400|400|401"
+assert_eq "…and recorded: 200, the decision with its source, in the security log" \
+  "$(code "$KEY" -H "$H" -X POST -d '{"column":"public.el_chunks.vec","from":["public.el_chunks.part"],"note":"the pipeline"}' "$EU")|$($S pii show "$(elid el_chunks vec derived)" --branch main | grep -c 'built from public.el_chunks.part. the pipeline')|$($S audit --limit 50 | grep -c 'el_chunks.vec, derived): confirmed, built from public.el_chunks.part')" "200|1|1"
+assert_eq "the chunks and their vectors are hidden too, through the chain; a vector that cannot be NULL reads as zeros" \
+  "$(elm "SELECT part IS NULL, vec FROM el_chunks WHERE id = 1")" "t|[0,0,0]"
+$S branch create elmasked --masked >/tmp/elmasked.log 2>&1
+assert_eq "a masked branch holds no note, chunk or vector" \
+  "$(grep -c 'el_notes\|el_chunks' /tmp/elmasked.log)|$(pg pg-elmasked "SELECT count(*) FROM el_notes WHERE body IS NOT NULL OR embedding IS NOT NULL")|$(pg pg-elmasked "SELECT count(*), count(*) FILTER (WHERE part IS NULL AND vec = '[0,0,0]') FROM el_chunks")" "0|0|3|3"
+$S branch delete elmasked >/dev/null 2>&1
+$S pii scan --branch main >/dev/null 2>&1
+assert_eq "a later scan keeps what a reviewer said" \
+  "$(EJ | hjson "print(sorted((f['column'], f['state'], f['source']['table'], f['lastScan']>=d['fullScan']) for f in d['findings'] if f['category']=='derived' and f['table']=='el_chunks'))")" \
+  "[('part', 'confirmed', 'el_notes', True), ('vec', 'confirmed', 'el_chunks', True)]"
+$S mask rule el_notes.body --off >/dev/null 2>&1 || bad "taking the rule off el_notes.body"
+assert_eq "the source no longer masked, everything built from it reads as it is" \
+  "$(elm "SELECT embedding FROM el_notes WHERE id = 10")|$(elm "SELECT vec FROM el_chunks WHERE id = 1")|$($S mask --json | hjson "print([r['column'] for r in d['rules'] if r['table'].startswith('el_')])")" "[0.11,0.22,0.33]|[0.7,0.8,0.9]|[]"
+$S mask account el-analyst@foxbyte.dev --off --yes >/dev/null 2>&1
+
+# Erasure: the note, its vector, and the chunks it was cut into.
+$S pii mark "$(elid el_people email email)" confirm --branch main >/dev/null 2>&1
+EV() { printf 'email:%s\n' "$EL"; }
+OUT="$(EV | $S dpdp erase new --note 'el, undecided' 2>&1)"
+assert_eq "a plan says which vectors nobody has reviewed, and leaves them" \
+  "$(grep -c 'nobody has reviewed were not erased.*public.el_orphan.embedding' <<<"$OUT")" "1"
+$S dpdp erase withdraw "$(grep -o 'Erasure request #[0-9]*' <<<"$OUT" | head -1 | grep -o '[0-9]*')" >/dev/null 2>&1
+$S pii mark "$(elid el_orphan embedding derived)" reject --branch main >/dev/null 2>&1
+OUT="$(EV | $S dpdp erase new --note 'el' 2>&1)"
+EID="$(grep -o 'Erasure request #[0-9]*' <<<"$OUT" | head -1 | grep -o '[0-9]*')"
+assert_eq "the plan clears the note with its vector, and deletes the chunks whose vector cannot be empty" \
+  "$(grep -c 'embedding (derived) → NULL' <<<"$OUT")|$(grep -c 'vec was built from their data and cannot be empty, so the row is deleted' <<<"$OUT")" "1|1"
+OUT="$(EV | $S dpdp erase apply "$EID" --yes 2>&1)"; RC=$?
+[ "$RC" = 0 ] || { echo "--- what it said ---"; tail -20 <<<"$OUT"; echo "--- end ---"; }
+assert_eq "applied: nothing built from the person's text is left, and the other person's is as it was" \
+  "$RC|$(pg pg-main "SELECT body IS NULL AND embedding IS NULL FROM el_notes WHERE id = 10")|$(pg pg-main "SELECT string_agg(id::text, ',') FROM el_chunks")|$(pg pg-main "SELECT body IS NOT NULL AND embedding IS NOT NULL FROM el_notes WHERE id = 20")" "0|t|3|t"
+assert_eq "its outcome for derived data is met, naming what was traced and what is not" \
+  "$($S dpdp erase status "$EID" --json 2>/dev/null | hjson "o=d.get('outcomes', d); o=o.get('outcomes', o) if isinstance(o, dict) else o; x=[y for y in o if y['key']=='derived'][0]; print(x['state'], any('el_chunks.part, built from public.el_notes.body' in e for e in x['evidence']), 'nobody declared' in x['evidence'][-1])")" "met True True"
+ELOFF
+
 echo "### 12. fox uninstall (B1)"
 # Removal used to be a list of commands to run by hand. This runs last: it takes
 # the stack apart, so nothing after it has a stack to use.

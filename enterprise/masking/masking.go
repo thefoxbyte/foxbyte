@@ -15,7 +15,7 @@ import (
 
 func init() {
 	branch.SetMasker(&branch.Masker{Setup: setup, SetRule: setRule, DropRule: dropRule, MaskTables: maskTables,
-		Rotate: rotate, UseDomain: useDomain, AuditReads: auditReads, MaskBranch: maskBranch})
+		Rotate: rotate, UseDomain: useDomain, AuditReads: auditReads, MaskBranch: maskBranch, Follow: follow})
 }
 
 // setup makes the install's default key if it has none, then the branch's
@@ -62,7 +62,7 @@ func confirmedCategory(b string, r branch.MaskRule) (string, error) {
 		return "", err
 	}
 	out, err := branch.QuerySQL(b, fmt.Sprintf(`SELECT coalesce((SELECT category FROM bb.pii_findings WHERE schema_name = %s
-     AND table_name = %s AND column_name = %s AND json_path = %s AND state = 'confirmed' ORDER BY id LIMIT 1), '')`,
+     AND table_name = %s AND column_name = %s AND json_path = %s AND state = 'confirmed' ORDER BY category = 'derived', id LIMIT 1), '')`,
 		lit(r.Schema), lit(r.Table), lit(r.Column), lit(r.Path)))
 	if err != nil {
 		return "", fmt.Errorf("reading the findings on %s: %w (%s)", b, err, strings.TrimSpace(out))
@@ -81,6 +81,9 @@ func setRule(b string, r branch.MaskRule) error {
 	if cat == "" {
 		return fmt.Errorf("%w: no confirmed personal data at %s: a rule is set on a finding a reviewer confirmed (%s pii --branch %s, then %s pii mark <id> confirm)",
 			branch.ErrInvalidRequest, r.Where(), brand.CLI, b, brand.CLI)
+	}
+	if cat == branch.PIIDerived {
+		return fmt.Errorf("%w: %s is built from another column, and is hidden wherever that one is masked: set the rule there", branch.ErrInvalidRequest, r.Where())
 	}
 	r.Category = cat
 	if r.Rule == "" {
@@ -103,22 +106,21 @@ func setRule(b string, r branch.MaskRule) error {
 	if _, err := maskTable(r.Schema, r.Table, cols, rulesFor(rules, r.Schema, r.Table), branch.DefaultMaskDomain); err != nil {
 		return err
 	}
-	if err := branch.RunMaskSQL(b, r.By, []string{fmt.Sprintf(`INSERT INTO bb.mask_rules (schema_name, table_name, column_name, json_path, rule, category, set_by)
-  VALUES (%s, %s, %s, %s, %s, %s, %s)
-  ON CONFLICT (schema_name, table_name, column_name, json_path) DO UPDATE SET rule = EXCLUDED.rule, category = EXCLUDED.category,
-    set_by = EXCLUDED.set_by, set_at = now()`, lit(r.Schema), lit(r.Table), lit(r.Column), lit(r.Path), lit(r.Rule), lit(cat), lit(r.By))}, false); err != nil {
+	if err := canHide(b, r, rules); err != nil {
 		return err
 	}
-	return remask(b, r.Schema, r.Table, r.By, rules)
+	if err := branch.RunMaskSQL(b, r.By, []string{setRuleSQL(r)}, false); err != nil {
+		return err
+	}
+	return followed(b, r.Schema, r.Table, r.By)
 }
 
-func dropRule(b, schema, table, column, path, actor string) error {
-	if !hasSetup(b) {
-		return fmt.Errorf("%w: masking is not set up on %s", branch.ErrInvalidRequest, b)
-	}
-	if err := branch.RunMaskSQL(b, actor, []string{fmt.Sprintf(
-		"DELETE FROM bb.mask_rules WHERE schema_name = %s AND table_name = %s AND column_name = %s AND json_path = %s",
-		lit(schema), lit(table), lit(column), lit(path))}, false); err != nil {
+// followed makes a table's masks again after one of its rules changed, and
+// those of every column built from it, with what is built first: at no moment
+// is a text masked and its embedding not.
+func followed(b, schema, table, actor string) error {
+	_, remade, err := followRules(b, actor)
+	if err != nil || remade[[2]string{schema, table}] {
 		return err
 	}
 	rules, err := branch.MaskRulesOn(b)
@@ -126,6 +128,39 @@ func dropRule(b, schema, table, column, path, actor string) error {
 		return err
 	}
 	return remask(b, schema, table, actor, rules)
+}
+
+// setRuleSQL keeps a rule, in place of the one there.
+func setRuleSQL(r branch.MaskRule) string {
+	return fmt.Sprintf(`INSERT INTO bb.mask_rules (schema_name, table_name, column_name, json_path, rule, category, set_by)
+  VALUES (%s, %s, %s, %s, %s, %s, %s)
+  ON CONFLICT (schema_name, table_name, column_name, json_path) DO UPDATE SET rule = EXCLUDED.rule, category = EXCLUDED.category,
+    set_by = EXCLUDED.set_by, set_at = now()`, lit(r.Schema), lit(r.Table), lit(r.Column), lit(r.Path), lit(r.Rule), lit(r.Category), lit(r.By))
+}
+
+func dropRuleSQL(schema, table, column, path string) string {
+	return fmt.Sprintf("DELETE FROM bb.mask_rules WHERE schema_name = %s AND table_name = %s AND column_name = %s AND json_path = %s",
+		lit(schema), lit(table), lit(column), lit(path))
+}
+
+func dropRule(b, schema, table, column, path, actor string) error {
+	if !hasSetup(b) {
+		return fmt.Errorf("%w: masking is not set up on %s", branch.ErrInvalidRequest, b)
+	}
+	rules, err := branch.MaskRulesOn(b)
+	if err != nil {
+		return err
+	}
+	for _, r := range rules {
+		if r.Schema == schema && r.Table == table && r.Column == column && r.Path == path && ours(r) {
+			return fmt.Errorf("%w: %s is hidden because what it is built from is masked: take that rule off, or say it is not built from it (%s pii mark <id> reject)",
+				branch.ErrInvalidRequest, r.Where(), brand.CLI)
+		}
+	}
+	if err := branch.RunMaskSQL(b, actor, []string{dropRuleSQL(schema, table, column, path)}, false); err != nil {
+		return err
+	}
+	return followed(b, schema, table, actor)
 }
 
 // remask makes a table's masks again from its rules: the old ones and the
