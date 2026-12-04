@@ -13,9 +13,9 @@ export const tablesFromRows = (rows: LoadRow[]): Record<string, PipelineTable> |
   for (const r of rows) {
     const name = r.table.trim()
     if (!name) continue
-    const t: PipelineTable = { mode: r.mode === 'incremental' ? 'incremental' : 'full' }
+    const t: PipelineTable = { mode: r.mode === 'incremental' || r.mode === 'cdc' ? r.mode : 'full' }
     if (r.key?.length) t.key = r.key
-    if (r.soft_delete?.trim()) t.soft_delete = r.soft_delete.trim()
+    if (r.soft_delete?.trim() && t.mode !== 'cdc') t.soft_delete = r.soft_delete.trim()
     if (t.mode === 'incremental') {
       t.watermark = (r.watermark || '').trim()
       if (r.compare_keys) t.compare_keys = r.compare_keys
@@ -37,13 +37,15 @@ export default function LoadModes({ rows, onChange }: { rows: LoadRow[]; onChang
         A table not listed is read in full each run. With an <b>incremental</b> table the pipeline&rsquo;s branch is kept:
         each run snapshots it, then reads only the rows whose watermark column is at or after the highest one read last time,
         and merges them by key. Deleted rows go by a soft-delete column, or by comparing every key with the source every so many runs.
+        A <b>cdc</b> table (Postgres sources) is read from a replication slot: each run applies what was inserted, updated, deleted
+        or truncated since the last, deletes included, once change data capture is set up on the source.
       </p>
       {rows.map((r, i) => (
         <div className="panel" key={i} style={{ padding: 12, marginTop: 8 }} aria-label={`load mode ${r.table || i + 1}`}>
           <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <input value={r.table} onChange={e => set(i, { table: e.target.value })} placeholder="source table" aria-label="source table" style={{ width: 160 }} />
             <select value={r.mode || 'full'} onChange={e => set(i, { mode: e.target.value })} aria-label="load mode">
-              <option value="full">full</option><option value="incremental">incremental</option>
+              <option value="full">full</option><option value="incremental">incremental</option><option value="cdc">cdc</option>
             </select>
             {r.mode === 'incremental' &&
               <input value={r.watermark || ''} onChange={e => set(i, { watermark: e.target.value })} placeholder="watermark (updated_at)" aria-label="watermark column" style={{ width: 170 }} />}

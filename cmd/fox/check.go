@@ -91,6 +91,7 @@ func checks() []check {
 		one("blackbox anchors", checkAnchors),
 		one("anchor target", checkAnchorTarget),
 		one("change feed", checkRealtime),
+		one("pipeline cdc", checkPipelineCDC),
 		one("personal data", checkPersonalData),
 		one("DPDP inventory", checkDPDP),
 		{"breaches", checkBreaches},

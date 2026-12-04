@@ -145,6 +145,11 @@ const (
 	// A kept pipeline branch put back as it was before a run (point 2.2):
 	// which branch, to before which run, and the anchors set aside.
 	EvPipelineRolledBack = "pipeline.rolled-back"
+	// Change data capture (point 2.3): set up and removed on a source, and a
+	// slot FoxByte dropped there to save the source's disk.
+	EvPipelineCDCSetup       = "pipeline.cdc-setup"
+	EvPipelineCDCTeardown    = "pipeline.cdc-teardown"
+	EvPipelineCDCSlotDropped = "pipeline.cdc-slot-dropped"
 	// A branch scanned for personal data (point 4.1): who, and how much it
 	// covered. Never a value: the scan keeps none.
 	EvPersonalDataScanned = "personal-data.scanned"

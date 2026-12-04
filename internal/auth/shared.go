@@ -152,6 +152,11 @@ var mirrored = []mirror{
 	{table: "sso_leavers", cols: []string{"user_id", "why", "at"}, pk: []string{"user_id"}, optional: true},
 	{table: "sso_seen", cols: []string{"user_id", "provider", "at"}, pk: []string{"user_id"}, optional: true, volatile: []string{"at"}},
 	{table: "sso_directory_seen", cols: []string{"user_id", "at"}, pk: []string{"user_id"}, optional: true, volatile: []string{"at"}},
+	// Change data capture's setups (point 2.3): a peer that takes over goes on
+	// watching each slot on the source. The source is sealed with mfa.key,
+	// which a peer has too.
+	{table: "pipeline_cdc", cols: []string{"branch", "slot", "publication", "tables", "sealed", "max_wal", "max_idle", "created", "created_by", "last_read", "dropped", "dropped_why"},
+		pk: []string{"branch"}, optional: true, volatile: []string{"last_read", "dropped", "dropped_why"}},
 }
 
 // sharedDoc is what crosses between machines.

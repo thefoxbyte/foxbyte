@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import RunConsole, { type Line, type Prog } from '../components/RunConsole'
 import LoadModes, { rowsFromTables, tablesFromRows, type LoadRow } from '../components/LoadModes'
 import PipelineHistoryPanel, { Counts } from '../components/PipelineHistory'
+import PipelineCDCPanel from '../components/PipelineCDC'
 import {
   createPipeline, getPipeline, getPipelineHistory, listPipelineRuns, runPipelineStream, updatePipeline,
   type PipelineHistory, type PipelineModel, type PipelineTest, type PipelineRun, type PipelineRunResult,
@@ -22,6 +23,9 @@ export default function PipelineEditor() {
   const [tests, setTests] = useState<PipelineTest[]>([])
   const [loads, setLoads] = useState<LoadRow[]>([])
   const [keep, setKeep] = useState(0)
+  const [cdcWAL, setCdcWAL] = useState('')
+  const [cdcIdle, setCdcIdle] = useState('')
+  const [saved, setSaved] = useState(0)
   const [rebuild, setRebuild] = useState(false)
   const [compare, setCompare] = useState(false)
   const [history, setHistory] = useState<PipelineHistory | null>(null)
@@ -50,6 +54,8 @@ export default function PipelineEditor() {
         setTests(spec.tests || [])
         setLoads(rowsFromTables(spec.tables))
         setKeep(spec.keep_snapshots || 0)
+        setCdcWAL(spec.cdc?.max_retained_wal || '')
+        setCdcIdle(spec.cdc?.max_idle || '')
       } catch { /* ignore malformed spec */ }
     }).catch(e => setErr((e as Error).message))
     loadRuns(id)
@@ -58,15 +64,19 @@ export default function PipelineEditor() {
   const spec = () => ({
     source: source.trim(), models: models.filter(m => m.name.trim() && m.sql.trim()), tests,
     tables: tablesFromRows(loads), ...(keep ? { keep_snapshots: keep } : {}),
+    ...(cdc && (cdcWAL.trim() || cdcIdle.trim()) ? {
+      cdc: { ...(cdcWAL.trim() ? { max_retained_wal: cdcWAL.trim() } : {}), ...(cdcIdle.trim() ? { max_idle: cdcIdle.trim() } : {}) },
+    } : {}),
   })
-  const keeps = loads.some(r => r.mode === 'incremental' && r.table.trim()) || models.some(m => m.materialized === 'incremental')
+  const cdc = loads.some(r => r.mode === 'cdc' && r.table.trim())
+  const keeps = cdc || loads.some(r => r.mode === 'incremental' && r.table.trim()) || models.some(m => m.materialized === 'incremental')
   const setModel = (i: number, patch: Partial<PipelineModel>) => setModels(ms => ms.map((m, j) => j === i ? { ...m, ...patch } : m))
   const setTest = (i: number, patch: Partial<PipelineTest>) => setTests(ts => ts.map((t, j) => j === i ? { ...t, ...patch } : t))
 
   const save = async () => {
     setErr(''); setMsg('')
     try {
-      if (pid) { await updatePipeline(pid, name.trim(), spec()); setMsg('Saved.') }
+      if (pid) { await updatePipeline(pid, name.trim(), spec()); setMsg('Saved.'); setSaved(n => n + 1) }
       else { const p = await createPipeline(name.trim(), spec()); setPid(p.id); setMsg('Created.'); nav(`/pipelines/${p.id}`, { replace: true }) }
     } catch (e) { setErr((e as Error).message) }
   }
@@ -161,6 +171,14 @@ export default function PipelineEditor() {
               <input type="number" min={1} max={20} value={keep || 3} onChange={e => setKeep(Number(e.target.value))}
                 aria-label="snapshots kept" style={{ width: 56, margin: '0 6px' }} />runs, to roll back to</label>
           )}
+          {cdc && (
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 8, fontSize: 13 }}>
+              <span className="muted">Drop the slot once it keeps more than</span>
+              <input value={cdcWAL} onChange={e => setCdcWAL(e.target.value)} placeholder="4GB" aria-label="max retained WAL" style={{ width: 70 }} />
+              <span className="muted">of the source&rsquo;s WAL, or no run reads it for</span>
+              <input value={cdcIdle} onChange={e => setCdcIdle(e.target.value)} placeholder="72h" aria-label="max idle" style={{ width: 60 }} />
+            </div>
+          )}
 
           <h3 style={{ margin: '16px 0 0' }}>Data-quality tests</h3>
           {tests.map((t, i) => (
@@ -228,6 +246,7 @@ export default function PipelineEditor() {
               </div>
             </div>
           )}
+          {cdc && pid && <PipelineCDCPanel id={pid} reload={saved} />}
           {history?.kept && pid && <PipelineHistoryPanel id={pid} history={history} onChanged={() => loadRuns(pid)} />}
           {runs.length > 0 && !history?.kept && (
             <div className="panel" style={{ marginTop: 12, padding: 0 }}>

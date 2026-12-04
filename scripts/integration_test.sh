@@ -599,7 +599,7 @@ assert_eq "…and the standby has the same document, through replication" "$SB" 
 # failover would refuse every application's tokens.
 assert_eq "…carrying the tables a second machine needs" \
   "$(sudo docker exec pg-main psql -U dbadmin -d statedb -tAc "SELECT string_agg(k, ',' ORDER BY k) FROM shared, jsonb_object_keys(payload->'tables') k WHERE id=1" 2>/dev/null)" \
-  "api_keys,app_keys,apps,branch_owners,change_request_meta,change_requests,change_request_uids,install_info,install_settings,main_writers,mfa_passkeys,mfa_recovery,mfa_totp,oauth_identities,pipelines,pipeline_targets,sso_directory_seen,sso_enforced,sso_group_grants,sso_group_maps,sso_ldap,sso_leavers,sso_providers,sso_seen,unproven_emails,users"
+  "api_keys,app_keys,apps,branch_owners,change_request_meta,change_requests,change_request_uids,install_info,install_settings,main_writers,mfa_passkeys,mfa_recovery,mfa_totp,oauth_identities,pipeline_cdc,pipelines,pipeline_targets,sso_directory_seen,sso_enforced,sso_group_grants,sso_group_maps,sso_ldap,sso_leavers,sso_providers,sso_seen,unproven_emails,users"
 # Sessions are deliberately absent: a browser session is minutes old and cheap
 # to replace, and carrying bearer tokens between machines would widen what a
 # stolen document is worth for the convenience of not signing in again.
@@ -6607,6 +6607,151 @@ curl -sk -o /dev/null -H "$AUTH" -X DELETE "https://localhost:8080/api/pipelines
 for b in elinc elmyb elmgb elapi; do $S branch delete "$b" >/dev/null 2>&1; done
 for c in elsrc elmy elmongo; do sudo docker rm -fv "$c" >/dev/null 2>&1; done
 rm -f /tmp/elinc.json /tmp/elmy.json /tmp/elmg.json
+
+echo "### 11bq. change data capture: a slot read each run, deletes included; the source's disk protected (point 2.3)"
+# Synthetic data only. A Postgres source started at wal_level=replica, put
+# right by the message setup gives; tables read from a logical replication
+# slot, each run's counts exact; a rollback and a dropped slot each read in
+# full once; the sweep drops a slot past its WAL limit.
+CDIMG="$(sudo docker inspect -f '{{.Config.Image}}' pg-main)"
+sudo docker rm -fv cdsrc >/dev/null 2>&1
+for b in cdinc cdapi; do $S branch delete "$b" >/dev/null 2>&1; done
+sudo docker run -d --name cdsrc --network "$DB_NETWORK" -e POSTGRES_PASSWORD=srcpw "$CDIMG" >/dev/null
+cdready() { for i in $(seq 1 60); do sudo docker exec cdsrc pg_isready -h 127.0.0.1 -U postgres -q && break; sleep 1; done; }
+cdready
+cs() { sudo docker exec cdsrc psql -U postgres -h 127.0.0.1 -q -tAc "$1"; }
+cs "CREATE TABLE orders (id int PRIMARY KEY, total numeric NOT NULL, note text);
+  ALTER TABLE orders ALTER COLUMN note SET STORAGE EXTERNAL;
+  CREATE TABLE items (id int PRIMARY KEY, name text);
+  CREATE TABLE regions (id int PRIMARY KEY, name text);
+  CREATE TABLE notes (body text);
+  INSERT INTO orders SELECT 1, 10, string_agg(md5(g::text), '') FROM generate_series(1, 2000) g;
+  INSERT INTO orders VALUES (2, 20, 'b'), (3, 30, 'c'), (8, 80, 'h');
+  INSERT INTO items VALUES (1, 'one'), (2, 'two');
+  INSERT INTO regions VALUES (1, 'north'), (2, 'south');
+  CREATE ROLE etl LOGIN PASSWORD 'etlpw'; GRANT SELECT ON ALL TABLES IN SCHEMA public TO etl"
+cat > /tmp/cdinc.json <<'JSON'
+{"source":"postgresql://postgres:srcpw@cdsrc:5432/postgres","keep_snapshots":3,
+ "tables":{"orders":{"mode":"cdc"},"items":{"mode":"cdc"}},
+ "models":[{"name":"order_totals","materialized":"incremental","unique_key":["id"],"deletes_from":"orders",
+            "sql":"SELECT id, total * 2 AS doubled FROM {{ changed('orders') }}"}]}
+JSON
+printf '{"source":"postgresql://etl:etlpw@cdsrc:5432/postgres","tables":{"orders":{"mode":"cdc"},"notes":{"mode":"cdc"}}}' > /tmp/cdbad.json
+
+OUT="$($S pipeline cdc setup /tmp/cdbad.json --as cdinc 2>&1)"; RC=$?
+assert_eq "setup says what the source lacks: wal_level, the role's REPLICATION, a key on every table; and changes nothing" \
+  "$RC|$(grep -c "wal_level is replica; change data capture needs logical" <<<"$OUT")|$(grep -c 'has no REPLICATION attribute' <<<"$OUT")|$(grep -c 'public.notes has no primary key or replica identity' <<<"$OUT")|$(cs 'SELECT count(*) FROM pg_publication')|$(cs 'SELECT count(*) FROM pg_replication_slots')" \
+  "1|1|1|1|0|0"
+OUT="$($S pipeline run /tmp/cdinc.json --as cdinc 2>&1)"; RC=$?
+assert_eq "a run before setup is refused, and says how to set it up" \
+  "$RC|$(grep -c 'change data capture is not set up on this source for cdinc: run fox pipeline cdc setup' <<<"$OUT")" "1|1"
+cs "ALTER SYSTEM SET wal_level = logical" && sudo docker restart cdsrc >/dev/null && cdready
+cs "DROP TABLE notes"
+OUT="$($S pipeline cdc setup /tmp/cdinc.json --as cdinc 2>&1)"; RC=$?
+assert_eq "with the source right, setup prints the SQL it would run, its limits, and waits for --yes" \
+  "$RC|$(grep -c 'CREATE PUBLICATION "fox_pl_cdinc" FOR TABLE public."items", public."orders";' <<<"$OUT")|$(grep -c "pg_create_logical_replication_slot('fox_pl_cdinc', 'pgoutput')" <<<"$OUT")|$(grep -c 'more.*4.0 GB' <<<"$(tr '\n' ' ' <<<"$OUT")")|$(cs 'SELECT count(*) FROM pg_publication')" \
+  "0|1|1|1|0"
+OUT="$($S pipeline cdc setup /tmp/cdinc.json --as cdinc --yes 2>&1)"; RC=$?
+assert_eq "…with --yes it makes the publication and the slot, records the setup, and the security log says so" \
+  "$RC|$(cs "SELECT string_agg(tablename, ',' ORDER BY tablename) FROM pg_publication_tables WHERE pubname = 'fox_pl_cdinc'")|$(cs "SELECT plugin FROM pg_replication_slots WHERE slot_name = 'fox_pl_cdinc'")|$($S pipeline cdc status --json | hjson 'print([(x["branch"], x["slot"], x["slot_state"]["exists"]) for x in d])')|$($S audit --limit 20 | grep -c 'pipeline.cdc-setup.*cdinc')" \
+  "0|items,orders|pgoutput|[('cdinc', 'fox_pl_cdinc', True)]|1"
+[ "$RC" = 0 ] || { echo "--- what it said ---"; tail -10 <<<"$OUT"; }
+
+CR() { $S pipeline runs cdinc --json; }
+ccnt() { CR | python3 -c 'import sys,json; d=json.load(sys.stdin); r=d["runs"][0]; print(" ".join(sorted("%s:%s:%d/%d/%d/%d" % (c["name"], c["mode"], c["inserted"], c["updated"], c["deleted"], c["unchanged"]) for c in r["counts"] if c["kind"] == "table")))'; }
+cslot() { cs "SELECT confirmed_flush_lsn FROM pg_replication_slots WHERE slot_name = 'fox_pl_cdinc'"; }
+OUT="$($S pipeline run /tmp/cdinc.json --as cdinc 2>&1)"; RC=$?
+assert_eq "the first run lands the source in full and records where the slot stood: cdc from there" \
+  "$RC|$(pg pg-cdinc 'SELECT count(*) FROM raw.orders')|$(pg pg-cdinc "SELECT string_agg(name || ':' || mode, ',' ORDER BY name) FROM fox_pipeline.tables")|$(grep -c 'orders: change data capture from' <<<"$OUT")|$(pg pg-cdinc 'SELECT string_agg(id || chr(58) || doubled, chr(44) ORDER BY id) FROM order_totals')" \
+  "0|4|items:cdc,orders:cdc,regions:full|1|1:20,2:40,3:60,8:160"
+[ "$RC" = 0 ] || { echo "--- what it said ---"; tail -15 <<<"$OUT"; }
+cs "INSERT INTO orders VALUES (4, 40, 'd'), (5, 50, 'e');
+  UPDATE orders SET total = 11 WHERE id = 1;
+  DELETE FROM orders WHERE id = 2;
+  UPDATE orders SET id = 6 WHERE id = 3;
+  INSERT INTO orders VALUES (7, 70, 'x'); DELETE FROM orders WHERE id = 7;
+  UPDATE orders SET total = 80 WHERE id = 8;
+  TRUNCATE items; INSERT INTO items VALUES (9, 'nine');
+  INSERT INTO regions VALUES (3, 'east')"
+OUT="$($S pipeline run /tmp/cdinc.json --as cdinc 2>&1)"; RC=$?
+assert_eq "run 2 reads only the slot: inserts, an update, deletes, a key changed, a row come and gone, one unchanged; a truncate empties first" \
+  "$RC|$(ccnt)" "0|items:cdc:1/0/2/0 orders:cdc:3/1/2/1 regions:full:1/0/0/2"
+[ "$RC" = 0 ] || { echo "--- what it said ---"; tail -15 <<<"$OUT"; }
+assert_eq "…the rows are the source's, a TOASTed value the source did not resend is kept, and the model follows" \
+  "$(pg pg-cdinc "SELECT string_agg(id || ':' || total, ',' ORDER BY id) FROM raw.orders")|$(pg pg-cdinc 'SELECT length(note) FROM raw.orders WHERE id = 1')|$(pg pg-cdinc "SELECT string_agg(id || ':' || name, ',') FROM raw.items")|$(pg pg-cdinc 'SELECT string_agg(id || chr(58) || doubled, chr(44) ORDER BY id) FROM order_totals')" \
+  "1:11,4:40,5:50,6:30,8:80|64000|9:nine|1:22,4:80,5:100,6:60,8:160"
+assert_eq "…the branch's position is the slot's, moved on only after the merge" \
+  "$(pg pg-cdinc "SELECT watermark FROM fox_pipeline.tables WHERE name = 'orders'")" "$(cslot)"
+
+cs "UPDATE orders SET total = 41 WHERE id = 4"
+$S pipeline run /tmp/cdinc.json --as cdinc >/dev/null 2>&1
+assert_eq "run 3: the one update" "$(ccnt)" "items:cdc:0/0/0/0 orders:cdc:0/1/0/0 regions:full:0/0/0/3"
+OUT="$($S pipeline rollback cdinc --to 3 --yes 2>&1)"; RC=$?
+assert_eq "rolled back before run 3: the branch has the old value, and is behind the slot" \
+  "$RC|$(pg pg-cdinc 'SELECT total FROM raw.orders WHERE id = 4')|$([ "$(pg pg-cdinc "SELECT watermark FROM fox_pipeline.tables WHERE name = 'orders'")" != "$(cslot)" ] && echo behind)" "0|40|behind"
+OUT="$($S pipeline run /tmp/cdinc.json --as cdinc 2>&1)"; RC=$?
+assert_eq "…so the next run reads the cdc tables in full once, says why, and catches up" \
+  "$RC|$(ccnt)|$(CR | hjson 'print(sum("read in full: the branch is not where the slot is" in (c.get("note") or "") for c in d["runs"][0]["counts"]))')|$(pg pg-cdinc 'SELECT total FROM raw.orders WHERE id = 4')|$(pg pg-cdinc 'SELECT doubled FROM order_totals WHERE id = 4')" \
+  "0|items:cdc:0/0/0/1 orders:cdc:0/1/0/4 regions:full:0/0/0/3|2|41|82"
+[ "$RC" = 0 ] || { echo "--- what it said ---"; tail -15 <<<"$OUT"; }
+cs "UPDATE orders SET total = 51 WHERE id = 5"
+OUT="$($S pipeline run /tmp/cdinc.json --as cdinc 2>&1)"
+assert_eq "…and the run after reads the slot again" "$(ccnt)|$(CR | hjson 'print(len(d["runs"][0]["notes"]))')" "items:cdc:0/0/0/0 orders:cdc:0/1/0/0 regions:full:0/0/0/3|0"
+assert_eq "fox pipeline runs says the next run reads the slot" "$($S pipeline runs cdinc | grep -c 'orders .*what changed on the source after .* (its slot)')" "1"
+
+# The source's disk: a slot past its WAL limit is dropped by the sweep.
+python3 -c 'import json; d=json.load(open("/tmp/cdinc.json")); d["cdc"]={"max_retained_wal":"1KB","max_idle":"24h"}; json.dump(d, open("/tmp/cdinc2.json","w"))'
+OUT="$($S pipeline cdc setup /tmp/cdinc2.json --as cdinc --yes 2>&1)"; RC=$?
+assert_eq "setup again with new limits keeps the slot (reading goes on from where it stands)" \
+  "$RC|$(grep -c 'is already there and is kept' <<<"$OUT")|$(grep -c 'pg_create_logical_replication_slot' <<<"$OUT")|$($S pipeline cdc status --json | hjson 'print(d[0]["max_retained_wal"])')" "0|1|0|1024"
+cs "SELECT pg_logical_emit_message(false, 'fill', repeat('x', 200000))" >/dev/null
+assert_eq "status says the slot is past its limit, and drops nothing" \
+  "$($S pipeline cdc status --json | hjson 'print("past its limit" in d[0].get("warning", ""), d[0]["slot_state"]["exists"])')|$(cs "SELECT count(*) FROM pg_replication_slots WHERE slot_name = 'fox_pl_cdinc'")" "True True|1"
+OUT="$($S pipeline cdc sweep 2>&1)"
+assert_eq "the sweep drops it, says why, and the security log and fox check say so" \
+  "$(grep -c 'dropped now: it kept .* over its limit of 1.0 kB' <<<"$OUT")|$(cs "SELECT count(*) FROM pg_replication_slots WHERE slot_name = 'fox_pl_cdinc'")|$($S audit --limit 20 | grep -c 'pipeline.cdc-slot-dropped.*cdinc')|$($S check 2>&1 | grep -c '^warn  pipeline cdc .*dropped to protect their source.*cdinc')" \
+  "1|0|1|1"
+python3 -c 'import json; d=json.load(open("/tmp/cdinc.json")); d["cdc"]={"max_retained_wal":"4GB"}; json.dump(d, open("/tmp/cdinc2.json","w"))'
+cs "INSERT INTO orders VALUES (10, 100, 'j')"
+OUT="$($S pipeline run /tmp/cdinc2.json --as cdinc 2>&1)"; RC=$?
+assert_eq "the next run makes the slot again, reads the cdc tables in full, and the setup is no longer marked dropped" \
+  "$RC|$(CR | hjson 'print(any("made again" in n for n in d["runs"][0]["notes"]))')|$(pg pg-cdinc 'SELECT count(*) FROM raw.orders WHERE id = 10')|$(cs "SELECT count(*) FROM pg_replication_slots WHERE slot_name = 'fox_pl_cdinc'")|$($S pipeline cdc status --json | hjson 'print(d[0]["dropped"], d[0]["slot_state"]["exists"])')" \
+  "0|True|1|1|0 True"
+[ "$RC" = 0 ] || { echo "--- what it said ---"; tail -15 <<<"$OUT"; }
+
+# Through the API: the plan first, then setup, status and removal.
+H='Content-Type: application/json'
+assert_eq "POST /api/pipelines: a cdc table on a MySQL source is refused" \
+  "$(code "$KEY" -H "$H" -X POST -d '{"name":"cdbad","spec":{"source":"mysql://root:pw@elmy:3306/shop","tables":{"items":{"mode":"cdc"}}}}' https://localhost:8080/api/pipelines)" "400"
+CP="$(curl -sk -H "$AUTH" -H "$H" -X POST -d "{\"name\":\"cdapi\",\"spec\":$(cat /tmp/cdinc.json)}" https://localhost:8080/api/pipelines | jget id)"
+CG="$(curl -sk -H "$AUTH" "https://localhost:8080/api/pipelines/$CP/cdc")"
+grep -q '"plan":{' <<<"$CG" || echo "--- GET …/cdc said: $CG"
+assert_eq "GET …/cdc: no setup yet, the SQL it would run; nobody signed in is refused" \
+  "$(hjson 'print(d["setup"], d["branch"], len(d["plan"]["sql"]), d["plan"]["slot"])' <<<"$CG")|$(curl -sk -o /dev/null -w '%{http_code}' "https://localhost:8080/api/pipelines/$CP/cdc")" \
+  "None cdapi 2 fox_pl_cdapi|401"
+assert_eq "POST …/cdc without yes returns the plan and changes nothing" \
+  "$(curl -sk -H "$AUTH" -H "$H" -X POST -d '{}' "https://localhost:8080/api/pipelines/$CP/cdc" | hjson 'print(d["applied"])')|$(cs "SELECT count(*) FROM pg_publication WHERE pubname = 'fox_pl_cdapi'")" "False|0"
+assert_eq "POST …/cdc with yes sets it up; GET then shows the slot" \
+  "$(code "$KEY" -H "$H" -X POST -d '{"yes":true}' "https://localhost:8080/api/pipelines/$CP/cdc")|$(cs "SELECT count(*) FROM pg_replication_slots WHERE slot_name = 'fox_pl_cdapi'")|$(curl -sk -H "$AUTH" "https://localhost:8080/api/pipelines/$CP/cdc" | hjson 'print(d["setup"]["slot"], d["status"]["slot_state"]["exists"])')" \
+  "200|1|fox_pl_cdapi True"
+cdrun() { curl -sk -N --max-time 300 -H "$AUTH" -X POST "https://localhost:8080/api/pipelines/$CP/run" | grep -A1 '^event: done' | tail -1 | sed 's/^data: //'; }
+cdrun >/dev/null
+cs "UPDATE orders SET total = 12 WHERE id = 1"
+assert_eq "POST …/run: its done event carries the cdc counts" \
+  "$(cdrun | hjson 'print([(c["name"], c["mode"], c["updated"]) for c in d["counts"] if c["name"] == "orders"])')" "[('orders', 'cdc', 1)]"
+assert_eq "DELETE …/cdc removes the slot and the publication; again is 404" \
+  "$(code "$KEY" -X DELETE "https://localhost:8080/api/pipelines/$CP/cdc")|$(cs "SELECT count(*) FROM pg_replication_slots WHERE slot_name = 'fox_pl_cdapi'")|$(cs "SELECT count(*) FROM pg_publication WHERE pubname = 'fox_pl_cdapi'")|$(code "$KEY" -X DELETE "https://localhost:8080/api/pipelines/$CP/cdc")|$($S audit --limit 20 | grep -c 'pipeline.cdc-teardown.*cdapi')" \
+  "200|0|0|404|1"
+curl -sk -o /dev/null -H "$AUTH" -X DELETE "https://localhost:8080/api/pipelines/$CP"
+
+OUT="$($S pipeline cdc teardown cdinc 2>&1)"
+assert_eq "teardown shows its SQL and waits for --yes" "$(grep -c 'DROP PUBLICATION IF EXISTS "fox_pl_cdinc"' <<<"$OUT")|$(cs 'SELECT count(*) FROM pg_replication_slots')" "1|1"
+OUT="$($S pipeline cdc teardown cdinc --yes 2>&1)"; RC=$?
+assert_eq "…with it, nothing is left on the source, nor in the store" \
+  "$RC|$(cs 'SELECT count(*) FROM pg_replication_slots')|$(cs 'SELECT count(*) FROM pg_publication')|$($S pipeline cdc status 2>&1)" "0|0|0|No change data capture is set up."
+for b in cdinc cdapi; do $S branch delete "$b" >/dev/null 2>&1; done
+sudo docker rm -fv cdsrc >/dev/null 2>&1
+rm -f /tmp/cdinc.json /tmp/cdinc2.json /tmp/cdbad.json
 
 echo "### 12. fox uninstall (B1)"
 # Removal used to be a list of commands to run by hand. This runs last: it takes

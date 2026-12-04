@@ -1072,7 +1072,11 @@ export type PipelineModel = { name: string; sql: string; materialized?: string; 
 // How one source table is loaded (point 2.2); a table not named is loaded in full.
 export type PipelineTable = { mode?: string; watermark?: string; key?: string[]; soft_delete?: string; compare_keys?: number; lookback?: string }
 export type PipelineTest = { name?: string; model?: string; type: string; column?: string; values?: string[]; min?: number; sql?: string }
-export type PipelineSpec = { source: string; models: PipelineModel[]; tests: PipelineTest[]; tables?: Record<string, PipelineTable>; keep_snapshots?: number }
+export type PipelineCDCLimits = { max_retained_wal?: string; max_idle?: string }
+export type PipelineSpec = {
+  source: string; models: PipelineModel[]; tests: PipelineTest[]; tables?: Record<string, PipelineTable>; keep_snapshots?: number
+  cdc?: PipelineCDCLimits
+}
 export type Pipeline = { id: string; name: string; spec: string; created: number; updated: number }
 export type TestResult = { name: string; passed: boolean; detail?: string }
 export type PipelineRun = { id: string; pipeline_id: string; status: string; started: number; finished: number; tables: number; tests: string }
@@ -1113,6 +1117,25 @@ export const getPipelineHistory = (id: string) =>
   req('GET', `${API}/api/pipelines/${encodeURIComponent(id)}/history`) as Promise<PipelineHistory>
 export const rollbackPipeline = (id: string, run: number) =>
   req('POST', `${API}/api/pipelines/${encodeURIComponent(id)}/rollback`, { run }) as Promise<PipelineRollback>
+
+// Change data capture (point 2.3): its setup on the source, shown as SQL first.
+export type CDCPlan = { publication: string; slot: string; tables: string[]; sql: string[]; problems?: string[]; exists: boolean }
+export type CDCSetup = {
+  branch: string; slot: string; publication: string; tables: string[]; max_retained_wal: number; max_idle_ns: number
+  created: number; created_by: string; last_read: number; dropped: number; dropped_why?: string
+}
+export type CDCSlotState = { exists: boolean; lost: boolean; confirmed: string; retained_wal: number; active: boolean }
+export type CDCStatus = CDCSetup & { slot_state: CDCSlotState; error?: string; dropped_now?: string; warning?: string; idle_for: string }
+export type PipelineCDC = {
+  branch: string; setup: CDCSetup | null; status?: CDCStatus; plan?: CDCPlan; plan_error?: string
+  teardown_sql: string[]; max_retained_wal: number; max_idle: string
+}
+export const getPipelineCDC = (id: string) =>
+  req('GET', `${API}/api/pipelines/${encodeURIComponent(id)}/cdc`) as Promise<PipelineCDC>
+export const setupPipelineCDC = (id: string) =>
+  req('POST', `${API}/api/pipelines/${encodeURIComponent(id)}/cdc`, { yes: true }) as Promise<{ plan: CDCPlan; applied: boolean }>
+export const teardownPipelineCDC = (id: string, forget = false) =>
+  req('DELETE', `${API}/api/pipelines/${encodeURIComponent(id)}/cdc${forget ? '?forget=1' : ''}`)
 
 // The access review report (point 4.8): admins only.
 export type ReviewAccount = {

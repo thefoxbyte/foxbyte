@@ -166,6 +166,10 @@ func Serve(addr string) error {
 	branch.StartRetentionScheduler(store)
 	startSSOSweep(store)    // the directory's hourly sweep for leavers (point 14.4)
 	startBreachSweep(store) // the breach clocks' warnings (point 16.5)
+	// Change data capture's slots dropped once they keep too much of a
+	// source's WAL (point 2.3). In every edition: a lapsed licence must not
+	// leave a slot filling someone's disk.
+	branch.StartCDCSweep(store)
 	// And proof that they restore: a backup nothing has ever restored is a hope,
 	// not a backup.
 	branch.StartRestoreVerifier()
@@ -1644,6 +1648,9 @@ func registerPipelines(mux *http.ServeMux, store *auth.Store) {
 		// from the whole source, ?compare=1 compares keys with the source's.
 		opts := branch.RunOptions{Rebuild: r.URL.Query().Get("rebuild") == "1", CompareKeys: r.URL.Query().Get("compare") == "1"}
 		res, err := branch.RunPipelineWith(p, spec, target, as, opts)
+		if res.CDC {
+			_ = store.CDCRead(target)
+		}
 		if oerr := own(r, target); oerr != nil && err == nil {
 			err = oerr
 		}
@@ -1727,6 +1734,7 @@ func registerPipelines(mux *http.ServeMux, store *auth.Store) {
 		store.Audit(auth.EvPipelineRolledBack, u.Email, target, remoteIP(r), detail)
 		writeJSON(w, 200, res)
 	})
+	registerPipelineCDC(mux, store)
 }
 
 // decodePipelineBody reads a {name, spec} body and validates the spec.

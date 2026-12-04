@@ -124,6 +124,83 @@ does a new column (each run reads the columns the branch has). A watermark that
 does not grow, such as a clock set back at the source, misses rows until the
 next key comparison or rebuild; a lookback narrows that.
 
+## Change data capture
+
+A table with `"mode": "cdc"` is read from a logical replication slot on the
+source instead of from a watermark: each run applies what was inserted,
+updated, deleted or truncated there since the last run, deletes included, with
+no column to watch and no key comparison. Postgres 10 or later only; MySQL and
+MongoDB tables are loaded incrementally by a watermark.
+
+```json
+{
+  "source": "postgres://etl:password@db.example/shop",
+  "cdc": {"max_retained_wal": "4GB", "max_idle": "72h"},
+  "tables": {
+    "orders":  {"mode": "cdc"},
+    "regions": {"mode": "full"}
+  },
+  "models": [ ... ]
+}
+```
+
+**The source first.** It needs `wal_level = logical` (a restart), and the
+connection's role needs the `REPLICATION` attribute. Each cdc table needs a
+primary key or a replica identity: a table in a publication without one cannot
+be updated or deleted from at all, so setup refuses it rather than break the
+source's own writes. FoxByte then creates a publication and a slot, both named
+`fox_pl_<branch>`, and shows the SQL before it runs it:
+
+```bash
+fox pipeline cdc setup shop.json --as shop-etl         # prints the SQL, and what is missing
+fox pipeline cdc setup shop.json --as shop-etl --yes   # runs it
+fox pipeline run shop.json --as shop-etl               # first run: reads in full, then only changes
+fox pipeline cdc status                                # each slot: WAL kept, last read, limits
+fox pipeline cdc teardown shop-etl --yes               # drops the slot and the publication
+```
+
+- **How a run reads.** It peeks at the slot (pgoutput), folds each row to its
+  last state, merges it by key in one transaction per batch of 50,000
+  changes, records the position it reached in the branch, and only then
+  advances the slot. A run that stops in between reads the same changes again,
+  which the merge by key makes harmless. A column whose TOASTed value did not
+  change keeps the branch's value. The counts, snapshots and rollback are those
+  of incremental tables, and `{{ changed('orders') }}` feeds incremental models
+  the same way.
+- **When it reads in full.** When the branch's position is not the slot's: on
+  the first run, after a rollback (the branch went back, the slot did not),
+  after the slot was dropped, or after the source invalidated it under its
+  `max_slot_wal_keep_size`. The run makes the slot again if it must, reads the
+  cdc tables in full, merges them by key (deleting what the source no longer
+  has) and goes on from there; its counts say why.
+- **The source's disk.** A slot keeps the source's WAL until it is read, so a
+  pipeline that stops running would fill someone's disk. The control plane
+  looks at every slot every 10 minutes (`FOX_PIPELINE_CDC_SWEEP`, at least
+  `1m`, or `off`), whether or not its pipeline runs, and drops one that keeps
+  more WAL than `max_retained_wal` (default 4 GB) or that no run has read for
+  `max_idle` (default 72h), unless a run is reading it. Each drop is in the
+  security log (`pipeline.cdc-slot-dropped`) and in `fox check`, which also
+  warns at half the WAL limit; `fox pipeline cdc sweep` runs one now. The sweep,
+  status and teardown work in every edition, so a lapsed licence never leaves a
+  slot behind; setup needs FoxByte's Enterprise licence (its pipelines feature).
+- **The setup is kept** in the install's store, its connection string sealed,
+  so the sweep can reach the source; it is copied to an HA peer with the rest.
+  Setup and teardown are in the security log (`pipeline.cdc-setup`,
+  `pipeline.cdc-teardown`). If the source is gone for good, `teardown --forget`
+  removes the setup without reaching it; drop the slot there by hand if it
+  comes back.
+
+In the console the load mode is `cdc`; once the pipeline is saved, a panel
+shows the SQL with a button to run it, then the slot's state with a button to
+remove it. Through the API: `GET /api/pipelines/{id}/cdc` (the setup, the
+slot's state, and the SQL setup would run), `POST` with `{"yes": true}` to run
+it (without it, the plan only; 409 with the reasons when the source is not
+ready), and `DELETE` (`?forget=1` when the source cannot be reached).
+
+Not handled: a table added to the spec needs setup again (it changes the
+publication); a column added at the source arrives only with `--rebuild`, and
+one dropped there stops the run with a message to rebuild.
+
 ## See also
 
 - [Import & migration](reference.md#import--migration) — the same sources, without the models and tests.
