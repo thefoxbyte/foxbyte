@@ -4,6 +4,7 @@ package branch
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -37,7 +38,7 @@ type PipelineModel struct {
 // PipelineTable is how one source table is loaded (point 2.2). A table the
 // spec does not name is loaded in full each run.
 type PipelineTable struct {
-	Mode string `json:"mode,omitempty"` // "full" (default) | "incremental"
+	Mode string `json:"mode,omitempty"` // "full" (default) | "incremental" | "cdc"
 	// Watermark is the source's own column that says a row changed, such as
 	// its updated_at: only rows at or after the highest one read last time
 	// are read again.
@@ -78,12 +79,16 @@ type PipelineSpec struct {
 	Tables map[string]PipelineTable `json:"tables,omitempty"`
 	// KeepSnapshots is how many runs back the branch can be rolled.
 	KeepSnapshots int `json:"keep_snapshots,omitempty"`
+	// CDC limits what the slot of the pipeline's cdc tables may keep on the
+	// source (point 2.3): past either, FoxByte drops the slot, and the next
+	// run reads those tables in full.
+	CDC *PipelineCDC `json:"cdc,omitempty"`
 }
 
 // Incremental reports whether runs keep the branch and merge into it.
 func (s PipelineSpec) Incremental() bool {
 	for _, t := range s.Tables {
-		if t.Mode == "incremental" {
+		if t.Mode == "incremental" || t.Mode == "cdc" {
 			return true
 		}
 	}
@@ -101,8 +106,15 @@ func (s PipelineSpec) CheckLoadModes() error {
 	for name, t := range s.Tables {
 		switch t.Mode {
 		case "", "full", "incremental":
+		case "cdc":
+			if PipelineSourceKind(s.Source) != "postgres" {
+				return fmt.Errorf("table %q: change data capture reads Postgres sources only; load it incremental by a watermark", name)
+			}
+			if t.Watermark != "" || t.SoftDelete != "" || t.CompareKeys != 0 || t.Lookback != "" {
+				return fmt.Errorf("table %q: a cdc table takes every change from the source's log, so it has no watermark, soft_delete, compare_keys or lookback", name)
+			}
 		default:
-			return fmt.Errorf("table %q: mode is full or incremental, not %q", name, t.Mode)
+			return fmt.Errorf("table %q: mode is full, incremental or cdc, not %q", name, t.Mode)
 		}
 		if t.Mode == "incremental" && strings.TrimSpace(t.Watermark) == "" {
 			return fmt.Errorf("table %q: an incremental table needs a watermark, the source's column that says a row changed (its updated_at, say)", name)
@@ -116,6 +128,9 @@ func (s PipelineSpec) CheckLoadModes() error {
 				return fmt.Errorf("table %q: lookback is a duration such as 10m or 2h, at most 720h", name)
 			}
 		}
+	}
+	if _, _, err := s.CDCLimits(); err != nil {
+		return err
 	}
 	if s.KeepSnapshots < 0 || s.KeepSnapshots > 20 {
 		return fmt.Errorf("keep_snapshots is between 1 and 20 (0 for the default, %d)", DefaultKeepSnapshots)
@@ -134,6 +149,54 @@ func (s PipelineSpec) CheckLoadModes() error {
 		}
 	}
 	return nil
+}
+
+// PipelineCDC is a pipeline's limits on its slot (point 2.3).
+type PipelineCDC struct {
+	MaxRetainedWAL string `json:"max_retained_wal,omitempty"` // such as 4GB
+	MaxIdle        string `json:"max_idle,omitempty"`         // such as 72h
+}
+
+// The defaults: a slot is dropped once it keeps 4 GB of the source's WAL, or
+// has gone three days without a run reading it.
+const (
+	DefaultCDCMaxRetainedWAL = int64(4) << 30
+	DefaultCDCMaxIdle        = 72 * time.Hour
+)
+
+// CDCTables names the tables loaded by change data capture, sorted.
+func (s PipelineSpec) CDCTables() []string {
+	var out []string
+	for name, t := range s.Tables {
+		if t.Mode == "cdc" {
+			out = append(out, name)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// CDCLimits reads the spec's limits, or the defaults.
+func (s PipelineSpec) CDCLimits() (int64, time.Duration, error) {
+	wal, idle := DefaultCDCMaxRetainedWAL, DefaultCDCMaxIdle
+	if s.CDC == nil {
+		return wal, idle, nil
+	}
+	if s.CDC.MaxRetainedWAL != "" {
+		n, err := ParseSize(s.CDC.MaxRetainedWAL)
+		if err != nil {
+			return 0, 0, fmt.Errorf("cdc.max_retained_wal: %w", err)
+		}
+		wal = n
+	}
+	if s.CDC.MaxIdle != "" {
+		d, err := time.ParseDuration(s.CDC.MaxIdle)
+		if err != nil || d < time.Minute {
+			return 0, 0, fmt.Errorf("cdc.max_idle is a duration such as 72h, at least 1m")
+		}
+		idle = d
+	}
+	return wal, idle, nil
 }
 
 // PipelineCount is what a run did to one table or model (point 2.4).
@@ -182,6 +245,9 @@ type RunResult struct {
 	Snapshot string          `json:"snapshot,omitempty"`
 	Counts   []PipelineCount `json:"counts,omitempty"`
 	Notes    []string        `json:"notes,omitempty"`
+	// CDC is set when the run read its change data capture slot, so whoever
+	// ran it can start the slot's idle clock again (point 2.3).
+	CDC bool `json:"cdc,omitempty"`
 }
 
 // runPipeline is the engine, supplied by enterprise/pipeline in an Enterprise

@@ -2550,6 +2550,58 @@ paths:
         "404": { description: No such pipeline. }
         "409": { description: No snapshot from before that run, or the branch is not this pipeline's. }
 
+  /api/pipelines/{id}/cdc:
+    get:
+      tags: [pipelines]
+      summary: A pipeline's change data capture, and what setting it up would run.
+      description: >-
+        For a pipeline with tables whose mode is cdc (Postgres sources only): its setup, if
+        any, with its slot's state on the source (the WAL it keeps, when a run last read it,
+        and whether FoxByte dropped it past a limit); the SQL that setting it up would run,
+        or why the source is not ready; and the SQL that removing it runs.
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200": { description: OK. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { description: No such pipeline. }
+        "409": { description: The pipeline's branch, or its setup, is another account's. }
+    post:
+      tags: [pipelines]
+      summary: Set up change data capture on the source.
+      description: >-
+        Without yes, returns the plan (the SQL) and changes nothing. With yes, creates the
+        publication and the logical replication slot on the source and records the setup,
+        its source sealed, for the sweep that drops the slot once it keeps more WAL than the
+        spec's cdc.max_retained_wal or goes unread longer than cdc.max_idle. Recorded in the
+        security log.
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { yes: { type: boolean, description: "Run the SQL. Without it, only the plan is returned." } } }
+      responses:
+        "200": { description: The plan, and whether it was applied. }
+        "400": { description: The spec has no cdc table, or its source is not a Postgres address this account may use. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { description: No such pipeline. }
+        "409": { description: The source is not ready (wal_level, the role's REPLICATION, a table with no key), or the branch or setup is another account's. }
+        "502": { description: The source refused the SQL. }
+    delete:
+      tags: [pipelines]
+      summary: Remove change data capture from the source.
+      description: >-
+        Drops the slot and the publication on the source and forgets the setup. The branch and
+        its rows stay. Needs no licence. Recorded in the security log.
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { name: forget, in: query, schema: { type: string, enum: ["1"] }, description: "Forget the setup even when the source cannot be reached." }
+      responses:
+        "200": { description: Removed. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { description: No such pipeline, or no setup. }
+        "409": { description: The pipeline's branch, or its setup, is another account's. }
+        "502": { description: The source could not be reached; nothing was forgotten. }
+
   /api/keys:
     get:
       tags: [keys]

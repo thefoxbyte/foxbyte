@@ -163,8 +163,8 @@ func keysOf(t rawTable, cfg branch.PipelineTable, kind string) ([]string, error)
 }
 
 func modeOf(cfg branch.PipelineTable) string {
-	if cfg.Mode == "incremental" {
-		return "incremental"
+	if cfg.Mode == "incremental" || cfg.Mode == "cdc" {
+		return cfg.Mode
 	}
 	return "full"
 }
@@ -190,6 +190,20 @@ func runFirst(p *branch.Progress, spec branch.PipelineSpec, b string, as branch.
 				}
 				mongoWM[name] = wm
 			}
+		}
+	}
+	// A cdc table's slot position is read before the source is: whatever
+	// changes while it is read is read again from the slot next run, and
+	// merging by key makes that harmless.
+	cdcFrom := ""
+	if len(spec.CDCTables()) > 0 {
+		from, note, err := cdcSlot(spec.Source, b)
+		if err != nil {
+			return res, err
+		}
+		cdcFrom, res.CDC = from, true
+		if note != "" {
+			res.Notes = append(res.Notes, note)
 		}
 	}
 	if err := land(p, spec, b, as); err != nil {
@@ -231,6 +245,15 @@ func runFirst(p *branch.Progress, spec branch.PipelineSpec, b string, as branch.
 				wm = fmt.Sprintf("(SELECT max(%s)::text FROM raw.%s)", branch.QuoteIdent(col.Name), branch.QuoteIdent(name))
 			}
 			p.Logf("  %s: incremental by %s\n", name, wmCol)
+		}
+		if cfg.Mode == "cdc" {
+			if k, err := keysOf(t, cfg, kind); err != nil {
+				return res, err
+			} else if len(k) == 0 {
+				return res, fmt.Errorf("table %q has no primary key: say what its rows are merged by (\"key\": [\"id\"])", name)
+			}
+			wm = branch.QuoteLiteral(cdcFrom)
+			p.Logf("  %s: change data capture from %s\n", name, cdcFrom)
 		}
 		sql := fmt.Sprintf(`INSERT INTO fox_pipeline.tables (name, mode, watermark_column, watermark, last_run) VALUES (%s, %s, %s, %s, 1);
 INSERT INTO fox_pipeline.counts (run, name, kind, mode, inserted, wm_to) VALUES (1, %s, 'table', 'loaded', %d, (SELECT watermark FROM fox_pipeline.tables WHERE name = %s));
@@ -305,6 +328,9 @@ func runKept(p *branch.Progress, spec branch.PipelineSpec, b string, as branch.A
 	for i, name := range names {
 		p.Report(i+1, len(names), "table "+name)
 		cfg := spec.Tables[name]
+		if cfg.Mode == "cdc" {
+			continue // read from the slot below, all of them at once
+		}
 		c, err := mergeTable(spec.Source, kind, as, b, next, tables[name], cfg, state[name], track[name])
 		if err != nil {
 			return fail(err)
@@ -323,6 +349,13 @@ func runKept(p *branch.Progress, spec branch.PipelineSpec, b string, as branch.A
 		p.Logf("  %s (%s): %d inserted, %d updated, %d deleted, %d unchanged%s\n", name, c.Mode,
 			c.Inserted, c.Updated, c.Deleted, c.Unchanged, compared(c))
 		res.Counts = append(res.Counts, c)
+	}
+	if len(spec.CDCTables()) > 0 {
+		counts, notes, err := cdcLoad(p, spec, b, as, next, tables, state, track)
+		res.Counts, res.Notes, res.CDC = append(res.Counts, counts...), append(res.Notes, notes...), true
+		if err != nil {
+			return fail(err)
+		}
 	}
 	for name := range spec.Tables {
 		if _, ok := tables[name]; !ok {

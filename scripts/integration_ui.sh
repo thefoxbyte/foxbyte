@@ -192,11 +192,14 @@ FOX_VAULT_IMAGE_CONTEXT="$ROOT" "$S" vault setup --yes >/dev/null 2>&1 || "$S" v
 # through docker exec.
 PL_SRC="uiplsrc"
 sudo docker rm -fv "$PL_SRC" >/dev/null 2>&1
+# At wal_level=logical, for change data capture (point 2.3,
+# pipelines-cdc.spec.ts), which reads a replication slot on it.
 sudo docker run -d --name "$PL_SRC" --network "$DB_NETWORK" -e POSTGRES_PASSWORD=plsrcpw \
-	"$(sudo docker inspect -f '{{.Config.Image}}' pg-main)" >/dev/null 2>&1
+	"$(sudo docker inspect -f '{{.Config.Image}}' pg-main)" postgres -c wal_level=logical >/dev/null 2>&1
 for _ in $(seq 60); do sudo docker exec "$PL_SRC" pg_isready -h 127.0.0.1 -U postgres -q 2>/dev/null && break; sleep 1; done
 sudo docker exec "$PL_SRC" psql -U postgres -h 127.0.0.1 -q -c \
-	"CREATE TABLE public.pl_orders (id int PRIMARY KEY, total numeric NOT NULL, updated_at timestamptz NOT NULL, deleted_at timestamptz)" >/dev/null 2>&1 \
+	"CREATE TABLE public.pl_orders (id int PRIMARY KEY, total numeric NOT NULL, updated_at timestamptz NOT NULL, deleted_at timestamptz);
+	 CREATE TABLE public.pl_cdc (id int PRIMARY KEY, total numeric NOT NULL)" >/dev/null 2>&1 \
 	|| echo "warning: the pipelines' source could not be made; pipelines-incremental.spec.ts will fail"
 PL_SOURCE="postgresql://postgres:plsrcpw@$PL_SRC:5432/postgres"
 

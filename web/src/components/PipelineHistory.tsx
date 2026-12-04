@@ -55,12 +55,15 @@ export default function PipelineHistoryPanel({ id, history, onChanged }: { id: s
           {r.notes.map((n, i) => <div key={i} className="muted" style={{ fontSize: 12 }}>{n}</div>)}
         </div>
       ))}
-      {history.watermarks.some(w => w.mode === 'incremental') && (
+      {history.watermarks.some(w => w.mode === 'incremental' || w.mode === 'cdc') && (
         <div style={{ borderTop: '1px solid var(--border)', paddingTop: 8, fontSize: 12.5 }}>
           <b>Next run reads</b>
           {history.watermarks.filter(w => w.mode === 'incremental').map(w => (
             <div key={w.table} className="muted">{w.table}: {w.column} at or after {w.from || 'the start'}
               {w.lastCompare ? `, keys last compared in run #${w.lastCompare}` : ', keys never compared'}</div>
+          ))}
+          {history.watermarks.filter(w => w.mode === 'cdc').map(w => (
+            <div key={w.table} className="muted">{w.table}: what changed on the source after {w.from || 'the start'} (its slot)</div>
           ))}
         </div>
       )}

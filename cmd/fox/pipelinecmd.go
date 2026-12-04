@@ -29,6 +29,8 @@ func pipelineCmd(args []string) {
 		pipelineRuns(args[1:])
 	case "rollback":
 		pipelineRollback(args[1:])
+	case "cdc":
+		pipelineCDC(args[1:])
 	default:
 		pipelineUsage()
 	}
@@ -37,7 +39,10 @@ func pipelineCmd(args []string) {
 func pipelineUsage() {
 	fmt.Printf("usage: %s pipeline run <spec.json> [--as <name>] [--rebuild] [--compare-keys]\n"+
 		"       %s pipeline runs <name> [--json]\n"+
-		"       %s pipeline rollback <name> [--to <run>] [--yes]\n", brand.CLI, brand.CLI, brand.CLI)
+		"       %s pipeline rollback <name> [--to <run>] [--yes]\n"+
+		"       %s pipeline cdc setup <spec.json> [--as <name>] [--yes] [--json]\n"+
+		"       %s pipeline cdc teardown <name> [--yes] [--forget]\n"+
+		"       %s pipeline cdc status|sweep [--json]\n", brand.CLI, brand.CLI, brand.CLI, brand.CLI, brand.CLI, brand.CLI)
 	os.Exit(2)
 }
 
@@ -62,6 +67,10 @@ func pipelineRun(args []string) {
 	}
 	o := branch.RunOptions{Rebuild: hasFlag(args, "--rebuild"), CompareKeys: hasFlag(args, "--compare-keys")}
 	res, err := branch.RunPipelineWith(&branch.Progress{Log: os.Stdout}, spec, target, branch.As{}, o)
+	if res.CDC {
+		// The slot was read (or made again): its idle clock starts over.
+		_ = openStore().CDCRead(target)
+	}
 	must(err)
 	if res.Failed {
 		os.Exit(1)
@@ -118,6 +127,10 @@ func pipelineRuns(args []string) {
 	if len(h.Watermarks) > 0 {
 		fmt.Println("\nNext run reads:")
 		for _, w := range h.Watermarks {
+			if w.Mode == "cdc" {
+				fmt.Printf("  %-24s what changed on the source after %s (its slot)\n", w.Table, orDash(w.From))
+				continue
+			}
 			if w.Mode != "incremental" {
 				fmt.Printf("  %-24s every row\n", w.Table)
 				continue

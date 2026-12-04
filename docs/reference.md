@@ -1016,12 +1016,16 @@ fox import-cutover live                                         # finish the cut
 
 **ETL pipelines** (Enterprise) build on the same sources: a spec of models and
 tests, landed on a branch. A table marked incremental is read from a watermark
-and merged by key, each run snapshotted first. [ETL pipelines](pipelines.md).
+and merged by key, each run snapshotted first; one marked cdc is read from a
+replication slot on a Postgres source, deletes included. [ETL pipelines](pipelines.md).
 
 ```bash
 fox pipeline run shop.json --as shop-etl [--rebuild] [--compare-keys]
 fox pipeline runs shop-etl [--json]           # each run's inserted/updated/deleted/unchanged
 fox pipeline rollback shop-etl --to 4 --yes   # the branch as it was before run 4
+fox pipeline cdc setup shop.json --as shop-etl [--yes]   # publication + slot on the source, SQL shown first
+fox pipeline cdc status|sweep [--json]        # each slot's WAL and last read; sweep drops those past their limits
+fox pipeline cdc teardown shop-etl --yes [--forget]
 ```
 
 ---
