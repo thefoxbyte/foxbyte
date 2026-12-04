@@ -182,6 +182,24 @@ printf '%s\n' "$PASSWORD" | "$S" user create e2e-masked@foxbyte.dev >/dev/null 2
 # up by an earlier run is kept, and setup says so.
 FOX_VAULT_IMAGE_CONTEXT="$ROOT" "$S" vault setup --yes >/dev/null 2>&1 || "$S" vault status >/dev/null 2>&1 || echo "warning: the vault could not be set up; vault.spec.ts will fail"
 
+# Incremental pipelines (points 2.2, 2.4): pipelines-incremental.spec.ts reads
+# a Postgres of its own, started here for the same reason as the others: a
+# container coming up aborts Chromium's requests in flight. Not a branch: a
+# run's extract dumps the whole database, and a branch's holds the Blackbox.
+# The spec changes its rows with docker exec, which starts nothing. A run that
+# makes the pipeline's branch starts a container, so the spec makes its first
+# run with the page on about:blank; later runs only snapshot it and read
+# through docker exec.
+PL_SRC="uiplsrc"
+sudo docker rm -fv "$PL_SRC" >/dev/null 2>&1
+sudo docker run -d --name "$PL_SRC" --network "$DB_NETWORK" -e POSTGRES_PASSWORD=plsrcpw \
+	"$(sudo docker inspect -f '{{.Config.Image}}' pg-main)" >/dev/null 2>&1
+for _ in $(seq 60); do sudo docker exec "$PL_SRC" pg_isready -h 127.0.0.1 -U postgres -q 2>/dev/null && break; sleep 1; done
+sudo docker exec "$PL_SRC" psql -U postgres -h 127.0.0.1 -q -c \
+	"CREATE TABLE public.pl_orders (id int PRIMARY KEY, total numeric NOT NULL, updated_at timestamptz NOT NULL, deleted_at timestamptz)" >/dev/null 2>&1 \
+	|| echo "warning: the pipelines' source could not be made; pipelines-incremental.spec.ts will fail"
+PL_SOURCE="postgresql://postgres:plsrcpw@$PL_SRC:5432/postgres"
+
 # Application identity (F1), for the Blackbox's "for" test: a table made on the
 # branch in a transaction that asserted alice, with a token signed by an
 # application registered for this account. Through the Gateway, as an
@@ -250,6 +268,7 @@ EVP=$!
 FOX_E2E_URL="$API" FOX_E2E_EMAIL="$EMAIL" FOX_E2E_PASSWORD="$PASSWORD" \
 	FOX_E2E_BRANCH="$BRANCH" FOX_E2E_NEW_BRANCH="$NEW_BRANCH" FOX_E2E_TABLE="$TABLE" \
 	FOX_E2E_TARGET_BRANCH="$TARGET_BRANCH" FOX_E2E_RT_BRANCH="$BRANCH" FOX_E2E_VMIG_BRANCH="$VMIG_BRANCH" \
+	FOX_E2E_PL_SOURCE="$PL_SOURCE" FOX_E2E_PL_SOURCE_CONTAINER="$PL_SRC" \
 	npx playwright test --grep-invert "licence file uploaded"
 rc=$?
 sudo kill "$EVP" 2>/dev/null
@@ -301,6 +320,7 @@ kc_down
 "$S" user delete e2e-masked@foxbyte.dev >/dev/null 2>&1
 "$S" mask key drop e2e_tenant --yes >/dev/null 2>&1
 for b in "$BRANCH" "$NEW_BRANCH" e2eui3 e2emb e2emask "$VMIG_BRANCH"; do "$S" branch delete "$b" >/dev/null 2>&1; done
+sudo docker rm -fv "$PL_SRC" >/dev/null 2>&1
 cd "$ROOT" || exit 1
 # A failure leaves the screenshots and traces where CI can collect them.
 if [ "$rc" = 0 ]; then

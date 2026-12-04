@@ -126,7 +126,7 @@ func TestTheDispatchersCallTheRegisteredEngine(t *testing.T) {
 		},
 		func(ApplyPlan) (int, error) { called["apply"] = true; return 0, nil },
 	)
-	SetPipelineRunner(func(*Progress, PipelineSpec, string, As) (RunResult, error) {
+	SetPipelineRunner(func(*Progress, PipelineSpec, string, As, RunOptions) (RunResult, error) {
 		called["pipeline"] = true
 		return RunResult{}, nil
 	})

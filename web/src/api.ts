@@ -1068,13 +1068,28 @@ export const importFileStream = async (file: File, target: string, onEvent: (e: 
 }
 
 // --- ETL pipelines ---
-export type PipelineModel = { name: string; sql: string; materialized?: string }
+export type PipelineModel = { name: string; sql: string; materialized?: string; unique_key?: string[]; deletes_from?: string }
+// How one source table is loaded (point 2.2); a table not named is loaded in full.
+export type PipelineTable = { mode?: string; watermark?: string; key?: string[]; soft_delete?: string; compare_keys?: number; lookback?: string }
 export type PipelineTest = { name?: string; model?: string; type: string; column?: string; values?: string[]; min?: number; sql?: string }
-export type PipelineSpec = { source: string; models: PipelineModel[]; tests: PipelineTest[] }
+export type PipelineSpec = { source: string; models: PipelineModel[]; tests: PipelineTest[]; tables?: Record<string, PipelineTable>; keep_snapshots?: number }
 export type Pipeline = { id: string; name: string; spec: string; created: number; updated: number }
 export type TestResult = { name: string; passed: boolean; detail?: string }
 export type PipelineRun = { id: string; pipeline_id: string; status: string; started: number; finished: number; tables: number; tests: string }
-export type PipelineRunResult = ImportResult & { tests?: TestResult[]; failed?: boolean }
+export type PipelineCount = {
+  name: string; kind: string; mode: string; inserted: number; updated: number; deleted: number; unchanged: number
+  from?: string; to?: string; compared?: boolean; note?: string
+}
+export type PipelineRunResult = ImportResult & {
+  tests?: TestResult[]; failed?: boolean; run?: number; mode?: string; snapshot?: string; counts?: PipelineCount[]; notes?: string[]
+}
+export type PipelineRunRecord = {
+  id: number; started: string; finished?: string; mode: string; status: string; by?: string
+  notes: string[]; tests: TestResult[]; counts: PipelineCount[]; undo: boolean
+}
+export type PipelineWatermark = { table: string; mode: string; column?: string; from?: string; sinceCompare: number; lastCompare?: number }
+export type PipelineHistory = { branch: string; kept: boolean; runs: PipelineRunRecord[]; watermarks: PipelineWatermark[] }
+export type PipelineRollback = { branch: string; run: number; anchors?: string[]; keptIn?: string; snapshots: number[] }
 
 export const listPipelines = () => req('GET', `${API}/api/pipelines`) as Promise<{ pipelines: Pipeline[] }>
 export const getPipeline = (id: string) => req('GET', `${API}/api/pipelines/${encodeURIComponent(id)}`) as Promise<Pipeline>
@@ -1086,10 +1101,18 @@ export const deletePipeline = (id: string) =>
   req('DELETE', `${API}/api/pipelines/${encodeURIComponent(id)}`)
 export const listPipelineRuns = (id: string) =>
   req('GET', `${API}/api/pipelines/${encodeURIComponent(id)}/runs`) as Promise<{ runs: PipelineRun[] }>
-export const runPipelineStream = async (id: string, onEvent: (e: ImportEvent) => void) => {
-  const res = await fetch(`${API}/api/pipelines/${encodeURIComponent(id)}/run`, { method: 'POST', credentials: 'include' })
+export const runPipelineStream = async (id: string, onEvent: (e: ImportEvent) => void, opts: { rebuild?: boolean; compare?: boolean } = {}) => {
+  const q = new URLSearchParams()
+  if (opts.rebuild) q.set('rebuild', '1')
+  if (opts.compare) q.set('compare', '1')
+  const qs = q.toString() ? `?${q}` : ''
+  const res = await fetch(`${API}/api/pipelines/${encodeURIComponent(id)}/run${qs}`, { method: 'POST', credentials: 'include' })
   return consumeSSE(res, onEvent) as Promise<PipelineRunResult>
 }
+export const getPipelineHistory = (id: string) =>
+  req('GET', `${API}/api/pipelines/${encodeURIComponent(id)}/history`) as Promise<PipelineHistory>
+export const rollbackPipeline = (id: string, run: number) =>
+  req('POST', `${API}/api/pipelines/${encodeURIComponent(id)}/rollback`, { run }) as Promise<PipelineRollback>
 
 // The access review report (point 4.8): admins only.
 export type ReviewAccount = {

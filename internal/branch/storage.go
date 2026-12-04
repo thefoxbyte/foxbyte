@@ -421,7 +421,11 @@ func (btrfsStorage) disableCoW(branch string) error {
 }
 
 func (btrfsStorage) destroy(branch string) error {
-	return run("btrfs", "subvolume", "delete", btrfsSubvol(branch))
+	if err := run("btrfs", "subvolume", "delete", btrfsSubvol(branch)); err != nil {
+		return err
+	}
+	dropBtrfsSnapshots(branch) // a pipeline's, kept apart from the branch (pipelinesnap.go)
+	return nil
 }
 
 // btrfsLot is a lot's directory. Everything must stay inside the one btrfs

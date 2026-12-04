@@ -144,7 +144,7 @@ are reading.
 - **Hardening** — `fox hardening` says how a branch's PostgreSQL and this install stand against the checks at `basic` or `strict`: pass, fail, manual or n/a, with the evidence and the fix. The report is in Standard; making the fixes (`fox hardening fix`, `fox hardening profile`) is Enterprise.
 - **Operations** — `fox check` tests an install and says what to do about anything wrong. `fox status`, `fox logs`, `fox sessions` (cancel a query, end a session), `fox maintain` (vacuum, analyze), `fox psql`, `fox connect`, `fox export` (query results as csv/tsv/json/xlsx), `fox schema` (objects and their DDL), `fox user` (accounts and passwords), `fox update`.
 - **Realtime** (Enterprise) — `fox realtime enable` publishes a table on a branch you host. Subscribers read server-sent events and resume with `?since=<lsn>`. Enabling a table, or opening the stream, wakes a suspended branch. [Below](#realtime).
-- **ETL pipelines** (Enterprise, experimental) — `fox pipeline run` extracts a source onto a new branch, runs SQL models, then data-quality tests. No schedule, no incremental models, no dependency graph. [Below](#etl-pipelines).
+- **ETL pipelines** (Enterprise, experimental) — `fox pipeline run` extracts a source onto a new branch, runs SQL models, then data-quality tests; incremental tables and models merge by key, each run snapshotted and undoable. No schedule, no dependency graph. [Below](#etl-pipelines).
 - **Personal data** (Enterprise) — `fox pii scan` finds personal data in a branch by column name and sampled values; you confirm or reject each finding. `fox pii aadhaar run` reports where Aadhaar numbers are exposed, and with `--logs` reads the branch's query history, audit text and Blackbox too. `fox subject find` locates one person's data for an access or erasure request.
 - **Masking** (Enterprise) — `fox mask rule` masks a confirmed finding (`partial`, `hash`, `fake` or `empty`) for masked accounts, under key domains that never hash alike and can be rotated. `fox mask unmask` lets one account see real values on one branch, every read audited. `fox branch create --masked` makes a branch that stays closed until its marked columns hold their masks. Masks already made keep working in every edition.
 - **Vault** (Enterprise) — sensitive values kept encrypted in an HSM with reference keys in their place: `fox vault tokenise`, `detokenise`, `find`, per-account grants with a rate limit and an expiry, and an access log that never holds a value. Aadhaar first.
@@ -205,9 +205,10 @@ from the log, under the masks.
 ## ETL pipelines
 
 Enterprise, and **experimental**: a run works, and several things a warehouse
-tool would have are absent. There is no schedule, no incremental model, and no
-dependency graph — models run in the order listed. A run deletes and recreates
-its target branch.
+tool would have are absent. There is no schedule and no dependency graph —
+models run in the order listed. A run deletes and recreates its target branch,
+unless a table is incremental: then the branch is kept, each run is snapshotted
+first, reads from a watermark and merges by key, and can be rolled back.
 
 ```bash
 fox pipeline run shop.json --as shop-etl
