@@ -465,6 +465,58 @@ else
 	bad "a default Lima VM (exit $code)"; tail -n 8 <<<"$out" | sed 's/^/      /'
 fi
 
+# 38–42. The installer is newer than the releases it installs: through v2.2.1,
+# fox has no `setup --which`, ignores the flag and sets everything up. Its version
+# is printed as the release binaries print it, with no "v".
+# macrel <dir>: makes the fake fox on stdin a signed macOS release.
+macrel() {
+	mkdir -p "$1"
+	cat > "$1/fox-darwin-arm64"; chmod +x "$1/fox-darwin-arm64"
+	cp "$1/fox-darwin-arm64" "$1/fox-linux-arm64"
+	{ printf '%s  %s\n' "$(sha "$1/fox-darwin-arm64")" fox-darwin-arm64
+	  printf '%s  %s\n' "$(sha "$1/fox-linux-arm64")" fox-linux-arm64; } > "$1/SHA256SUMS"
+	sign "$1"
+}
+macrel "$mac/oldrel" <<'EOF'
+#!/bin/sh
+if [ "${1:-}" = setup ]; then echo "$*" >> "$FOX_TEST_SETUP_LOG"; exit 0; fi
+echo "fox 2.2.1"
+EOF
+macrel "$mac/newrel" <<'EOF'
+#!/bin/sh
+if [ "${1:-}" = setup ]; then echo "$*" >> "$FOX_TEST_SETUP_LOG"; fi
+if [ "${1:-} ${2:-}" = "setup --which" ]; then echo "fox new"; exit 0; fi
+echo "fox 2.10.0"
+EOF
+# oldrun <case> "<Lima's VMs>" [env...]
+oldrun() {
+	local c="$1" s; s="$(shims_for "$1")"
+	printf '#!/bin/sh\n[ "${1:-}" = list ] || { echo limactl version 1; exit 0; }\nfor n in %s; do echo "$n"; done\n' "$2" > "$s/limactl"; chmod +x "$s/limactl"
+	shift 2
+	macrun "$c" FOX_BASE_URL="file://$mac/oldrel" "$@"
+}
+oldbad() { bad "$1 (exit $code, setup log: $(tr '\n' ';' < "$setup_log"))"; tail -n 8 <<<"$out" | sed 's/^/      /'; }
+
+t="a release without setup --which: setup runs once, and the installer finishes"
+out="$(oldrun m38 "")"; code=$?
+if [ "$code" = 0 ] && [ "$(cat "$setup_log")" = "setup" ] && grep -q "FoxByte is running" <<<"$out"; then ok "$t"; else oldbad "$t"; fi
+
+t="…and a Lima VM named default is still never set up unasked"
+out="$(oldrun m39 "default")"; code=$?
+if [ "$code" = 0 ] && [ ! -s "$setup_log" ] && grep -q 'Lima VM named "default"' <<<"$out"; then ok "$t"; else oldbad "$t"; fi
+
+t="…and a FoxByte VM that is there is left as it is"
+out="$(oldrun m40 "default fox")"; code=$?
+if [ "$code" = 0 ] && [ ! -s "$setup_log" ] && grep -q 'VM "fox" is already set up' <<<"$out"; then ok "$t"; else oldbad "$t"; fi
+
+t="…and FOX_LIMA_INSTANCE names the VM"
+out="$(oldrun m41 "default" FOX_LIMA_INSTANCE=mine)"; code=$?
+if [ "$code" = 0 ] && [ "$(cat "$setup_log")" = "setup" ]; then ok "$t"; else oldbad "$t"; fi
+
+t="a later release (2.10.0) is asked with setup --which"
+out="$(macrun m42 FOX_BASE_URL="file://$mac/newrel")"; code=$?
+if [ "$code" = 0 ] && [ "$(tr '\n' ';' < "$setup_log")" = "setup --which;setup;" ] && grep -q "FoxByte is running" <<<"$out"; then ok "$t"; else oldbad "$t"; fi
+
 # An unknown FOX_LIMA is refused before anything is installed.
 p="$tmp/p20"; out="$(run "$p" FOX_LIMA=maybe)"; code=$?
 if [ "$code" != 0 ] && [ ! -e "$p/bin/fox" ] && grep -q "unknown FOX_LIMA" <<<"$out"; then

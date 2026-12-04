@@ -503,6 +503,28 @@ run_setup() {
 	fi
 }
 
+# setup_vm prints the VM `fox setup` would use, then "existing" or "new".
+#
+# The fox just installed is asked, so the installer keeps no list of its own of
+# the names setup looks for. But this script is newer than the releases it
+# installs, and through v2.2.1 fox has no `setup --which`: it ignores the flag
+# and sets everything up, unseen. Those are never asked; the names they look for
+# are fixed, so they are looked for here.
+setup_vm() {
+	case "$("$BINDIR/$CLI" version </dev/null 2>/dev/null | awk '{print $2}')" in
+		1.*|2.0|2.0.*|2.1|2.1.*|2.2|2.2.1) ;;
+		*) "$BINDIR/$CLI" setup --which </dev/null 2>/dev/null || true; return 0 ;;
+	esac
+	vms="$(limactl list --format '{{.Name}}' </dev/null 2>/dev/null || true)"
+	for vm in ${FOX_LIMA_INSTANCE:-fox oxyndb odb vectoradb vdb default}; do # legacy: retired instance names
+		if printf '%s\n' "$vms" | grep -Fqx -- "$vm"; then
+			echo "$vm existing"
+			return 0
+		fi
+	done
+	echo "${FOX_LIMA_INSTANCE:-fox} new"
+}
+
 # next_steps ends an install that leaves `fox setup` to the person.
 next_steps() {
 	cat <<EOF
@@ -536,10 +558,7 @@ Install it yourself, then finish with fox setup:
 		next_steps
 		exit 0
 	fi
-	# Which VM `fox setup` would use, and whether it is there already. Asked of
-	# the fox just installed, so the installer keeps no list of its own of the
-	# names setup looks for.
-	vm_line="$("$BINDIR/$CLI" setup --which 2>/dev/null || true)"
+	vm_line="$(setup_vm)"
 	vm_name="${vm_line% *}"
 	vm_state="${vm_line##* }"
 	if [ "$vm_state" = "existing" ] && [ "$vm_name" = "default" ] && [ -z "${FOX_LIMA_INSTANCE:-}" ]; then
