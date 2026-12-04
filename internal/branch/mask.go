@@ -474,6 +474,9 @@ type Masker struct {
 	// Step 5 (maskedbranch.go): a copy masked in place, cleaned, and
 	// verified; say is told each step.
 	MaskBranch func(name string, rec MaskedBranch, say func(string)) (MaskedBranchWork, error)
+	// Point 4.4 (lineage.go): the rules on columns built from masked ones made
+	// to match what reviewers confirmed. Returns the columns newly hidden.
+	Follow func(branch, actor string) ([]string, error)
 }
 
 var masker *Masker
@@ -603,6 +606,9 @@ type MaskStatus struct {
 	Definers []DefinerFunc `json:"definers"`
 	// Closed: what the guard took from masked accounts, and why (step 4).
 	Closed []MaskClosed `json:"closed"`
+	// Unhidden: vectors that seem to be built from a masked column, not hidden
+	// because no reviewer has said whether they are (point 4.4).
+	Unhidden []string `json:"unhidden"`
 }
 
 // MaskClosed is one object the guard on the paths around the masks closed to
@@ -678,7 +684,7 @@ func MaskingStatus(branchName string) (MaskStatus, error) {
 	}
 	st := MaskStatus{On: MaskOn(), Branch: branchName, Pending: []string{}, Rules: []MaskRule{}, Ready: []string{},
 		Accounts: MaskedAccounts(), Writes: requireMasker() == nil, Unmasks: []UnmaskGrant{}, Lookups: []Lookup{}, AuditOn: AuditOn(),
-		Definers: []DefinerFunc{}, Closed: []MaskClosed{}}
+		Definers: []DefinerFunc{}, Closed: []MaskClosed{}, Unhidden: []string{}}
 	for _, g := range UnmaskGrants() {
 		if g.Branch == branchName {
 			st.Unmasks = append(st.Unmasks, g)
@@ -697,6 +703,13 @@ func MaskingStatus(branchName string) (MaskStatus, error) {
 	st.Rules = rules
 	if ls, err := Lookups(branchName, 50); err == nil {
 		st.Lookups = ls
+	}
+	if len(rules) > 0 {
+		if rep, err := PersonalDataFindings(branchName); err == nil {
+			for _, f := range MaybeBuiltFromMasked(rep.Findings, rules) {
+				st.Unhidden = append(st.Unhidden, f.Where()+", from "+f.Source.String())
+			}
+		}
 	}
 	if d, c, err := maskPathFindings(branchName); err == nil {
 		st.Definers, st.Closed = d, c
@@ -783,12 +796,15 @@ type MaskColumn struct {
 	Name string `json:"name"`
 	Type string `json:"type"` // format_type
 	Key  bool   `json:"key"`  // in the primary key
+	// NotNull: a derived column masked in place (a masked branch) must hold
+	// something, so its mask is an empty value rather than NULL.
+	NotNull bool `json:"notNull"`
 }
 
 // MaskColumns reads a table's columns in order, and which are its key.
 func MaskColumns(name, schema, table string) ([]MaskColumn, error) {
 	out, err := QuerySQL(name, fmt.Sprintf(`SELECT coalesce(json_agg(json_build_object('name', a.attname, 'type', format_type(a.atttypid, a.atttypmod),
-    'key', coalesce(a.attnum = ANY (i.indkey), false)) ORDER BY a.attnum), '[]'::json)
+    'key', coalesce(a.attnum = ANY (i.indkey), false), 'notNull', a.attnotnull) ORDER BY a.attnum), '[]'::json)
   FROM pg_attribute a
   LEFT JOIN pg_index i ON i.indrelid = a.attrelid AND i.indisprimary
  WHERE a.attrelid = to_regclass(%s) AND a.attnum > 0 AND NOT a.attisdropped`, quoteLiteral(QuoteIdent(schema)+"."+QuoteIdent(table))))

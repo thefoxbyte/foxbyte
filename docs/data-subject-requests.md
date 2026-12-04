@@ -174,7 +174,16 @@ You record that decision once, per table, in the [DPDP inventory](dpdp-inventory
   the values are listed by key and left as they are: the row, and the rest of
   its text, belong to somebody else. Edit or keep each yourself, then record
   what was done (`fox dpdp erase mentions <request> --decided "…"`); the request
-  does not clear until you have.
+  does not clear until you have. A note whose text has an embedding says so:
+  build it again once you have edited the text.
+- **Embeddings, summaries and chunks of their text:** text can be partly
+  recovered from its embedding. A scan traces each vector to the text it seems
+  to be built from, and a reviewer confirms it (`fox pii mark <id> confirm`); a
+  reviewer says it of anything else, such as a summary (`fox pii source
+  public.summaries.text --from public.notes.body`). Confirmed, it is cleared
+  with the person's text. Where a vector cannot be empty and its row holds only
+  text, the row is deleted. The plan names every vector nobody has reviewed:
+  those are left.
 - **The vault:** an erasure request given an Aadhaar number deletes the
   vault's record of it, unless a law keeps the number, and finds the rows
   holding its reference key on every branch.

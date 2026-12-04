@@ -62,6 +62,9 @@ CREATE TABLE IF NOT EXISTS bb.pii_findings (
 ALTER TABLE bb.pii_findings ADD COLUMN IF NOT EXISTS decided_by text NOT NULL DEFAULT '';
 ALTER TABLE bb.pii_findings ADD COLUMN IF NOT EXISTS decided_at timestamptz;
 ALTER TABLE bb.pii_findings ADD COLUMN IF NOT EXISTS note text NOT NULL DEFAULT '';
+-- What a derived column (an embedding, a summary) was built from (point 4.4):
+-- {schema, table, columns, on: [{column, source}]}. Names, never a value.
+ALTER TABLE bb.pii_findings ADD COLUMN IF NOT EXISTS source jsonb;
 
 CREATE TABLE IF NOT EXISTS bb.pii_decisions (
   id         bigserial   PRIMARY KEY,

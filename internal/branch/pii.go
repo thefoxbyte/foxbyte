@@ -83,6 +83,9 @@ type PIIFinding struct {
 	DecidedBy string     `json:"decidedBy"`
 	DecidedAt *time.Time `json:"decidedAt"`
 	Note      string     `json:"note"`
+	// Source is what a derived column was built from (point 4.4); nil for
+	// every other category, and for a vector whose source is not known.
+	Source *PIISource `json:"source,omitempty"`
 }
 
 // PIIReport is what a branch's findings look like now: the latest scan, and
@@ -234,8 +237,9 @@ func readFindings(ctx context.Context, conn *pgx.Conn, where string, args ...any
 		decided = "decided_by, decided_at, note"
 	}
 	q := `SELECT id, schema_name, table_name, column_name, json_path, category, rule, confidence, why,
-			matched, sampled, state, first_scan, last_scan, last_seen, ` + decided + `
-		FROM bb.pii_findings`
+			matched, sampled, state, first_scan, last_scan, last_seen, ` + decided + `,
+			coalesce(to_jsonb(f)->>'source', '') -- by the row's JSON: a branch older than 4.4 has no such column
+		FROM bb.pii_findings f`
 	if where != "" {
 		q += " WHERE " + where
 	}
@@ -249,10 +253,16 @@ func readFindings(ctx context.Context, conn *pgx.Conn, where string, args ...any
 	out := []PIIFinding{}
 	for rows.Next() {
 		var f PIIFinding
+		var source string
 		if err := rows.Scan(&f.ID, &f.Schema, &f.Table, &f.Column, &f.Path, &f.Category, &f.Rule, &f.Confidence, &f.Why,
 			&f.Matched, &f.Sampled, &f.State, &f.FirstScan, &f.LastScan, &f.LastSeen,
-			&f.DecidedBy, &f.DecidedAt, &f.Note); err != nil {
+			&f.DecidedBy, &f.DecidedAt, &f.Note, &source); err != nil {
 			return nil, err
+		}
+		if source != "" {
+			if err := json.Unmarshal([]byte(source), &f.Source); err != nil {
+				return nil, err
+			}
 		}
 		out = append(out, f)
 	}
@@ -292,6 +302,10 @@ type PIIFindingDetail struct {
 	// Empty when the table was audited already, or nothing was confirmed.
 	AuditMarked    string `json:"auditMarked,omitempty"`
 	AuditMarkError string `json:"auditMarkError,omitempty"`
+	// A derived column is hidden from masked accounts where its source is
+	// masked (point 4.4): what this decision hid, or why it could not.
+	Hidden    []string `json:"hidden,omitempty"`
+	HideError string   `json:"hideError,omitempty"`
 }
 
 // PIISample is one value from a finding's location, masked before it left
@@ -353,7 +367,16 @@ func MarkPersonalData(name string, id int64, state, note, actor string) (PIIFind
 	if err := markPII(name, id, state, note, actor); err != nil {
 		return PIIFindingDetail{}, err
 	}
+	return decidedFinding(name, id, state, actor)
+}
+
+// decidedFinding is a finding just decided, with what follows from it done:
+// its table marked for the audit log, and a derived column's masks.
+func decidedFinding(name string, id int64, state, actor string) (PIIFindingDetail, error) {
 	d, err := PersonalDataFinding(name, id)
+	if err == nil {
+		followMasks(name, actor, &d)
+	}
 	if err == nil && state == PIIConfirmed && autoMarkPII != nil {
 		// The decision stands either way: a mark that failed is said, and
 		// `fox audit-log table --personal-data` makes it later.
@@ -458,6 +481,9 @@ func (r PIIReport) Summary() string {
 // and what kind, and what was decided. A location and a category, never a value.
 func (f PIIFinding) MarkSummary() string {
 	s := fmt.Sprintf("finding %d (%s, %s): %s", f.ID, f.Where(), f.Category, f.State)
+	if f.Source != nil {
+		s += ", built from " + f.Source.String()
+	}
 	if f.Note != "" {
 		s += " with a note"
 	}

@@ -6,6 +6,7 @@ package pii
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -53,6 +54,28 @@ func mark(name string, id int64, state, note, actor string) error {
 		return err
 	}
 	defer tx.Rollback(context.Background())
+	var category string
+	var source *string
+	err = tx.QueryRow(ctx, "SELECT category, source::text FROM bb.pii_findings WHERE id = $1", id).Scan(&category, &source)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return branch.ErrNoFinding
+	}
+	if err != nil {
+		return err
+	}
+	decision := note
+	if Category(category) == Derived && state == branch.PIIConfirmed {
+		// Confirming says what it was built from, which is what an erasure
+		// and the masks follow (4.4).
+		if source == nil {
+			return fmt.Errorf("%w: what this vector was built from could not be traced, so say what it was, or reject it if it was not personal data", branch.ErrInvalidRequest)
+		}
+		var src branch.PIISource
+		if err := json.Unmarshal([]byte(*source), &src); err != nil {
+			return err
+		}
+		decision = sourceNote(&src, note)
+	}
 	tag, err := tx.Exec(ctx, `UPDATE bb.pii_findings
 		SET state = $1, decided_by = $2, decided_at = now(), note = $3 WHERE id = $4`, state, actor, note, id)
 	if err != nil {
@@ -62,7 +85,7 @@ func mark(name string, id int64, state, note, actor string) error {
 		return branch.ErrNoFinding
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO bb.pii_decisions (finding_id, state, actor, note) VALUES ($1, $2, $3, $4)`,
-		id, state, actor, note); err != nil {
+		id, state, actor, decision); err != nil {
 		return err
 	}
 	if err := followInventory(ctx, tx, id, state, actor); err != nil {
@@ -220,7 +243,7 @@ func recogniserFor(c Category) func(string) bool {
 	if c == Child {
 		return minor
 	}
-	if c == FreeText {
+	if c == FreeText || c == Derived {
 		return func(v string) bool { return isText(v) && len(mentions(v)) > 0 }
 	}
 	for _, r := range recognisers {
@@ -239,6 +262,9 @@ func recogniserFor(c Category) func(string) bool {
 func Mask(c Category, v string) string {
 	if c == FreeText {
 		return MaskText(v)
+	}
+	if c == Derived {
+		return MaskDerived(v)
 	}
 	if len([]rune(v)) > longest {
 		v = string([]rune(v)[:longest]) + "…"

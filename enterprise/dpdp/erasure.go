@@ -546,7 +546,7 @@ func (s *state) follow() error {
 			continue
 		}
 		parent := s.tables[st.k]
-		for _, fk := range parent.rel.inbound {
+		for _, fk := range s.inbound(parent.rel) {
 			if fk.child == st.k {
 				n, err := s.countSelf(parent, fk, st.ids)
 				if err != nil {
@@ -572,6 +572,9 @@ func (s *state) follow() error {
 			if child.depth == 0 && !hasMatched(child) {
 				child.depth = st.depth + 1
 				child.why = fmt.Sprintf("refers to %s (%s)", st.k, fk.name)
+				if fk.delType == builtFrom {
+					child.why = fmt.Sprintf("its %s: %s", fk.name, st.k)
+				}
 			}
 			if len(child.order) > before {
 				queue = append(queue, step{fk.child, append([]rowID(nil), child.order[before:]...), st.depth + 1})
@@ -794,6 +797,7 @@ func (s *state) decide(k tkey, events map[string]string) (*decided, error) {
 	}
 	sort.Strings(cols)
 	kept := 0
+	var full []string // derived columns that cannot be empty (4.4)
 	for _, c := range cols {
 		if ce := e.columns[c]; ce != nil && ce.Keep.Reason == "law" {
 			x := exception(ce, c, events)
@@ -849,12 +853,28 @@ func (s *state) decide(k tkey, events map[string]string) (*decided, error) {
 		case info.hasDefault:
 			col.To = "DEFAULT"
 			d.sets = append(d.sets, setCol{col: c, expr: "DEFAULT"})
+		case isDerived(e.confirm[c]) && onlyText(e.confirm):
+			full = append(full, c)
+			continue
 		default:
 			d.problems = append(d.problems, fmt.Sprintf("%s is NOT NULL with no default, so it cannot be cleared: set the table's action to delete "+
 				"(fox dpdp set %s --on-erasure delete …), or give it a placeholder on its own entry (fox dpdp set %s.%s --clear-to '…' …)",
 				c, k, k, c))
 		}
 		d.columns = append(d.columns, col)
+	}
+	if len(full) > 0 && d.act == branch.ErasureActClear {
+		if kept == 0 {
+			// The row is a piece of their text and what was built from it, and
+			// what was built cannot be emptied: the row goes.
+			d.act = branch.ErasureActDelete
+			d.notes = append(d.notes, strings.Join(full, ", ")+" was built from their data and cannot be empty, so the row is deleted: it holds nothing else of theirs.")
+		} else {
+			for _, c := range full {
+				d.problems = append(d.problems, fmt.Sprintf("%s was built from their data, is NOT NULL with no default, so it cannot be cleared, and a column here is kept under a law, "+
+					"so the row cannot be deleted: give it a placeholder on its own entry (fox dpdp set %s.%s --clear-to '…' …)", c, k, c))
+			}
+		}
 	}
 	if d.act == branch.ErasureActDelete && kept > 0 {
 		d.act = branch.ErasureActClear
@@ -960,7 +980,7 @@ func (s *state) settle(ds map[tkey]*decided) {
 				switch {
 				case r.fate == branch.ErasureActKeptLaw && l.fk.delType == 'c':
 					what = ", and are kept under a law, which the delete would take with them (CASCADE)"
-				case l.fk.delType != 'c' && l.fk.delType != 'n' && l.fk.delType != 'd':
+				case l.fk.delType != 'c' && l.fk.delType != 'n' && l.fk.delType != 'd' && l.fk.delType != builtFrom:
 					what = ", which refuses a delete (RESTRICT or NO ACTION)"
 				default:
 					continue
@@ -1068,7 +1088,15 @@ func build(ctx context.Context, tx pgx.Tx, name string, ms matchSet, refs []bran
 		if st.only != "" && k.String() != st.only && (d.act == branch.ErasureActClear || d.act == branch.ErasureActDelete) {
 			// Rows linked to the ones a retention run erases are another
 			// table's: its own retention applies to them. A foreign key's
-			// cascade still takes what it takes (settle).
+			// cascade still takes what it takes (settle). What was built from
+			// those rows goes with them: it is the same data (4.4).
+			if cols := st.derivedFrom(k, st.only); len(cols) > 0 {
+				if d.act == branch.ErasureActDelete && onlyText(st.entriesOf(k).confirm) || d.act == branch.ErasureActClear && d.keepOnly(cols) {
+					d.notes = append(d.notes, strings.Join(cols, ", ")+" was built from rows of "+st.only+" past their retention, and goes with them.")
+					ds[k] = d
+					continue
+				}
+			}
 			d.act, d.columns, d.sets, d.paths = branch.ErasureActKeep, nil, nil, map[string][]string{}
 			d.problems = filterClearProblems(d.problems)
 			d.notes = append(d.notes, "Linked to rows of "+st.only+" past their retention; this table's own retention applies to it.")
@@ -1165,6 +1193,10 @@ func build(ctx context.Context, tx pgx.Tx, name string, ms matchSet, refs []bran
 
 	if !bo.noText {
 		plan.Mentions, plan.TextSearched = st.mentions(ds)
+	}
+	if plan.Lineage = st.lineage(); plan.Lineage != nil && len(plan.Lineage.Undecided) > 0 {
+		st.limits = append(st.limits, fmt.Sprintf("%d vector(s) nobody has reviewed were not erased, and can hold what the person's text said: %s. Confirm or reject each first (fox pii --state suggested).",
+			len(plan.Lineage.Undecided), strings.Join(plan.Lineage.Undecided, ", ")))
 	}
 
 	plan.Limits = append(st.limits,
@@ -1391,7 +1423,7 @@ func erasureApply(name string, a branch.ErasureApply) (branch.ErasurePlan, strin
 		return plan, fp, res, fmt.Errorf("%w: a table has a problem", branch.ErrErasureBlocked)
 	}
 	res = branch.ErasureResult{Applied: time.Now().UTC(), By: a.Actor, Tables: []branch.ErasureDone{}, Rewrites: []branch.ErasureRewrite{}, Notes: []string{},
-		Mentions: plan.Mentions, TextSearched: plan.TextSearched}
+		Mentions: plan.Mentions, TextSearched: plan.TextSearched, Lineage: plan.Lineage}
 	names, err := relNames(ctx, tx, st)
 	if err != nil {
 		return plan, fp, res, err

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"strconv"
+	"strings"
 	"text/tabwriter"
 
 	"github.com/thefoxbyte/foxbyte/internal/auth"
@@ -24,6 +25,8 @@ import (
 //	fox pii samples <id> [--branch b] [--n 5] [--json]          masked samples to decide by (Enterprise)
 //	fox pii mark <id> confirm|reject|reopen [--note "…"] [--branch b]
 //	                                                            decide (Enterprise)
+//	fox pii source <schema.table.column> --from <schema.table.column>[,…] [--on column=source] [--note "…"] [--branch b]
+//	                                                            say what an embedding, summary or chunk was built from (4.4, Enterprise)
 //	fox pii unclassified [--branch b] [--json]                  what appeared since the first scan, not reviewed (4.7)
 //	fox pii accept <column-id> [--note "…"] [--branch b]        a new column or path holds nothing to classify (Enterprise)
 //
@@ -36,7 +39,7 @@ func piiCmd(args []string) {
 	if b == "" {
 		b = "main"
 	}
-	ps := positionals(args, "--branch", "--sample", "--state", "--n", "--note", "--table-timeout", "--person", "--column", "--limit", "--source")
+	ps := positionals(args, "--branch", "--sample", "--state", "--n", "--note", "--table-timeout", "--person", "--column", "--limit", "--source", "--from", "--on")
 	sub := "findings"
 	if len(ps) > 0 {
 		sub = ps[0]
@@ -167,18 +170,61 @@ func piiCmd(args []string) {
 			}
 			s.Close()
 		}
-		fmt.Printf("Finding %d, %s (%s): %s.\n", d.Finding.ID, d.Finding.Where(), d.Finding.Category, d.Finding.State)
-		if d.AuditMarked != "" {
-			fmt.Printf("%s now has its writes audited, by every login: it holds confirmed personal data.\n", d.AuditMarked)
+		printDecided(d, b)
+	case "source":
+		requireFeature(edition.PersonalData)
+		if len(ps) < 2 || optValue(args, "--from") == "" {
+			usagePII()
 		}
-		if d.AuditMarkError != "" {
-			fmt.Fprintf(os.Stderr, "note: its table could not be marked for the audit log (%s); `%s audit-log table --personal-data --branch %s` marks it later.\n",
-				d.AuditMarkError, brand.CLI, b)
+		decl := branch.SourceDecl{Column: ps[1], Note: optValue(args, "--note")}
+		for _, f := range strings.Split(optValue(args, "--from"), ",") {
+			decl.From = append(decl.From, strings.TrimSpace(f))
 		}
+		if v := optValue(args, "--on"); v != "" {
+			for _, j := range strings.Split(v, ",") {
+				c, s, ok := strings.Cut(j, "=")
+				if !ok {
+					must(fmt.Errorf("--on is column=source-column (note_id=id), not %q", j))
+				}
+				decl.On = append(decl.On, branch.PIIJoin{Column: strings.TrimSpace(c), Source: strings.TrimSpace(s)})
+			}
+		}
+		me := cliActor()
+		d, err := branch.DeclarePersonalDataSource(b, decl, me)
+		must(err)
+		if s := historyStore(); s != nil {
+			s.Audit(auth.EvPersonalDataMarked, me, b, "", d.Finding.MarkSummary())
+			if d.AuditMarked != "" {
+				s.Audit(auth.EvAuditMarked, me, b, "", "auditing writes of "+d.AuditMarked)
+			}
+			s.Close()
+		}
+		printDecided(d, b)
 	case "aadhaar":
 		aadhaarCmd(args, b, ps[1:])
 	default:
 		usagePII()
+	}
+}
+
+// printDecided says what a decision was, and what followed from it.
+func printDecided(d branch.PIIFindingDetail, b string) {
+	fmt.Printf("Finding %d, %s (%s): %s.\n", d.Finding.ID, d.Finding.Where(), d.Finding.Category, d.Finding.State)
+	if d.Finding.Source != nil && d.Finding.State == branch.PIIConfirmed {
+		fmt.Printf("Built from %s: erased with it, and hidden where it is masked.\n", d.Finding.Source)
+	}
+	if len(d.Hidden) > 0 {
+		fmt.Printf("Hidden from masked accounts now: %s.\n", strings.Join(d.Hidden, ", "))
+	}
+	if d.HideError != "" {
+		fmt.Fprintf(os.Stderr, "WARNING: it is built from a masked column and could not be hidden, so masked accounts still read it: %s\n", d.HideError)
+	}
+	if d.AuditMarked != "" {
+		fmt.Printf("%s now has its writes audited, by every login: it holds confirmed personal data.\n", d.AuditMarked)
+	}
+	if d.AuditMarkError != "" {
+		fmt.Fprintf(os.Stderr, "note: its table could not be marked for the audit log (%s); `%s audit-log table --personal-data --branch %s` marks it later.\n",
+			d.AuditMarkError, brand.CLI, b)
 	}
 }
 
@@ -188,6 +234,7 @@ func usagePII() {
 		"       %[1]s pii show <id> [--branch b] [--json]\n"+
 		"       %[1]s pii samples <id> [--branch b] [--n 5] [--json]\n"+
 		"       %[1]s pii mark <id> confirm|reject|reopen [--note \"…\"] [--branch b]\n"+
+		"       %[1]s pii source <schema.table.column> --from <schema.table.column>[,…] [--on column=source] [--note \"…\"] [--branch b]\n"+
 		"       %[1]s pii unclassified [--branch b] [--json]\n"+
 		"       %[1]s pii accept <column-id> [--note \"…\"] [--branch b]\n"+
 		"       %[1]s pii aadhaar run [--branch b] [--table-timeout 5m] [--logs] [--json]\n"+
@@ -213,6 +260,9 @@ func printFinding(w io.Writer, d branch.PIIFindingDetail) {
 	f := d.Finding
 	fmt.Fprintf(w, "Finding %d: %s\n  what        %s, %s confidence, found by %s\n  why         %s\n  state       %s\n",
 		f.ID, f.Where(), f.Category, f.Confidence, f.Rule, f.Why, f.State)
+	if f.Source != nil {
+		fmt.Fprintf(w, "  built from  %s\n", f.Source)
+	}
 	if len(d.Decisions) == 0 {
 		fmt.Fprintln(w, "  decisions   none yet")
 		return

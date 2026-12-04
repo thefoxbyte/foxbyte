@@ -547,7 +547,11 @@ export type PIIFinding = {
   decidedBy?: string
   decidedAt?: string | null
   note?: string
+  source?: PIISource // what a derived column was built from (4.4)
 }
+// What an embedding, a summary or a chunk was built from (point 4.4): columns
+// of one table; on, how its row names theirs, when they are in two tables.
+export type PIISource = { schema: string; table: string; columns: string[]; on?: { column: string; source: string }[] }
 export type PersonalData = {
   branch: string
   scan: PIIScan | null
@@ -565,12 +569,14 @@ export const scanPersonalData = (branch: string, sample?: number, newOnly?: bool
 export type PIIDecision = { id: number; state: PIIFinding['state']; actor: string; note: string; at: string }
 // auditMarked: confirming the finding marked its table for the audit log (F6
 // step 6, Enterprise); auditMarkError: why it could not.
-export type PIIFindingDetail = { finding: PIIFinding; decisions: PIIDecision[] | null; auditMarked?: string; auditMarkError?: string }
+export type PIIFindingDetail = { finding: PIIFinding; decisions: PIIDecision[] | null; auditMarked?: string; auditMarkError?: string; hidden?: string[]; hideError?: string }
 export type PIISamples = { finding: PIIFinding; samples: { masked: string; matches: boolean }[] | null; read: number; as: string }
 const findingURL = (branch: string, id: number) => `${API}/api/branches/${branch}/personal-data/findings/${id}`
 export const getFinding = (branch: string, id: number) => req('GET', findingURL(branch, id)) as Promise<PIIFindingDetail>
 export const markFinding = (branch: string, id: number, state: PIIFinding['state'], note: string) =>
   req('POST', `${findingURL(branch, id)}/mark`, { state, note }) as Promise<PIIFindingDetail>
+export const declareSource = (branch: string, column: string, from: string[], on: { column: string; source: string }[]) =>
+  req('POST', `${API}/api/branches/${branch}/personal-data/sources`, { column, from, on }) as Promise<PIIFindingDetail>
 export const getSamples = (branch: string, id: number, n = 5) =>
   req('GET', `${findingURL(branch, id)}/samples?n=${n}`) as Promise<PIISamples>
 
@@ -1274,6 +1280,7 @@ export type ErasurePlan = {
 export type ErasureMention = {
   schema: string; table: string; column: string; path?: string
   rows: number; keyColumns?: string[]; keys?: unknown[][]; note?: string
+  rebuild?: string[] // built from this text: built again once it is edited (4.4)
 }
 // What the install keeps of the person beside the branches (F4 step 3b).
 export type ErasureCopies = {
@@ -1533,6 +1540,7 @@ export type MaskStatus = {
   // The paths around the masks (step 4): definer functions that can return
   // real values to a masked caller, and what the guard closed to masked accounts.
   definers?: { function: string; owner: string; tables: string[] }[]
+  unhidden?: string[] // vectors that seem built from a masked column, not reviewed (4.4)
   closed?: { relation: string; kind: 'reads' | 'refs'; privs: string; at: string }[]
 }
 export type MaskPlace = { schema: string; table: string; column: string; path?: string }

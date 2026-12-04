@@ -411,6 +411,7 @@ fox history --search orders                 # find one; then: fox history run <i
 fox schema                                  # what a branch holds; fox schema orders [--ddl] for one, with its CREATE script
 fox track orders                            # keep created_at, updated_at and last_modified_by on every row
 fox pii scan                                # where personal data is (Aadhaar, PAN, mobile, card…); never the values (Enterprise)
+fox pii source docs.embedding --from docs.body  # what a vector, chunk or summary was built from: masked and erased with it
 ```
 
 Connect any Postgres client through the gateway — the **database name is the

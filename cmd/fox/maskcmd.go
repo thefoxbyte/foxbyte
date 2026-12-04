@@ -111,6 +111,9 @@ func printMaskStatus(st branch.MaskStatus) {
 	if len(st.Rules) == 0 {
 		fmt.Printf("  none: %s mask rule <table.column> sets one on a confirmed finding\n", brand.CLI)
 	}
+	for _, u := range st.Unhidden {
+		fmt.Printf("  NOT HIDDEN: %s, which is masked: confirm or reject that finding (%s pii --state suggested --branch %s)\n", u, brand.CLI, st.Branch)
+	}
 	fmt.Printf("\nMasked accounts (%d), on every branch, their own included\n", len(st.Accounts))
 	for _, a := range st.Accounts {
 		fmt.Printf("  %-40s by %s at %s\n", a.Email, a.By, a.At)

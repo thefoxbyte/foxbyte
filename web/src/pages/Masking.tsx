@@ -228,7 +228,8 @@ export default function Masking() {
   const ruleTables = [...new Set((st?.rules ?? []).map(r => `${r.schema}.${r.table}`))]
   const domainOf = (t: string) => keys?.keys.find(k => k.tables.some(x => x.branch === branch && `${x.schema}.${x.table}` === t))?.domain ?? 'default'
   const ready = new Set(st?.ready ?? [])
-  const open = confirmed.filter(f => !ruled.has(key({ schema: f.schema, table: f.table, column: f.column, path: f.path || undefined })))
+  // A derived column has no rule of its own to set: it follows its source's (4.4).
+  const open = confirmed.filter(f => f.category !== 'derived' && !ruled.has(key({ schema: f.schema, table: f.table, column: f.column, path: f.path || undefined })))
 
   return (
     <div className="fade-up masking">
@@ -278,13 +279,22 @@ export default function Masking() {
                     <td>{r.category}</td>
                     <td>{ready.has(viewOf(r)) ? 'made' : <span style={{ color: WARN }}>not made: masked accounts are refused the table</span>}</td>
                     <td className="muted" style={{ fontSize: 13 }}>{r.by}, {new Date(r.at).toLocaleString()}</td>
-                    <td>{setting && <button className="ghost" onClick={() => drop(r)}>Take off…</button>}</td>
+                    <td>{r.category === 'derived' ? <span className="muted" style={{ fontSize: 13 }}>follows what it was built from</span>
+                      : setting && <button className="ghost" onClick={() => drop(r)}>Take off…</button>}</td>
                   </tr>
                 ))}
                 {st.rules.length === 0 && <tr><td colSpan={6} className="muted">No rules on {st.branch}.</td></tr>}
               </tbody>
             </table>
           </div>
+
+          {(st.unhidden ?? []).length > 0 && (
+            <div className="panel" style={{ marginTop: 12 }} data-testid="unhidden">
+              <p style={{ margin: 0, color: WARN }}>Masked accounts can still read these vectors, which seem to be built from masked text:</p>
+              <ul style={{ margin: '6px 0' }}>{st.unhidden!.map(u => <li key={u}><code>{u}</code></li>)}</ul>
+              <p className="muted" style={{ margin: 0, fontSize: 13 }}>Confirm each on the Personal data page and it is hidden; reject it if it was built from something else.</p>
+            </div>
+          )}
 
           <h2 style={{ marginTop: 18 }}>Confirmed personal data without a rule</h2>
           <p className="muted" style={{ marginTop: -4, fontSize: 13 }}>

@@ -144,6 +144,9 @@ type ErasurePlan struct {
 	// is how many places of text were searched.
 	Mentions     []ErasureMention `json:"mentions,omitempty"`
 	TextSearched int              `json:"textSearched,omitempty"`
+	// Lineage is what was built from other data (point 4.4); nil when no
+	// scan or reviewer has found any.
+	Lineage *ErasureLineage `json:"lineage,omitempty"`
 }
 
 // ErasureMention is a place whose text mentions the person, in rows the plan
@@ -156,8 +159,18 @@ type ErasureMention struct {
 	Rows       int               `json:"rows"`
 	KeyColumns []string          `json:"keyColumns,omitempty"`
 	Keys       []json.RawMessage `json:"keys,omitempty"` // the first ErasureMentionKeys of them
+	// Rebuild is the columns built from this text (an embedding of it): who
+	// edits the text builds them again, or they still say what it said.
+	Rebuild []string `json:"rebuild,omitempty"`
 	// Note is why a place was not searched.
 	Note string `json:"note,omitempty"`
+}
+
+// ErasureLineage is the branch's derived data, by column: built from a source
+// a reviewer confirmed, and so erased with it, or not decided, and so left.
+type ErasureLineage struct {
+	Traced    []string `json:"traced,omitempty"`
+	Undecided []string `json:"undecided,omitempty"`
 }
 
 // ErasureMentionKeys is how many rows' keys a mention lists.
@@ -279,8 +292,11 @@ type ErasureResult struct {
 	// main's result, for every branch.
 	Mentions     []ErasureMention `json:"mentions,omitempty"`
 	TextSearched int              `json:"textSearched,omitempty"`
-	Decided      *ErasureDecided  `json:"decided,omitempty"`
-	Notes        []string         `json:"notes"`
+	// Lineage is what was built from other data (point 4.4); nil when no
+	// scan or reviewer has found any.
+	Lineage *ErasureLineage `json:"lineage,omitempty"`
+	Decided *ErasureDecided `json:"decided,omitempty"`
+	Notes   []string        `json:"notes"`
 }
 
 // ErasureDecided is a person's record of what was done about the rows whose

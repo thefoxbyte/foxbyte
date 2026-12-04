@@ -189,7 +189,25 @@ func scan(name string, o branch.PIIScanOptions) (branch.PIIScan, error) {
 		}
 	}
 
-	s.Limits = limits(o.Sample, sawSampled, js)
+	// What each vector was built from (4.4), from the schema and what was
+	// found, by this scan or an earlier one, at its source.
+	fks, err := foreignKeys(ctx, conn)
+	if err != nil {
+		return s, fmt.Errorf("reading the foreign keys: %w", err)
+	}
+	holds, err := earlier(ctx, conn)
+	if err != nil {
+		return s, fmt.Errorf("reading the findings: %w", err)
+	}
+	for _, f := range all {
+		k := [3]string{f.t.schema, f.t.name, f.col}
+		if holds[k] != FreeText {
+			holds[k] = f.sig.Category
+		}
+	}
+	vectors := traceVectors(tables, fks, func(schema, table, col string) Category { return holds[[3]string{schema, table, col}] })
+
+	s.Limits = append(limits(o.Sample, sawSampled, js), lineageLimits(vectors)...)
 	if unchanged > 0 {
 		s.Limits = append(s.Limits, fmt.Sprintf("A scan of what is new: %d table(s) with no column a scan had not seen were not read again, so a value added to an existing column there is not looked for.", unchanged))
 	}
@@ -225,6 +243,9 @@ func scan(name string, o branch.PIIScanOptions) (branch.PIIScan, error) {
 			f.sig.Matched, f.sig.Sampled, s.ID, f.path); err != nil {
 			return s, fmt.Errorf("recording a finding: %w", err)
 		}
+	}
+	if err := recordLineage(ctx, tx, vectors, s.ID); err != nil {
+		return s, fmt.Errorf("recording what the vectors were built from: %w", err)
 	}
 	if err := record(ctx, tx, seen, s.ID, baseline); err != nil {
 		return s, fmt.Errorf("recording the inventory: %w", err)
