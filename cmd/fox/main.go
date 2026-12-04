@@ -8,7 +8,6 @@ package main
 
 import (
 	"bufio"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/thefoxbyte/foxbyte/internal/brand"
@@ -301,8 +300,12 @@ Migration:
                        Continuous logical replication from a Postgres source
                        (initial copy + streaming) for zero-downtime cutover
   import-cutover <name>  Stop replication for a --continuous instance, keeping its data
-  pipeline run <spec.json> [--as <name>]  Run an ETL pipeline (extract → land raw →
-                       SQL transform models → data-quality tests) into a fresh instance
+  pipeline run <spec.json> [--as <name>] [--rebuild] [--compare-keys]
+                       Run an ETL pipeline (extract → land raw → SQL transform models →
+                       data-quality tests). With an incremental table or model the
+                       branch is kept: snapshotted, then only what changed is merged
+  pipeline runs <name> [--json]  A kept pipeline branch's runs: counts, watermarks
+  pipeline rollback <name> [--to <run>] [--yes]  Put it back as it was before a run
 
 High availability:
   ha enable            Provision a hot standby streaming from main
@@ -795,39 +798,6 @@ func importCmd(args []string) {
 	}
 	_, err := branch.Import(source, target)
 	must(err)
-}
-
-// pipelineCmd handles `fox pipeline run <spec.json> [--as <instance>]`: an ETL
-// pipeline (extract → land raw → SQL transforms → tests) into a fresh instance.
-func pipelineCmd(args []string) {
-	if len(args) < 2 || args[0] != "run" {
-		fmt.Println("usage: fox pipeline run <spec.json> [--as <instance>]")
-		os.Exit(2)
-	}
-	specPath, target := args[1], ""
-	for i := 2; i < len(args); i++ {
-		if args[i] == "--as" && i+1 < len(args) {
-			target, i = args[i+1], i+1
-		}
-	}
-	b, err := os.ReadFile(specPath)
-	must(err)
-	var spec branch.PipelineSpec
-	must(json.Unmarshal(b, &spec))
-	if target == "" {
-		target = "pl-" + strings.TrimSuffix(filepath.Base(specPath), filepath.Ext(specPath))
-	}
-	must(branch.CheckNewName(target))
-	// A run deletes and re-creates its target. A branch an account owns is not
-	// this command's to replace; deleting it first is a decision made out loud.
-	if branch.Exists(target) && accountOwnsBranch(target) {
-		must(fmt.Errorf("the branch %q belongs to an account: delete it first, or choose another name with --as", target))
-	}
-	res, err := branch.RunPipeline(&branch.Progress{Log: os.Stdout}, spec, target)
-	must(err)
-	if res.Failed {
-		os.Exit(1)
-	}
 }
 
 // ledgerCmd handles `fox ledger [branch] [--limit N]` and

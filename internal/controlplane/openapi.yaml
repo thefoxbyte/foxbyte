@@ -2509,8 +2509,46 @@ paths:
     post:
       tags: [pipelines]
       summary: Run a pipeline (streams logs via SSE).
-      parameters: [{ $ref: "#/components/parameters/Id" }]
+      description: >-
+        A pipeline with an incremental table or model keeps its branch: the first run lands
+        the whole source, and each run after it snapshots the branch and merges only what
+        changed. The done event carries the run's number, its snapshot and its counts.
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { name: rebuild, in: query, schema: { type: string, enum: ["1"] }, description: Make the branch again from the whole source; its snapshots go with it. }
+        - { name: compare, in: query, schema: { type: string, enum: ["1"] }, description: Compare every incremental table's keys with the source's this run. }
       responses: { "200": { description: Started }, "401": { $ref: "#/components/responses/Unauthorized" } }
+
+  /api/pipelines/{id}/history:
+    get:
+      tags: [pipelines]
+      summary: A kept pipeline branch's runs, counts and watermarks.
+      description: >-
+        Read from the branch itself, where each run records what it inserted, updated,
+        deleted and left unchanged in every table and model, in the transactions that did it.
+        Empty for a pipeline whose branch is made again each run.
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses: { "200": { description: OK }, "401": { $ref: "#/components/responses/Unauthorized" }, "404": { description: No such pipeline. } }
+
+  /api/pipelines/{id}/rollback:
+    post:
+      tags: [pipelines]
+      summary: Put a kept pipeline branch back as it was before a run.
+      description: >-
+        Undoes that run and every one after it, from the snapshot taken before it: rows,
+        watermarks and history. The Blackbox's anchors over the runs undone are set aside
+        with the ledger they prove. Recorded in the security log.
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { run: { type: integer, description: "The run to undo, with those after it; 0 or none: the latest that can be." } } }
+      responses:
+        "200": { description: Rolled back. }
+        "400": { description: The branch is not one kept between runs, or a branch was made from it since. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { description: No such pipeline. }
+        "409": { description: No snapshot from before that run, or the branch is not this pipeline's. }
 
   /api/keys:
     get:

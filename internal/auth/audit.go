@@ -142,6 +142,9 @@ const (
 	// Row tracking (points 5 and 6) turned on or off for a table, or for new
 	// tables: who decided, on which branch.
 	EvTrackingChanged = "tracking.changed"
+	// A kept pipeline branch put back as it was before a run (point 2.2):
+	// which branch, to before which run, and the anchors set aside.
+	EvPipelineRolledBack = "pipeline.rolled-back"
 	// A branch scanned for personal data (point 4.1): who, and how much it
 	// covered. Never a value: the scan keeps none.
 	EvPersonalDataScanned = "personal-data.scanned"

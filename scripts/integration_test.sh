@@ -6457,6 +6457,157 @@ assert_eq "its outcome for derived data is met, naming what was traced and what 
   "$($S dpdp erase status "$EID" --json 2>/dev/null | hjson "o=d.get('outcomes', d); o=o.get('outcomes', o) if isinstance(o, dict) else o; x=[y for y in o if y['key']=='derived'][0]; print(x['state'], any('el_chunks.part, built from public.el_notes.body' in e for e in x['evidence']), 'nobody declared' in x['evidence'][-1])")" "met True True"
 ELOFF
 
+echo "### 11bp. incremental pipelines: a watermark, merged by key, snapshotted and rolled back; counts per run (points 2.2, 2.4)"
+# Synthetic data only. A Postgres source with an incremental table (soft
+# deletes, keys compared every third run), a full one and one with no key; a
+# MySQL 8 source; a MongoDB source. Each run's counts are checked exactly.
+ELIMG="$(sudo docker inspect -f '{{.Config.Image}}' pg-main)"
+for c in elsrc elmy elmongo; do sudo docker rm -fv "$c" >/dev/null 2>&1; done
+for b in elinc elmyb elmgb elapi; do $S branch delete "$b" >/dev/null 2>&1; done
+sudo docker run -d --name elsrc --network "$DB_NETWORK" -e POSTGRES_PASSWORD=srcpw "$ELIMG" >/dev/null
+sudo docker run -d --name elmy --network "$DB_NETWORK" -e MYSQL_ROOT_PASSWORD=srcpw -e MYSQL_DATABASE=shop mysql:8 >/dev/null 2>&1
+sudo docker run -d --name elmongo --network "$DB_NETWORK" mongo:7 >/dev/null 2>&1
+for i in $(seq 1 60); do sudo docker exec elsrc pg_isready -h 127.0.0.1 -U postgres -q && break; sleep 1; done
+es() { sudo docker exec elsrc psql -U postgres -h 127.0.0.1 -q -tAc "$1"; }
+es "CREATE TABLE orders (id int PRIMARY KEY, email text, total numeric NOT NULL, updated_at timestamptz NOT NULL, deleted_at timestamptz);
+  CREATE TABLE regions (id int PRIMARY KEY, name text);
+  CREATE TABLE notes (body text);
+  INSERT INTO orders VALUES (1, 'el.buyer@example.in', 10, '2026-01-01', NULL), (2, 'b@example.in', 20, '2026-01-02', NULL), (3, 'c@example.in', 30, '2026-01-03', NULL);
+  INSERT INTO regions VALUES (1, 'north'), (2, 'south');
+  INSERT INTO notes VALUES ('one'), ('two')"
+cat > /tmp/elinc.json <<'JSON'
+{"source":"postgresql://postgres:srcpw@elsrc:5432/postgres","keep_snapshots":2,
+ "tables":{"orders":{"mode":"incremental","watermark":"updated_at","soft_delete":"deleted_at","compare_keys":3}},
+ "models":[{"name":"order_totals","materialized":"incremental","unique_key":["id"],"deletes_from":"orders",
+            "sql":"SELECT id, total * 2 AS doubled FROM {{ changed('orders') }}"},
+           {"name":"n_orders","sql":"SELECT count(*) AS n FROM {{ source('orders') }}"}],
+ "tests":[{"type":"not_null","model":"order_totals","column":"doubled"}]}
+JSON
+ER() { $S pipeline runs elinc --json; }
+cnt() { ER | python3 -c 'import sys,json; d=json.load(sys.stdin); r=d["runs"][0]; print(" ".join("%s:%s:%d/%d/%d/%d" % (c["name"], c["mode"], c["inserted"], c["updated"], c["deleted"], c["unchanged"]) for c in r["counts"]))'; }
+OUT="$($S pipeline run /tmp/elinc.json --as elinc 2>&1)"; RC=$?
+assert_eq "the first run lands the whole source, keeps the branch, and records the watermark it read" \
+  "$RC|$(pg pg-elinc 'SELECT count(*) FROM raw.orders')|$(pg pg-elinc 'SELECT id, mode, status FROM fox_pipeline.runs')|$(pg pg-elinc "SELECT watermark FROM fox_pipeline.tables WHERE name = 'orders'")|$(pg pg-elinc 'SELECT sum(doubled) FROM order_totals')" \
+  "0|3|1|first|success|2026-01-03 00:00:00+00|120"
+[ "$RC" = 0 ] || { echo "--- what it said ---"; tail -15 <<<"$OUT"; }
+assert_eq "…its counts say where the next run reads from, and nothing else" \
+  "$(ER | hjson 'print([c.get("to") for c in d["runs"][0]["counts"] if c["name"] == "orders"])')" "['2026-01-03 00:00:00+00']"
+assert_eq "…and a model it made as the superuser can be read by an account, as the SQL console reads it" \
+  "$(curl -sk -H "$AUTH" -H 'Content-Type: application/json' -d '{"sql":"SELECT sum(doubled)::int FROM public.order_totals"}' https://localhost:8080/api/branches/elinc/query | hjson 'print(d.get("rows"), d.get("error"))')" "[[120]] None"
+es "UPDATE orders SET total = 11, updated_at = '2026-02-01' WHERE id = 1;
+  UPDATE orders SET deleted_at = now(), updated_at = '2026-02-01' WHERE id = 2;
+  INSERT INTO orders VALUES (4, 'd@example.in', 40, '2026-02-01', NULL);
+  INSERT INTO regions VALUES (3, 'east'); UPDATE regions SET name = 'North' WHERE id = 1;
+  INSERT INTO notes VALUES ('three')"
+OUT="$($S pipeline run /tmp/elinc.json --as elinc 2>&1)"; RC=$?
+assert_eq "run 2 reads from its watermark: one inserted, one updated, one soft-deleted, the tie read again and left" \
+  "$RC|$(cnt)" \
+  "0|notes:full:3/0/2/0 orders:incremental:1/1/1/1 regions:full:1/1/0/1 n_orders:rebuilt:1/0/0/0 order_totals:incremental:1/1/1/0"
+[ "$RC" = 0 ] || { echo "--- what it said ---"; tail -15 <<<"$OUT"; }
+assert_eq "…the rows are merged, the incremental model follows them, and the watermark moved in the same run" \
+  "$(pg pg-elinc "SELECT string_agg(id || ':' || total, ',' ORDER BY id) FROM raw.orders")|$(pg pg-elinc "SELECT string_agg(id || ':' || doubled, ',' ORDER BY id) FROM order_totals")|$(pg pg-elinc "SELECT watermark FROM fox_pipeline.tables WHERE name = 'orders'")" \
+  "1:11,3:30,4:40|1:22,3:60,4:80|2026-02-01 00:00:00+00"
+assert_eq "…and it was snapshotted first: run 2 can be undone" \
+  "$(sudo zfs list -H -t snapshot -o name 2>/dev/null | grep -c 'elinc@pl-2$')|$(ER | hjson 'print([r["id"] for r in d["runs"] if r["undo"]])')" "1|[2]"
+
+# A row deleted at the source outright is found by comparing keys.
+es "DELETE FROM orders WHERE id = 3"
+OUT="$($S pipeline run /tmp/elinc.json --as elinc 2>&1)"
+assert_eq "a row deleted at the source stays until keys are compared (not due yet)" "$(pg pg-elinc 'SELECT count(*) FROM raw.orders WHERE id = 3')" "1"
+OUT="$($S pipeline run /tmp/elinc.json --as elinc --compare-keys 2>&1)"; RC=$?
+assert_eq "--compare-keys deletes it, and the model loses it too" \
+  "$RC|$(pg pg-elinc 'SELECT count(*) FROM raw.orders WHERE id = 3')|$(pg pg-elinc 'SELECT count(*) FROM order_totals WHERE id = 3')|$(ER | hjson 'r=d["runs"][0]; print([(c["name"], c["deleted"], c.get("compared", False)) for c in r["counts"] if c["name"] in ("orders","order_totals")])')" \
+  "0|0|0|[('orders', 1, True), ('order_totals', 1, False)]"
+assert_eq "only the last two snapshots are kept" \
+  "$(sudo zfs list -H -t snapshot -o name 2>/dev/null | grep -o 'elinc@pl-[0-9]*' | sort | tr '\n' ' ')" "elinc@pl-3 elinc@pl-4 "
+
+# A read that fails moves nothing.
+es "ALTER TABLE orders RENAME COLUMN total TO amount"
+OUT="$($S pipeline run /tmp/elinc.json --as elinc 2>&1)"; RC=$?
+assert_eq "a run whose read fails ends in error, says how to undo it, and leaves the watermark where it was" \
+  "$RC|$(grep -c 'can be put back as it was before this run: fox pipeline rollback elinc' <<<"$OUT")|$(pg pg-elinc 'SELECT status FROM fox_pipeline.runs WHERE id = 5')|$(pg pg-elinc "SELECT watermark FROM fox_pipeline.tables WHERE name = 'orders'")" \
+  "1|1|error|2026-02-01 00:00:00+00"
+es "ALTER TABLE orders RENAME COLUMN amount TO total"
+
+# Rolled back: the rows, the watermark and the history, all as before run 4.
+$S blackbox checkpoint elinc >/dev/null 2>&1
+OUT="$($S pipeline rollback elinc --to 4 2>&1)"
+assert_eq "a rollback says what it undoes, and waits for --yes" "$(grep -c 'before run #4, undoing that run and every one after it' <<<"$OUT")|$(pg pg-elinc 'SELECT max(id) FROM fox_pipeline.runs')" "1|5"
+OUT="$($S pipeline rollback elinc --to 4 --yes 2>&1)"; RC=$?
+assert_eq "…with it, the branch is as it was before run 4: the row deleted then is back, and that run's snapshot and later ones are gone" \
+  "$RC|$(pg pg-elinc 'SELECT count(*) FROM raw.orders WHERE id = 3')|$(pg pg-elinc 'SELECT max(id) FROM fox_pipeline.runs')|$(sudo zfs list -H -t snapshot -o name 2>/dev/null | grep -o 'elinc@pl-[0-9]*' | tr '\n' ' ')" \
+  "0|1|3|"
+[ "$RC" = 0 ] || { echo "--- what it said ---"; tail -8 <<<"$OUT"; }
+$S blackbox checkpoint elinc >/dev/null 2>&1
+assert_eq "…its Blackbox still proves itself, the anchors over the runs undone kept aside, and the security log says so" \
+  "$($S ledger integrity elinc 2>&1 | grep -c 'ledger integrity: INTACT')|$(ls "$HOME/$BRAND_STATE_DIR/anchors/elinc/rolled-back" 2>/dev/null | grep -c '^run-4-')|$($S audit --limit 30 | grep -c 'pipeline.rolled-back.*elinc')" \
+  "1|1|1"
+OUT="$($S pipeline run /tmp/elinc.json --as elinc 2>&1)"; RC=$?
+assert_eq "the next run is run 4 again, and finds the deleted row by its own comparison when due" \
+  "$RC|$(pg pg-elinc 'SELECT max(id) FROM fox_pipeline.runs')|$(pg pg-elinc 'SELECT count(*) FROM raw.orders WHERE id = 3')" "0|4|0"
+assert_eq "fox pipeline runs lists each run's counts and where the next reads from" \
+  "$($S pipeline runs elinc | grep -c '^#[0-9]')|$($S pipeline runs elinc | grep -c 'orders .*updated_at at or after 2026-02-01')" "4|1"
+
+# Erasure: the person's rows go from the branch, and so do the snapshots that hold them.
+$S pii scan --branch elinc >/dev/null 2>&1
+EF="$($S pii --branch elinc --json | hjson "print([f['id'] for f in d['findings'] if f['table']=='orders' and f['column']=='email'][0])" 2>/dev/null)"
+$S pii mark "$EF" confirm --branch elinc >/dev/null 2>&1
+OUT="$(printf 'email:el.buyer@example.in\n' | $S dpdp erase new --note 'el pipeline' 2>&1)"
+EID="$(grep -o 'Erasure request #[0-9]*' <<<"$OUT" | head -1 | grep -o '[0-9]*')"
+OUT="$(printf 'email:el.buyer@example.in\n' | $S dpdp erase apply "$EID" --yes 2>&1)"
+assert_eq "an erasure applied to a pipeline's branch deletes its snapshots, which held the person" \
+  "$(pg pg-elinc "SELECT count(*) FROM raw.orders WHERE email = 'el.buyer@example.in'")|$(sudo zfs list -H -t snapshot -o name 2>/dev/null | grep -c 'elinc@pl-')|$($S dpdp erase status "$EID" --json 2>/dev/null | grep -c 'pipeline snapshot(s) of elinc from before the erasure were deleted')" \
+  "0|0|1"
+
+# MySQL 8: read again by mysqldump --where, merged the same way.
+for i in $(seq 1 90); do sudo docker exec elmy mysql -uroot -psrcpw -e 'SELECT 1' shop >/dev/null 2>&1 && break; sleep 2; done
+em() { sudo docker exec elmy mysql -uroot -psrcpw -N -B shop -e "$1" 2>/dev/null; }
+em "CREATE TABLE items (id INT PRIMARY KEY, name VARCHAR(40), note TEXT, updated_at DATETIME(6) NOT NULL);
+  INSERT INTO items VALUES (1, 'it''s one', 'a\\\\b', '2026-01-01'), (2, 'two', NULL, '2026-01-02'), (4, 'four', NULL, '2026-01-01')"
+printf '{"source":"mysql://root:srcpw@elmy:3306/shop","tables":{"items":{"mode":"incremental","watermark":"updated_at"}}}' > /tmp/elmy.json
+$S pipeline run /tmp/elmy.json --as elmyb >/dev/null 2>&1
+em "UPDATE items SET name = 'TWO', updated_at = '2026-02-01' WHERE id = 2; INSERT INTO items VALUES (3, 'three', 'x', '2026-02-01'); DELETE FROM items WHERE id = 4"
+OUT="$($S pipeline run /tmp/elmy.json --as elmyb --compare-keys 2>&1)"; RC=$?
+assert_eq "MySQL: read from its watermark and merged; quotes and backslashes arrive as they are; a deleted row found by its key" \
+  "$RC|$($S pipeline runs elmyb --json | hjson 'print([(c["inserted"], c["updated"], c["deleted"], c["unchanged"]) for c in d["runs"][0]["counts"]])')|$(pg pg-elmyb "SELECT string_agg(id || ':' || name || ':' || coalesce(note, '-'), ',' ORDER BY id) FROM raw.items")" \
+  "0|[(1, 1, 1, 0)]|1:it's one:a\b,2:TWO:-,3:three:x"
+[ "$RC" = 0 ] || { echo "--- what it said ---"; tail -10 <<<"$OUT"; }
+
+# MongoDB: by a Date field, the watermark kept as extended JSON.
+for i in $(seq 1 40); do sudo docker exec elmongo mongosh --quiet --eval 'db.runCommand({ping:1}).ok' >/dev/null 2>&1 && break; sleep 1; done
+sudo docker exec elmongo mongosh --quiet shop --eval \
+  'db.b.insertMany([{_id:"x1",name:"one",floors:3,updatedAt:new Date("2026-01-01")},{_id:"x2",name:"two",floors:5,updatedAt:new Date("2026-01-02")}])' >/dev/null 2>&1
+printf '{"source":"mongodb://elmongo/shop","tables":{"b":{"mode":"incremental","watermark":"updatedAt","compare_keys":1}}}' > /tmp/elmg.json
+$S pipeline run /tmp/elmg.json --as elmgb >/dev/null 2>&1
+sudo docker exec elmongo mongosh --quiet shop --eval \
+  'db.b.updateOne({_id:"x2"},{$set:{floors:6,updatedAt:new Date("2026-02-01")}}); db.b.insertOne({_id:"x3",name:"three",floors:1,updatedAt:new Date("2026-02-01")}); db.b.deleteOne({_id:"x1"})' >/dev/null 2>&1
+OUT="$($S pipeline run /tmp/elmg.json --as elmgb 2>&1)"; RC=$?
+assert_eq "MongoDB: read from a Date watermark, merged by _id, its keys compared every run" \
+  "$RC|$($S pipeline runs elmgb --json | hjson 'print([(c["inserted"], c["updated"], c["deleted"], c["unchanged"], c["compared"]) for c in d["runs"][0]["counts"]])')|$(pg pg-elmgb "SELECT string_agg(_id || ':' || floors, ',' ORDER BY _id) FROM raw.b")|$(pg pg-elmgb "SELECT watermark LIKE '%\$date%' FROM fox_pipeline.tables")" \
+  "0|[(1, 1, 1, 0, True)]|x2:6,x3:1|t"
+[ "$RC" = 0 ] || { echo "--- what it said ---"; tail -10 <<<"$OUT"; }
+
+# Through the API: a spec is checked when saved; history and rollback.
+H='Content-Type: application/json'
+assert_eq "POST /api/pipelines: an incremental table with no watermark is refused" \
+  "$(code "$KEY" -H "$H" -X POST -d '{"name":"elbad","spec":{"source":"postgresql://postgres:srcpw@elsrc:5432/postgres","tables":{"orders":{"mode":"incremental"}}}}' https://localhost:8080/api/pipelines)" "400"
+EP="$(curl -sk -H "$AUTH" -H "$H" -X POST -d "{\"name\":\"elapi\",\"spec\":$(cat /tmp/elinc.json)}" https://localhost:8080/api/pipelines | jget id)"
+elrun() { curl -sk -N --max-time 300 -H "$AUTH" -X POST "https://localhost:8080/api/pipelines/$EP/run$1" | grep -A1 '^event: done' | tail -1 | sed 's/^data: //'; }
+elrun "" >/dev/null
+es "UPDATE orders SET total = 12, updated_at = '2026-03-01' WHERE id = 1"
+assert_eq "POST …/run on a kept branch: its done event carries the run, its snapshot and its counts" \
+  "$(elrun "" | hjson 'print(d["run"], d["mode"], d["snapshot"], [(c["name"], c["updated"]) for c in d["counts"] if c["name"] == "orders"])')" "2 incremental pl-2 [('orders', 1)]"
+assert_eq "GET …/history: the runs, newest first, the latest undoable; nobody signed in is refused" \
+  "$(curl -sk -H "$AUTH" "https://localhost:8080/api/pipelines/$EP/history" | hjson 'print(d["kept"], [(r["id"], r["undo"]) for r in d["runs"]])')|$(curl -sk -o /dev/null -w '%{http_code}' "https://localhost:8080/api/pipelines/$EP/history")" \
+  "True [(2, True), (1, False)]|401"
+assert_eq "POST …/rollback: run 1 has no snapshot (409); run 2 is undone (200)" \
+  "$(code "$KEY" -H "$H" -X POST -d '{"run":1}' "https://localhost:8080/api/pipelines/$EP/rollback")|$(code "$KEY" -H "$H" -X POST -d '{"run":2}' "https://localhost:8080/api/pipelines/$EP/rollback")|$(pg pg-elapi 'SELECT total FROM raw.orders WHERE id = 1')" \
+  "409|200|11"
+curl -sk -o /dev/null -H "$AUTH" -X DELETE "https://localhost:8080/api/pipelines/$EP"
+for b in elinc elmyb elmgb elapi; do $S branch delete "$b" >/dev/null 2>&1; done
+for c in elsrc elmy elmongo; do sudo docker rm -fv "$c" >/dev/null 2>&1; done
+rm -f /tmp/elinc.json /tmp/elmy.json /tmp/elmg.json
+
 echo "### 12. fox uninstall (B1)"
 # Removal used to be a list of commands to run by hand. This runs last: it takes
 # the stack apart, so nothing after it has a stack to use.

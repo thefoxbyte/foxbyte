@@ -1565,6 +1565,15 @@ func erasureApply(name string, a branch.ErasureApply) (branch.ErasurePlan, strin
 		res.Rewrites = append(res.Rewrites, w)
 	}
 	res.Rewrites = append(res.Rewrites, bbRewrites...)
+	// A pipeline's snapshots of this branch were taken before the erasure and
+	// hold the person: they go, as a branch made before it would (point 2.2).
+	if res.Rows > 0 {
+		if n, err := branch.DropPipelineSnapshots(name); err != nil {
+			res.Notes = append(res.Notes, fmt.Sprintf("%s's pipeline snapshots from before the erasure could not all be deleted, and still hold the person: %v", name, err))
+		} else if n > 0 {
+			res.Notes = append(res.Notes, fmt.Sprintf("%d pipeline snapshot(s) of %s from before the erasure were deleted: they held the person. Its runs before this can no longer be rolled back.", n, name))
+		}
+	}
 	return plan, fp, res, nil
 }
 

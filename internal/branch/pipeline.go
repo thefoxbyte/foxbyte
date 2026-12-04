@@ -2,7 +2,13 @@
 
 package branch
 
-import "github.com/thefoxbyte/foxbyte/internal/edition"
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/thefoxbyte/foxbyte/internal/edition"
+)
 
 // ETL pipelines (ELT). Because FoxByte *is* Postgres, a pipeline extracts a
 // source, lands it raw, then transforms it with SQL models run on the branch's
@@ -19,7 +25,35 @@ import "github.com/thefoxbyte/foxbyte/internal/edition"
 type PipelineModel struct {
 	Name         string `json:"name"`
 	SQL          string `json:"sql"`
-	Materialized string `json:"materialized"` // "table" (default) | "view"
+	Materialized string `json:"materialized"` // "table" (default) | "view" | "incremental"
+	// UniqueKey is an incremental model's key: what its rows are merged by.
+	UniqueKey []string `json:"unique_key,omitempty"`
+	// DeletesFrom is a source table whose deleted rows an incremental model
+	// loses too: the model's rows with their keys (its unique_key names the
+	// source's key columns).
+	DeletesFrom string `json:"deletes_from,omitempty"`
+}
+
+// PipelineTable is how one source table is loaded (point 2.2). A table the
+// spec does not name is loaded in full each run.
+type PipelineTable struct {
+	Mode string `json:"mode,omitempty"` // "full" (default) | "incremental"
+	// Watermark is the source's own column that says a row changed, such as
+	// its updated_at: only rows at or after the highest one read last time
+	// are read again.
+	Watermark string `json:"watermark,omitempty"`
+	// Key is what rows are merged by; the table's primary key when empty
+	// (_id for a MongoDB collection).
+	Key []string `json:"key,omitempty"`
+	// SoftDelete is a column that marks a row deleted at the source (set, and
+	// not false): such a row is deleted here.
+	SoftDelete string `json:"soft_delete,omitempty"`
+	// CompareKeys reads every key at the source every N runs and deletes the
+	// rows whose key is gone; 0 never, except when a run asks for it.
+	CompareKeys int `json:"compare_keys,omitempty"`
+	// Lookback reads again rows up to this long before the watermark, for
+	// rows committed late with an earlier timestamp ("10m"). Timestamps only.
+	Lookback string `json:"lookback,omitempty"`
 }
 
 // PipelineTest is a data-quality assertion that must hold after the transform.
@@ -38,6 +72,93 @@ type PipelineSpec struct {
 	Source string          `json:"source"` // a connection string (postgres/mysql/mongodb)
 	Models []PipelineModel `json:"models"`
 	Tests  []PipelineTest  `json:"tests"`
+	// Tables says how each source table is loaded. With an incremental one,
+	// or an incremental model, the branch is kept between runs: snapshotted,
+	// then merged into (point 2.2).
+	Tables map[string]PipelineTable `json:"tables,omitempty"`
+	// KeepSnapshots is how many runs back the branch can be rolled.
+	KeepSnapshots int `json:"keep_snapshots,omitempty"`
+}
+
+// Incremental reports whether runs keep the branch and merge into it.
+func (s PipelineSpec) Incremental() bool {
+	for _, t := range s.Tables {
+		if t.Mode == "incremental" {
+			return true
+		}
+	}
+	for _, m := range s.Models {
+		if m.Materialized == "incremental" {
+			return true
+		}
+	}
+	return false
+}
+
+// CheckLoadModes checks what the spec says of tables and models, before it is
+// stored or run.
+func (s PipelineSpec) CheckLoadModes() error {
+	for name, t := range s.Tables {
+		switch t.Mode {
+		case "", "full", "incremental":
+		default:
+			return fmt.Errorf("table %q: mode is full or incremental, not %q", name, t.Mode)
+		}
+		if t.Mode == "incremental" && strings.TrimSpace(t.Watermark) == "" {
+			return fmt.Errorf("table %q: an incremental table needs a watermark, the source's column that says a row changed (its updated_at, say)", name)
+		}
+		if t.CompareKeys < 0 {
+			return fmt.Errorf("table %q: compare_keys is a number of runs, 0 for never", name)
+		}
+		if t.Lookback != "" {
+			d, err := time.ParseDuration(t.Lookback)
+			if err != nil || d < 0 || d > 30*24*time.Hour {
+				return fmt.Errorf("table %q: lookback is a duration such as 10m or 2h, at most 720h", name)
+			}
+		}
+	}
+	if s.KeepSnapshots < 0 || s.KeepSnapshots > 20 {
+		return fmt.Errorf("keep_snapshots is between 1 and 20 (0 for the default, %d)", DefaultKeepSnapshots)
+	}
+	for _, m := range s.Models {
+		switch m.Materialized {
+		case "", "table", "view", "incremental":
+		default:
+			return fmt.Errorf("model %q: materialized is table, view or incremental, not %q", m.Name, m.Materialized)
+		}
+		if m.Materialized == "incremental" && len(m.UniqueKey) == 0 {
+			return fmt.Errorf("model %q: an incremental model needs a unique_key, what its rows are merged by", m.Name)
+		}
+		if m.DeletesFrom != "" && m.Materialized != "incremental" {
+			return fmt.Errorf("model %q: deletes_from is for an incremental model", m.Name)
+		}
+	}
+	return nil
+}
+
+// PipelineCount is what a run did to one table or model (point 2.4).
+type PipelineCount struct {
+	Name      string `json:"name"`
+	Kind      string `json:"kind"` // table | model
+	Mode      string `json:"mode"` // loaded | full | incremental | rebuilt
+	Inserted  int64  `json:"inserted"`
+	Updated   int64  `json:"updated"`
+	Deleted   int64  `json:"deleted"`
+	Unchanged int64  `json:"unchanged"`
+	From      string `json:"from,omitempty"` // the watermark read from
+	To        string `json:"to,omitempty"`   // and the one kept for next time
+	Compared  bool   `json:"compared,omitempty"`
+	Note      string `json:"note,omitempty"`
+}
+
+// RunOptions are a run's own choices, beside its spec.
+type RunOptions struct {
+	// Rebuild makes the branch again from the whole source, as a pipeline
+	// with no incremental table always does. Its snapshots go with it.
+	Rebuild bool
+	// CompareKeys compares every incremental table's keys with the source's
+	// this run, to find what was deleted there.
+	CompareKeys bool
 }
 
 // TestResult is the outcome of one assertion.
@@ -54,6 +175,13 @@ type RunResult struct {
 	Models []string     `json:"models"`
 	Tests  []TestResult `json:"tests"`
 	Failed bool         `json:"failed"` // true if any test failed (data is still kept)
+	// Run is the run's number in the branch's history, for a pipeline whose
+	// branch is kept (0 otherwise).
+	Run      int64           `json:"run,omitempty"`
+	Mode     string          `json:"mode,omitempty"` // full | first | incremental | rebuild
+	Snapshot string          `json:"snapshot,omitempty"`
+	Counts   []PipelineCount `json:"counts,omitempty"`
+	Notes    []string        `json:"notes,omitempty"`
 }
 
 // runPipeline is the engine, supplied by enterprise/pipeline in an Enterprise
@@ -63,11 +191,11 @@ type RunResult struct {
 // the paid half registers itself here instead, and the free half keeps the
 // types because they are named by untagged code in cmd/fox and the control
 // plane. A struct definition is not the feature; the engine is.
-var runPipeline func(*Progress, PipelineSpec, string, As) (RunResult, error)
+var runPipeline func(*Progress, PipelineSpec, string, As, RunOptions) (RunResult, error)
 
 // SetPipelineRunner installs the engine. Called from enterprise/pipeline's
 // init, and from nowhere else.
-func SetPipelineRunner(fn func(*Progress, PipelineSpec, string, As) (RunResult, error)) {
+func SetPipelineRunner(fn func(*Progress, PipelineSpec, string, As, RunOptions) (RunResult, error)) {
 	runPipeline = fn
 }
 
@@ -82,6 +210,11 @@ func RunPipeline(p *Progress, spec PipelineSpec, branch string) (RunResult, erro
 // RunPipelineAs is RunPipeline on behalf of a: an ordinary account's pipeline
 // extracts, transforms and tests as that account (see As).
 func RunPipelineAs(p *Progress, spec PipelineSpec, branch string, a As) (RunResult, error) {
+	return RunPipelineWith(p, spec, branch, a, RunOptions{})
+}
+
+// RunPipelineWith is RunPipelineAs with the run's own options.
+func RunPipelineWith(p *Progress, spec PipelineSpec, branch string, a As, o RunOptions) (RunResult, error) {
 	// `fox import` is deliberately not gated: migrating data in is onboarding,
 	// not ETL, and charging for the way in is a bad trade for both sides.
 	if err := requireFeature(edition.Pipelines); err != nil {
@@ -94,5 +227,8 @@ func RunPipelineAs(p *Progress, spec PipelineSpec, branch string, a As) (RunResu
 	if runPipeline == nil {
 		return RunResult{}, ErrPipelinesNotLicensed
 	}
-	return runPipeline(p, spec, branch, a)
+	if err := spec.CheckLoadModes(); err != nil {
+		return RunResult{}, fmt.Errorf("%w: %v", ErrInvalidRequest, err)
+	}
+	return runPipeline(p, spec, branch, a, o)
 }

@@ -1640,7 +1640,10 @@ func registerPipelines(mux *http.ServeMux, store *auth.Store) {
 		}
 		as.Pins = pins
 		runID, _ := store.StartRun(pl.ID, u.ID)
-		res, err := branch.RunPipelineAs(p, spec, target, as)
+		// A kept branch (point 2.2) is merged into; ?rebuild=1 makes it again
+		// from the whole source, ?compare=1 compares keys with the source's.
+		opts := branch.RunOptions{Rebuild: r.URL.Query().Get("rebuild") == "1", CompareKeys: r.URL.Query().Get("compare") == "1"}
+		res, err := branch.RunPipelineWith(p, spec, target, as, opts)
 		if oerr := own(r, target); oerr != nil && err == nil {
 			err = oerr
 		}
@@ -1658,7 +1661,71 @@ func registerPipelines(mux *http.ServeMux, store *auth.Store) {
 		send("done", map[string]any{
 			"status": status, "target": target, "tables": res.Tables,
 			"tests": res.Tests, "failed": res.Failed,
+			"run": res.Run, "mode": res.Mode, "snapshot": res.Snapshot, "counts": res.Counts, "notes": res.Notes,
 		})
+	})
+	// A kept pipeline branch's history (points 2.2, 2.4): its runs, what each
+	// did to each table and model, and the watermarks the next run reads from.
+	mux.HandleFunc("GET /api/pipelines/{id}/history", func(w http.ResponseWriter, r *http.Request) {
+		if !requireFeature(w, edition.Pipelines) {
+			return
+		}
+		u, _ := auth.UserFrom(r.Context())
+		pl, ok := store.GetPipeline(r.PathValue("id"), u.ID)
+		if !ok {
+			writeErr(w, 404, fmt.Errorf("pipeline not found"))
+			return
+		}
+		target := pipelineBranch(pl)
+		if !branch.Exists(target) || !store.PipelineMayReplace(pl.ID, u.ID, target) {
+			writeJSON(w, 200, branch.PipelineHistory{Branch: target, Runs: []branch.PipelineRunRecord{}, Watermarks: []branch.PipelineWatermark{}})
+			return
+		}
+		h, err := branch.ReadPipelineHistory(target)
+		if err != nil {
+			writeErr(w, 500, err)
+			return
+		}
+		writeJSON(w, 200, h)
+	})
+	// Put a kept pipeline branch back as it was before a run (point 2.2).
+	mux.HandleFunc("POST /api/pipelines/{id}/rollback", func(w http.ResponseWriter, r *http.Request) {
+		if !requireFeature(w, edition.Pipelines) {
+			return
+		}
+		u, _ := auth.UserFrom(r.Context())
+		pl, ok := store.GetPipeline(r.PathValue("id"), u.ID)
+		if !ok {
+			writeErr(w, 404, fmt.Errorf("pipeline not found"))
+			return
+		}
+		var body struct {
+			Run int64 `json:"run"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		target := pipelineBranch(pl)
+		if !branch.Exists(target) || !store.PipelineMayReplace(pl.ID, u.ID, target) {
+			writeErr(w, 409, fmt.Errorf("the pipeline's branch %q is not there, or not this pipeline's", target))
+			return
+		}
+		res, err := branch.RollbackPipelineRun(target, body.Run)
+		switch {
+		case errors.Is(err, branch.ErrNoSnapshot):
+			writeErr(w, 409, err)
+			return
+		case errors.Is(err, branch.ErrInvalidRequest):
+			writeErr(w, 400, err)
+			return
+		case err != nil:
+			writeErr(w, 500, err)
+			return
+		}
+		detail := fmt.Sprintf("put back as it was before run %d", res.Run)
+		if len(res.Anchors) > 0 {
+			detail += fmt.Sprintf("; %d anchor(s) set aside in %s", len(res.Anchors), res.KeptIn)
+		}
+		store.Audit(auth.EvPipelineRolledBack, u.Email, target, remoteIP(r), detail)
+		writeJSON(w, 200, res)
 	})
 }
 
@@ -1681,6 +1748,9 @@ func decodePipelineBody(r *http.Request) (name, spec string, err error) {
 		return "", "", fmt.Errorf("invalid spec: %w", err)
 	}
 	if err := checkPipelineSource(ps.Source); err != nil {
+		return "", "", err
+	}
+	if err := ps.CheckLoadModes(); err != nil {
 		return "", "", err
 	}
 	return name, string(body.Spec), nil

@@ -1014,6 +1014,16 @@ fox import --from postgres://… --continuous --as live          # logical repli
 fox import-cutover live                                         # finish the cutover
 ```
 
+**ETL pipelines** (Enterprise) build on the same sources: a spec of models and
+tests, landed on a branch. A table marked incremental is read from a watermark
+and merged by key, each run snapshotted first. [ETL pipelines](pipelines.md).
+
+```bash
+fox pipeline run shop.json --as shop-etl [--rebuild] [--compare-keys]
+fox pipeline runs shop-etl [--json]           # each run's inserted/updated/deleted/unchanged
+fox pipeline rollback shop-etl --to 4 --yes   # the branch as it was before run 4
+```
+
 ---
 
 ## PostgreSQL versions

@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import RunConsole, { type Line, type Prog } from '../components/RunConsole'
+import LoadModes, { rowsFromTables, tablesFromRows, type LoadRow } from '../components/LoadModes'
+import PipelineHistoryPanel, { Counts } from '../components/PipelineHistory'
 import {
-  createPipeline, getPipeline, listPipelineRuns, runPipelineStream, updatePipeline,
-  type PipelineModel, type PipelineTest, type PipelineRun, type PipelineRunResult,
+  createPipeline, getPipeline, getPipelineHistory, listPipelineRuns, runPipelineStream, updatePipeline,
+  type PipelineHistory, type PipelineModel, type PipelineTest, type PipelineRun, type PipelineRunResult,
 } from '../api'
 
 const TEST_TYPES = ['not_null', 'unique', 'accepted_values', 'row_count_min', 'custom']
@@ -18,6 +20,11 @@ export default function PipelineEditor() {
   const [source, setSource] = useState('')
   const [models, setModels] = useState<PipelineModel[]>([{ name: '', materialized: 'table', sql: '' }])
   const [tests, setTests] = useState<PipelineTest[]>([])
+  const [loads, setLoads] = useState<LoadRow[]>([])
+  const [keep, setKeep] = useState(0)
+  const [rebuild, setRebuild] = useState(false)
+  const [compare, setCompare] = useState(false)
+  const [history, setHistory] = useState<PipelineHistory | null>(null)
   const [msg, setMsg] = useState('')
   const [err, setErr] = useState('')
 
@@ -27,7 +34,10 @@ export default function PipelineEditor() {
   const [result, setResult] = useState<PipelineRunResult | null>(null)
   const [runs, setRuns] = useState<PipelineRun[]>([])
 
-  const loadRuns = (theId: string) => listPipelineRuns(theId).then(r => setRuns(r.runs || [])).catch(() => {})
+  const loadRuns = (theId: string) => {
+    listPipelineRuns(theId).then(r => setRuns(r.runs || [])).catch(() => {})
+    getPipelineHistory(theId).then(setHistory).catch(() => setHistory(null))
+  }
 
   useEffect(() => {
     if (isNew) return
@@ -38,12 +48,18 @@ export default function PipelineEditor() {
         setSource(spec.source || '')
         setModels(spec.models?.length ? spec.models : [{ name: '', materialized: 'table', sql: '' }])
         setTests(spec.tests || [])
+        setLoads(rowsFromTables(spec.tables))
+        setKeep(spec.keep_snapshots || 0)
       } catch { /* ignore malformed spec */ }
     }).catch(e => setErr((e as Error).message))
     loadRuns(id)
   }, [id])
 
-  const spec = () => ({ source: source.trim(), models: models.filter(m => m.name.trim() && m.sql.trim()), tests })
+  const spec = () => ({
+    source: source.trim(), models: models.filter(m => m.name.trim() && m.sql.trim()), tests,
+    tables: tablesFromRows(loads), ...(keep ? { keep_snapshots: keep } : {}),
+  })
+  const keeps = loads.some(r => r.mode === 'incremental' && r.table.trim()) || models.some(m => m.materialized === 'incremental')
   const setModel = (i: number, patch: Partial<PipelineModel>) => setModels(ms => ms.map((m, j) => j === i ? { ...m, ...patch } : m))
   const setTest = (i: number, patch: Partial<PipelineTest>) => setTests(ts => ts.map((t, j) => j === i ? { ...t, ...patch } : t))
 
@@ -62,7 +78,8 @@ export default function PipelineEditor() {
       const r = await runPipelineStream(pid, e => {
         if (e.type === 'log') setLines(prev => [...prev, { text: e.line }])
         else if (e.type === 'progress') setProgress({ done: e.done, total: e.total, label: e.label })
-      })
+      }, { rebuild, compare })
+      setRebuild(false); setCompare(false)
       setResult(r)
     } catch (e) {
       setLines(prev => [...prev, { text: (e as Error).message, kind: 'err' }])
@@ -109,11 +126,20 @@ export default function PipelineEditor() {
             <div className="panel" key={i} style={{ padding: 12, marginTop: 8 }}>
               <div className="row" style={{ gap: 8 }}>
                 <input value={m.name} onChange={e => setModel(i, { name: e.target.value })} placeholder="model name (e.g. stg_orders)" style={{ flex: 1 }} />
-                <select value={m.materialized || 'table'} onChange={e => setModel(i, { materialized: e.target.value })}>
-                  <option value="table">table</option><option value="view">view</option>
+                <select value={m.materialized || 'table'} onChange={e => setModel(i, { materialized: e.target.value })} aria-label="materialized">
+                  <option value="table">table</option><option value="view">view</option><option value="incremental">incremental</option>
                 </select>
                 <button className="ghost" onClick={() => setModels(ms => ms.filter((_, j) => j !== i))}>✕</button>
               </div>
+              {m.materialized === 'incremental' && (
+                <div className="row" style={{ gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+                  <input value={(m.unique_key || []).join(', ')} aria-label="unique key"
+                    onChange={e => setModel(i, { unique_key: e.target.value.split(',').map(x => x.trim()).filter(Boolean) })}
+                    placeholder="unique key (id)" style={{ width: 160 }} />
+                  <input value={m.deletes_from || ''} onChange={e => setModel(i, { deletes_from: e.target.value.trim() || undefined })}
+                    aria-label="deletes from" placeholder="deletes from (source table)" style={{ width: 200 }} />
+                </div>
+              )}
               <textarea value={m.sql} onChange={e => setModel(i, { sql: e.target.value })} rows={4} spellCheck={false}
                 placeholder="SELECT … FROM {{ source('collection') }}"
                 style={{ width: '100%', marginTop: 8, fontFamily: 'var(--font-mono)', fontSize: 12.5 }} />
@@ -124,7 +150,17 @@ export default function PipelineEditor() {
             Reference the raw source as <code>{"{{ source('table') }}"}</code> and prior models as <code>{"{{ ref('model') }}"}</code>.
             Flatten nested Mongo docs with jsonb operators, e.g. <code>"gallery"-&gt;0-&gt;&gt;'fileName'</code>.
             Source field names are preserved exactly (case-sensitive) — <b>quote them</b>, e.g. <code>"userId"</code>, <code>"createdAt"</code>.
+            An <b>incremental</b> model is merged by its unique key: in it, <code>{"{{ changed('table') }}"}</code> is the rows
+            this run inserted or updated, and <code>{"{{ deleted('table') }}"}</code> the keys it deleted. It is made from every row
+            the first time, and whenever its SQL changes.
           </p>
+
+          <LoadModes rows={loads} onChange={setLoads} />
+          {keeps && (
+            <label className="muted" style={{ display: 'block', fontSize: 13, marginTop: 8 }}>Keep a snapshot of the last
+              <input type="number" min={1} max={20} value={keep || 3} onChange={e => setKeep(Number(e.target.value))}
+                aria-label="snapshots kept" style={{ width: 56, margin: '0 6px' }} />runs, to roll back to</label>
+          )}
 
           <h3 style={{ margin: '16px 0 0' }}>Data-quality tests</h3>
           {tests.map((t, i) => (
@@ -156,6 +192,12 @@ export default function PipelineEditor() {
             </button>
             {msg && <span className="muted" style={{ fontSize: 13 }}>{msg}</span>}
           </div>
+          {keeps && history?.kept && (
+            <div className="row" style={{ gap: 14, marginTop: 8, fontSize: 13 }}>
+              <label><input type="checkbox" checked={rebuild} onChange={e => setRebuild(e.target.checked)} /> Rebuild from the whole source (its snapshots go)</label>
+              <label><input type="checkbox" checked={compare} onChange={e => setCompare(e.target.checked)} /> Compare keys with the source this run</label>
+            </div>
+          )}
           {err && <div className="err">{err}</div>}
         </div>
 
@@ -167,7 +209,10 @@ export default function PipelineEditor() {
               <b style={{ color: result.failed ? 'var(--red)' : 'var(--green)' }}>
                 {result.failed ? '✗ Completed with test failures' : '✓ Pipeline complete'} → “{result.target}”
               </b>
-              <p className="muted" style={{ margin: '6px 0 8px' }}>{result.tables} table{result.tables === 1 ? '' : 's'} in the result instance.</p>
+              <p className="muted" style={{ margin: '6px 0 8px' }}>{result.tables} table{result.tables === 1 ? '' : 's'} in the result instance.
+                {result.run ? ` Run #${result.run} (${result.mode}).` : ''}</p>
+              {result.counts && <Counts counts={result.counts} />}
+              {(result.notes || []).map((n, i) => <div key={i} className="muted" style={{ fontSize: 12 }}>{n}</div>)}
               {result.tests && result.tests.length > 0 && (
                 <div style={{ marginBottom: 8 }}>
                   {result.tests.map((tr, i) => (
@@ -183,7 +228,8 @@ export default function PipelineEditor() {
               </div>
             </div>
           )}
-          {runs.length > 0 && (
+          {history?.kept && pid && <PipelineHistoryPanel id={pid} history={history} onChanged={() => loadRuns(pid)} />}
+          {runs.length > 0 && !history?.kept && (
             <div className="panel" style={{ marginTop: 12, padding: 0 }}>
               <div className="console-head" style={{ padding: '10px 14px 2px' }}><span>Run history</span></div>
               {runs.map(r => (
