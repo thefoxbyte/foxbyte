@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import {
-  breachNotifyOff, breachReads, closeBreach, getBreaches, openBreach, setBreachNotify, updateBreach,
-  type Breach, type BreachReader, type BreachUpdate,
+  breachDrafts, breachNotifyOff, breachReads, closeBreach, getBreaches, openBreach, setBreachNotify, updateBreach,
+  type Breach, type BreachDraft, type BreachReader, type BreachUpdate,
 } from '../api'
 
 // The breach register (point 16.5): each breach, from when the controller
@@ -11,7 +11,8 @@ import {
 // DPDP Rules' intimation to the Board without delay, its report within 72
 // hours, and each person told, Rule 7), who read the places it names (the
 // audit log), and warnings to a signed webhook. Admins. Words and counts:
-// never a person's value.
+// never a person's value. Each law's notices are drafted from the entry, with
+// what it does not hold marked [to fill: …]; FoxByte sends none of them.
 
 const when = (s?: string) => (s ? new Date(s).toLocaleString() : '')
 const nowISO = () => new Date().toISOString().replace(/\.\d+Z$/, 'Z')
@@ -36,6 +37,7 @@ export default function Breaches() {
   const [places, setPlaces] = useState('')
   const [open, setOpen] = useState<number | null>(null)
   const [reads, setReads] = useState<{ id: number; readers: BreachReader[]; notes: string[] } | null>(null)
+  const [drafts, setDrafts] = useState<{ id: number; drafts: BreachDraft[] } | null>(null)
   const [why, setWhy] = useState('')
   const [hook, setHook] = useState('')
   const [key, setKey] = useState('')
@@ -109,6 +111,33 @@ export default function Breaches() {
                 <button className="ghost" disabled={busy || !why.trim()} onClick={async () => {
                   if (await run(async () => { await closeBreach(b.id, why.trim()); return `#${b.id} is closed.` })) setWhy('')
                 }}>Close</button>
+              </div>
+            )}
+            {open === b.id && (
+              <div className="row" style={{ gap: 8, marginTop: 6 }}>
+                <button className="ghost" data-testid={`breach-drafts-${b.id}-open`} onClick={async () => {
+                  if (drafts && drafts.id === b.id) { setDrafts(null); return }
+                  try { setDrafts({ id: b.id, ...(await breachDrafts(b.id)) }) } catch (x) { setErr((x as Error).message) }
+                }}>{drafts && drafts.id === b.id ? 'Hide the notice drafts' : 'Notice drafts'}</button>
+              </div>
+            )}
+            {drafts && drafts.id === b.id && (
+              <div data-testid={`breach-drafts-${b.id}`}>
+                <p className="muted" style={{ fontSize: 13 }}>
+                  Drafted from this entry for each law you follow. Fill every <code>[to fill: …]</code>, check the wording, and send each
+                  the way the Board, the authority or your own channels ask: FoxByte sends none of them. Then record it above.
+                </p>
+                {drafts.drafts.map(d => (
+                  <div key={d.id} data-testid={`breach-draft-${d.id}`} style={{ marginTop: 10 }}>
+                    <b>{d.title}</b> <span className="muted">({d.law}, {d.rule}) to {d.to}</span>
+                    <p className="muted" style={{ margin: '2px 0', fontSize: 13 }}>{d.how}</p>
+                    {d.missing.length > 0 && <p className="err" style={{ margin: '2px 0', fontSize: 13 }} data-testid={`breach-draft-${d.id}-gaps`}>
+                      {d.missing.length} gap{d.missing.length === 1 ? '' : 's'} to fill: {d.missing.join('; ')}</p>}
+                    <pre><code style={{ whiteSpace: 'pre-wrap' }}>{d.text}</code>
+                      <button className="copy" onClick={() => navigator.clipboard?.writeText(d.text)}>copy</button>
+                    </pre>
+                  </div>
+                ))}
               </div>
             )}
             {reads && reads.id === b.id && (

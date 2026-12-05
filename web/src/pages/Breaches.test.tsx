@@ -5,10 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../api', async () => {
   const actual = await vi.importActual<typeof import('../api')>('../api')
-  return { ...actual, getBreaches: vi.fn(), openBreach: vi.fn(), updateBreach: vi.fn(), closeBreach: vi.fn(), breachReads: vi.fn(), setBreachNotify: vi.fn(), breachNotifyOff: vi.fn() }
+  return { ...actual, getBreaches: vi.fn(), openBreach: vi.fn(), updateBreach: vi.fn(), closeBreach: vi.fn(), breachReads: vi.fn(), breachDrafts: vi.fn(), setBreachNotify: vi.fn(), breachNotifyOff: vi.fn() }
 })
 
-import { breachReads, closeBreach, getBreaches, openBreach, setBreachNotify, updateBreach, type Breach } from '../api'
+import { breachDrafts, breachReads, closeBreach, getBreaches, openBreach, setBreachNotify, updateBreach, type Breach } from '../api'
 import BreachBanner from '../components/BreachBanner'
 import Breaches, { clockText } from './Breaches'
 
@@ -26,6 +26,32 @@ const breach: Breach = {
 describe('the breach register', () => {
   beforeEach(() => { vi.mocked(getBreaches).mockResolvedValue({ breaches: [breach], notify: '' }) })
   afterEach(() => { cleanup(); vi.clearAllMocks() })
+
+  it('shows each law’s notice drafts with their gaps, and copies one', async () => {
+    vi.mocked(breachDrafts).mockResolvedValue({ drafts: [
+      { id: 'dpdp-board', law: 'the DPDP Act', rule: 'Rule 7(2)(a)', to: 'The Data Protection Board of India', title: 'Intimation to the Board',
+        how: 'Without delay, in the way the Board asks.', text: 'Nature of the breach\n[to fill: what happened]\n', missing: ['what happened'] },
+      { id: 'gdpr-people', law: 'the GDPR', rule: 'Art. 34(2)', to: 'Each person affected', title: 'Communication to the people affected',
+        how: 'Without undue delay.', text: 'Dear customer\n', missing: [] },
+    ] })
+    const write = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: write }, configurable: true })
+    render(<MemoryRouter><Breaches /></MemoryRouter>)
+    const row = await screen.findByTestId('breach-3')
+    fireEvent.click(within(row).getByRole('button', { name: 'Show' }))
+    fireEvent.click(await screen.findByTestId('breach-drafts-3-open'))
+    await waitFor(() => expect(breachDrafts).toHaveBeenCalledWith(3))
+    const board = await screen.findByTestId('breach-draft-dpdp-board')
+    expect(board.textContent).toContain('Intimation to the Board')
+    expect(board.textContent).toContain('Rule 7(2)(a)')
+    expect(screen.getByTestId('breach-draft-dpdp-board-gaps').textContent).toBe('1 gap to fill: what happened')
+    expect(screen.queryByTestId('breach-draft-gdpr-people-gaps')).toBeNull()
+    expect(screen.getByTestId('breach-drafts-3').textContent).toContain('FoxByte sends none of them')
+    fireEvent.click(within(board).getByRole('button', { name: 'copy' }))
+    expect(write).toHaveBeenCalledWith('Nature of the breach\n[to fill: what happened]\n')
+    fireEvent.click(screen.getByTestId('breach-drafts-3-open'))
+    expect(screen.queryByTestId('breach-drafts-3')).toBeNull()
+  })
 
   it('reads a clock', () => {
     expect(clockText({ state: 'late', left: 'late by 2h' })).toBe('late by 2h')

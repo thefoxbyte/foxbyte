@@ -54,6 +54,21 @@ describe('Privacy', () => {
     await waitFor(() => expect(setPrivacyController).toHaveBeenCalledWith(expect.objectContaining({ name: 'Acme Ltd', dpo: 'dpo@acme.example' }), 'the record'))
   })
 
+  it('names who answers for a DPDP-only install, for the breach notices', async () => {
+    vi.mocked(setPrivacyController).mockResolvedValue(settings(['dpdp']))
+    page()
+    const f = await screen.findByTestId('privacy-fiduciary')
+    expect(screen.queryByTestId('privacy-controller')).toBeNull()
+    fireEvent.change(within(f).getByLabelText('Organisation'), { target: { value: 'Acme Lending' } })
+    fireEvent.change(within(f).getByLabelText('Contact for questions'), { target: { value: 'privacy@acme.example' } })
+    const save = within(f).getByRole('button', { name: 'Save' }) as HTMLButtonElement
+    expect(save.disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText('Why it changes'), { target: { value: 'breach notices' } })
+    fireEvent.click(save)
+    await waitFor(() => expect(setPrivacyController).toHaveBeenCalledWith(expect.objectContaining({ name: 'Acme Lending', contact: 'privacy@acme.example' }), 'breach notices'))
+    expect((await screen.findByTestId('privacy-msg')).textContent).toBe('Breach notices name Acme Lending.')
+  })
+
   it('finds a person’s data, shows the other branches, and keeps nothing on screen once cleared', async () => {
     vi.mocked(accessRequest).mockResolvedValue(exp)
     page()

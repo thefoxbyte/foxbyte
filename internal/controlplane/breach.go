@@ -27,6 +27,7 @@ import (
 //	                                            peopleTold, peopleWhy, nature, places, subjects, records, consequences, measures}
 //	POST /api/privacy/breaches/{id}/close       {reason}
 //	GET  /api/privacy/breaches/{id}/reads[?branch=&from=&to=]   who read or changed its places (the audit log)
+//	GET  /api/privacy/breaches/{id}/drafts       the notices each law followed asks for, drafted from the entry; nothing is sent
 //	GET  /api/privacy/breach-notify             the warnings' address; PUT {url} answers the key once; DELETE stops them
 //	GET  /api/privacy/security                  the GDPR's Article 32 view of the safeguards evidence
 func registerBreaches(mux *http.ServeMux, store *auth.Store) {
@@ -183,6 +184,18 @@ func registerBreaches(mux *http.ServeMux, store *auth.Store) {
 		}
 		audit(r, auth.EvBreachClose, by, fmt.Sprintf("#%d: %s", v.ID, v.ClosedWhy))
 		writeJSON(w, 200, v)
+	})
+	mux.HandleFunc("GET /api/privacy/breaches/{id}/drafts", func(w http.ResponseWriter, r *http.Request) {
+		n, ok := id(w, r)
+		if _, ok2 := admin(w, r); !ok || !ok2 {
+			return
+		}
+		ds, err := branch.BreachDrafts(store, n)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"drafts": ds})
 	})
 	mux.HandleFunc("GET /api/privacy/breaches/{id}/reads", func(w http.ResponseWriter, r *http.Request) {
 		n, ok := id(w, r)

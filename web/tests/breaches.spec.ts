@@ -25,6 +25,15 @@ test('a breach recorded is on every page until its clocks are met and it is clos
   test.setTimeout(120_000)
   await signIn(page)
   try {
+    // A DPDP-only install names who answers for it, for the notices (Rule 7(1)(e)).
+    await page.goto('/privacy')
+    const who = page.getByTestId('privacy-fiduciary')
+    await who.getByLabel('Organisation').fill('Acme Lending (breaches.spec)')
+    await who.getByLabel('Contact for questions').fill('privacy@acme.example')
+    await page.getByLabel('Why it changes').fill('breaches.spec: named in notices')
+    await who.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByTestId('privacy-msg')).toContainText('Breach notices name Acme Lending (breaches.spec).')
+
     await page.getByRole('link', { name: 'Breaches', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Breaches', exact: true })).toBeVisible()
     const form = page.getByTestId('breach-new')
@@ -45,6 +54,22 @@ test('a breach recorded is on every page until its clocks are met and it is clos
     await card.getByRole('button', { name: 'Show' }).click()
     await card.getByRole('button', { name: 'The Board is intimated' }).click()
     await expect(page.getByTestId('breach-msg')).toContainText('the Board was intimated')
+
+    // Each law's notices, drafted from the entry, with its gaps marked; none sent.
+    await card.getByRole('button', { name: 'Notice drafts' }).click()
+    const drafts = card.getByTestId(/^breach-drafts-\d+$/)
+    await expect(drafts).toContainText('FoxByte sends none of them')
+    const board = drafts.getByTestId('breach-draft-dpdp-board')
+    await expect(board).toContainText('Intimation to the Board')
+    await expect(board.locator('pre')).toContainText('Location of occurrence')
+    await expect(board.locator('pre')).toContainText('the database tables public.pii_people')
+    await expect(board.locator('pre')).toContainText('Data Fiduciary: Acme Lending (breaches.spec)')
+    await expect(drafts.getByTestId('breach-draft-dpdp-people').locator('pre')).toContainText('contact privacy@acme.example')
+    await expect(drafts.getByTestId('breach-draft-dpdp-board-gaps')).toContainText('to fill')
+    await expect(drafts.getByTestId('breach-draft-dpdp-people')).toContainText('Rule 7(1)')
+    await expect(drafts.getByTestId('breach-draft-dpdp-report')).toContainText('(vi) The intimations given to the people affected')
+    await card.getByRole('button', { name: 'Hide the notice drafts' }).click()
+    await expect(drafts).toHaveCount(0)
     await card.getByLabel('Breach why').fill('breaches.spec: contained')
     await card.getByRole('button', { name: 'Close' }).click()
     await expect(page.getByTestId('breach-msg')).toContainText('is closed.')

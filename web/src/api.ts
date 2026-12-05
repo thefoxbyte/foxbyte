@@ -1870,6 +1870,8 @@ export type BreachUpdate = Partial<{
   nature: string; places: string[]; subjects: number; records: number; consequences: string; measures: string
 }>
 export type BreachReader = { login: string; table: string; reads: number; writes: number; first: string; last: string }
+// A notice a law asks for, drafted from the entry; gaps are marked [to fill: …]. Nothing is sent.
+export type BreachDraft = { id: string; law: string; rule: string; to: string; title: string; how: string; text: string; missing: string[] }
 export const getBreaches = () => req('GET', `${API}/api/privacy/breaches`) as Promise<{ breaches: Breach[]; notify: string }>
 export const openBreach = (b: { title: string; awareAt?: string; nature?: string; places?: string[]; subjects?: number; records?: number }) =>
   req('POST', `${API}/api/privacy/breaches`, b) as Promise<Breach>
@@ -1877,6 +1879,8 @@ export const updateBreach = (id: number, u: BreachUpdate) => req('POST', `${API}
 export const closeBreach = (id: number, reason: string) => req('POST', `${API}/api/privacy/breaches/${id}/close`, { reason }) as Promise<Breach>
 export const breachReads = (id: number, branch = 'main') =>
   req('GET', `${API}/api/privacy/breaches/${id}/reads?branch=${encodeURIComponent(branch)}`) as Promise<{ readers: BreachReader[]; notes: string[] }>
+export const breachDrafts = (id: number) =>
+  req('GET', `${API}/api/privacy/breaches/${id}/drafts`) as Promise<{ drafts: BreachDraft[] }>
 export const setBreachNotify = (url: string) => req('PUT', `${API}/api/privacy/breach-notify`, { url }) as Promise<{ url: string; secret: string }>
 export const breachNotifyOff = () => req('DELETE', `${API}/api/privacy/breach-notify`) as Promise<{ off: boolean }>
 export const privacySecurityUrl = () => `${API}/api/privacy/security`

@@ -5709,6 +5709,9 @@ assert_eq "the first run notices the two rows past the period, and erases nothin
 assert_eq "…one notice for the table, signed with the key, naming the rows by key and no value" \
   "$(python3 -c 'import hmac,hashlib,sys; b=open(sys.argv[1],"rb").read(); print(open(sys.argv[2]).read().strip() == "sha256=" + hmac.new(sys.argv[3].encode(), b, hashlib.sha256).hexdigest())' "$RTD/1.json" "$RTD/1.sig" "$RTKEY")|$(hjson "print(d['table'], sorted(r['key'][0] for r in d['rows']), d['rule'])" < "$RTD/1.json")|$(grep -c 'rt.one@' "$RTD/1.json")" \
   "True|public.rt_people ['1', '2'] DPDP Rules, 2025, Rule 8(2)|0"
+assert_eq "…with a message for the person, ready to send: what goes, from when, and that signing in or getting in touch keeps it (Rule 8(2))" \
+  "$(hjson "m=d['message']; print(d['purpose'], m.startswith('We will erase the personal data we hold about you for receipts on or after '), 'sign in to your account or contact us before then' in m)" < "$RTD/1.json")" \
+  "Receipts True True"
 
 # Row 2's person came back: its date moved. Row 1 is erased; row 2 is renewed.
 pg pg-main "UPDATE rt_people SET created_at = now() WHERE id = 2" >/dev/null
@@ -6212,6 +6215,9 @@ assert_eq "people not told needs Article 34(3)'s why; the clocks met one by one;
   "1|4|1"
 assert_eq "who read its table: from the audit log, which says what it can see" \
   "$($S privacy breach reads "$BID" --json 2>/dev/null | hjson "print(type(d['readers']).__name__, any('audit' in n for n in d['notes']))")" "list True"
+assert_eq "each law's notices are drafted from the entry, its gaps marked, none sent: the Board's intimation names its table; --for picks one; over the API too" \
+  "$($S privacy breach draft "$BID" 2>&1 | grep -c '^==== ')|$($S privacy breach draft "$BID" --for dpdp-board 2>&1 | grep -c 'the database tables public.bl_people')|$($S privacy breach draft "$BID" --for nope 2>&1 | grep -c 'dpdp-people, dpdp-board')|$($S privacy breach draft "$BID" 2>&1 | grep -c 'sends none of them')|$(as "$KEY" "https://localhost:8080/api/privacy/breaches/$BID/drafts" | hjson "print(sorted(x['id'] for x in d['drafts']), all('[to fill:' in x['text'] for x in d['drafts']))")" \
+  "5|1|1|1|['dpdp-board', 'dpdp-people', 'dpdp-report', 'gdpr-authority', 'gdpr-people'] True"
 assert_eq "Article 32's view: each part read from the Rule 6 clause that asks the same" \
   "$($S privacy security --json 2>/dev/null | hjson "print(d['format'], [p['article'] for p in d['parts']], all(p['checks'] or p['verdict']=='open' for p in d['parts']))")" \
   "gdpr-security/1 ['32(1)(a)', '32(1)(b)', '32(1)(c)', '32(1)(d)', '28(3)(c)'] True"
