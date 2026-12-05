@@ -288,7 +288,11 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 .row { display: flex; gap: var(--s-3); align-items: center; flex-wrap: wrap; margin: var(--s-4) 0; }
 
 /* ---------- code ---------- */
-pre { position: relative; background: var(--term-bg); border: 1px solid var(--border-strong);
+/* Every pre is a dark terminal box in both themes, so its text takes the
+   terminal's colour too: text put straight in a pre (recovery codes, cost
+   previews, setup SQL, a raw plan) otherwise inherited the light theme's dark
+   body text and vanished on the dark box. */
+pre { position: relative; background: var(--term-bg); color: var(--term-text); border: 1px solid var(--border-strong);
   border-radius: 14px; padding: 14px 16px; overflow: auto; margin: 12px 0; }
 pre code { font-family: var(--font-mono); font-size: var(--t-sm); color: var(--term-text); white-space: pre; }
 pre .copy { position: absolute; top: 9px; right: 9px; background: rgba(255,255,255,0.06);
