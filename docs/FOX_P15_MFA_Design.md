@@ -32,7 +32,8 @@ the policy requires one.
   step either side, each step used once. The secret (20 random bytes) is kept
   sealed with AES-256-GCM under `<state>/mfa.key` (0600, made on first use),
   never in the clear. Set up in two steps: a secret shown with its `otpauth://`
-  address, then a code from it, which puts it in force and gives ten recovery
+  address and as a QR code of that address (drawn by the console in the
+  browser, never by a QR service), then a code from it, which puts it in force and gives ten recovery
   codes.
 - **Recovery codes:** ten, one use each, `xxxxx-xxxxx`, kept as bcrypt hashes;
   replaced together.

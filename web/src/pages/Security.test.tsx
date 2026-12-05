@@ -15,6 +15,7 @@ vi.mock('../api', async () => {
 import { beginTOTP, confirmTOTP, getAccount, getMFA, getMFAPolicy, listUsers, resetUserMFA, setMFAPolicy, type MFAStatus } from '../api'
 import { ConfirmProvider } from '../confirm'
 import Security from './Security'
+import { decodeQRPath } from '../../tests/qrdecode'
 
 const status = (o: Partial<MFAStatus> = {}): MFAStatus => ({ totp: false, passkeys: [], recovery: 0, required: true, policy: 'admins', methods: [], ...o })
 
@@ -35,6 +36,12 @@ describe('Security', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Set up an authenticator app' }))
     expect((await screen.findByTestId('mfa-secret')).textContent).toBe('JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP')
     expect(screen.getByTestId('mfa-uri').getAttribute('href')).toContain('otpauth://totp/')
+    const qr = screen.getByTestId('mfa-qr')
+    expect(qr.tagName.toLowerCase()).toBe('svg')
+    expect(qr.querySelector('title')?.textContent).toBe('QR code for your authenticator app')
+    const paths = qr.querySelectorAll('path')
+    expect(decodeQRPath(qr.getAttribute('viewBox') ?? '', paths[paths.length - 1].getAttribute('d') ?? ''))
+      .toBe('otpauth://totp/FoxByte:a%40x.com?secret=JBSWY3DPEHPK3PXP&issuer=FoxByte')
     const confirmBtn = screen.getByRole('button', { name: 'Confirm' }) as HTMLButtonElement
     expect(confirmBtn.disabled).toBe(true)
     fireEvent.change(screen.getByLabelText('Code from the app'), { target: { value: '123456' } })

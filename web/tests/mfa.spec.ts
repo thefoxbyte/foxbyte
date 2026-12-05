@@ -12,6 +12,7 @@
 // whatever happens.
 import { createHmac } from 'node:crypto'
 import { test, expect, type Page } from '@playwright/test'
+import { decodeQRPath } from './qrdecode'
 
 test.describe.configure({ mode: 'serial' })
 // A step that cannot act fails in seconds, leaving the test's time for its
@@ -69,6 +70,16 @@ test('a second factor: set up, asked at sign-in, a step-up before a sensitive ac
     secret = ((await page.getByTestId('mfa-secret').textContent()) ?? '').replace(/\s/g, '')
     expect(secret).toMatch(/^[A-Z2-7]{32}$/)
     await expect(page.getByTestId('mfa-uri')).toHaveAttribute('href', /^otpauth:\/\/totp\//)
+    // The QR code says the same address, so scanning it gives the same key.
+    const qr = page.getByTestId('mfa-qr')
+    await expect(qr).toBeVisible()
+    const scanned = decodeQRPath((await qr.getAttribute('viewBox')) ?? '', (await qr.locator('path').last().getAttribute('d')) ?? '')
+    expect(scanned).toBe(await page.getByTestId('mfa-uri').getAttribute('href'))
+    expect(new URL(scanned ?? '').searchParams.get('secret')).toBe(secret)
+    // The library's notices ship with the console, as its licence asks.
+    const notice = await page.request.get('/licenses/qrcode.react-LICENSE.txt')
+    expect(notice.ok()).toBe(true)
+    expect(await notice.text()).toContain('Project Nayuki')
     await page.getByLabel('Code from the app').fill(totp(secret))
     await page.getByRole('button', { name: 'Confirm' }).click()
     const codes = page.getByTestId('mfa-recovery-codes')
