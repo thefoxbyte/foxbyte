@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { QRCodeSVG } from 'qrcode.react'
 import {
   beginTOTP, confirmTOTP, getAccount, getMFA, getMFAPolicy, listUsers, newRecoveryCodes, passkeyBegin, passkeyFinish,
   removePasskey, removeTOTP, resetUserMFA, setMFAPolicy,
@@ -116,7 +117,16 @@ export default function Security() {
             )}
             {enrolling && (
               <form onSubmit={confirmApp} data-testid="mfa-enrolling">
-                <p>Add this key to your app (its &ldquo;enter a setup key&rdquo; option), or open the link on the device it is on:</p>
+                <p>Scan this code with your authenticator app:</p>
+                {/* Drawn here in the browser from the otpauth address: the
+                    secret is never sent to a QR service. Black on white with a
+                    quiet zone, so phone cameras read it in either theme.
+                    qrcode.react's notices ship at /licenses/. */}
+                <div style={{ display: 'inline-block', background: '#fff', padding: 8, borderRadius: 8, lineHeight: 0 }}>
+                  <QRCodeSVG value={enrolling.uri} size={192} level="M" marginSize={2} bgColor="#ffffff" fgColor="#000000"
+                    title="QR code for your authenticator app" data-testid="mfa-qr" />
+                </div>
+                <p>Or add this key by hand (the app&rsquo;s &ldquo;enter a setup key&rdquo; option), or open the link on the device it is on:</p>
                 <p><code data-testid="mfa-secret" style={{ fontSize: 16, letterSpacing: 1 }}>{enrolling.secret.match(/.{1,4}/g)?.join(' ')}</code></p>
                 <p><a href={enrolling.uri} data-testid="mfa-uri">{enrolling.uri.split('?')[0]}</a></p>
                 <label className="field">Then the six-digit code it shows

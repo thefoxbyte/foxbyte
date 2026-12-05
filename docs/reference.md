@@ -871,7 +871,9 @@ fox sso check [--json]             # ask the directory about every account now
 factor after the password (or after GitHub or Google): a code from an
 authenticator app (TOTP, any app), or a passkey or security key, with ten
 recovery codes for when neither is at hand. Each account sets its own up on the
-console's **Security** page. By default **admins must**: an admin with none is
+console's **Security** page: an authenticator app by scanning the QR code shown
+there (drawn in the browser, so the secret goes to no other site) or by typing
+its key. By default **admins must**: an admin with none is
 asked to set one up at its next sign-in, and reaches nothing else until it
 has. The policy can require it of nobody, admins, admins and accounts that may
 read values back from the vault (`grants`), or everyone.
