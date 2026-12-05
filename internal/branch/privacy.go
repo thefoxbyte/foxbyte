@@ -123,10 +123,16 @@ func SetPrivacyLaws(laws []string, actor string) (PrivacySettings, error) {
 	return p, savePrivacy(p)
 }
 
-// SetPrivacyController sets who the record names. The GDPR's licence.
+// SetPrivacyController sets who the record and the breach notices name.
+//
+// Either law's feature sets it: the DPDP Act asks for the same name and
+// contact (Rule 7(1)(e)'s person who answers, in each breach notice), so a
+// DPDP-only install names them too (5 Dec 2026, with the notice drafts).
 func SetPrivacyController(c PrivacyController, actor string) (PrivacySettings, error) {
-	if err := requireFeature(edition.GDPR); err != nil {
-		return PrivacySettings{}, err
+	if !edition.Has(edition.DPDP) {
+		if err := requireFeature(edition.GDPR); err != nil {
+			return PrivacySettings{}, err
+		}
 	}
 	trim := func(s string, max int, what string) (string, error) {
 		s = strings.TrimSpace(s)

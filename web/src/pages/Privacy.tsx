@@ -147,6 +147,24 @@ export default function Privacy() {
             </form>
           )}
 
+          {!gdpr && (
+            <form className="panel" style={{ marginTop: 12 }} data-testid="privacy-fiduciary" onSubmit={e => {
+              e.preventDefault()
+              act(() => setPrivacyController(ctl, reason.trim()), `Breach notices name ${ctl.name.trim()}.`)
+            }}>
+              <h2 style={{ marginTop: 0 }}>Who answers for you</h2>
+              <p className="muted" style={{ marginTop: 0 }}>Named in each breach notice drafted on the Breaches page: your organisation, and who
+                answers people&rsquo;s questions about it (Rule 7(1)(e)).</p>
+              {!can('gdpr') && !can('dpdp') && edition !== null && <p className="muted">{why(edition, 'The breach notices')}</p>}
+              <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                <label className="field">Organisation<input aria-label="Organisation" value={ctl.name} onChange={e => setCtl(c => ({ ...c, name: e.target.value }))} /></label>
+                <label className="field">Contact for questions<input aria-label="Contact for questions" value={ctl.contact} onChange={e => setCtl(c => ({ ...c, contact: e.target.value }))} /></label>
+                <label className="field">DPO<input aria-label="DPO contact" value={ctl.dpo} onChange={e => setCtl(c => ({ ...c, dpo: e.target.value }))} /></label>
+              </div>
+              <button className="primary" disabled={busy || !ctl.name.trim() || !reason.trim() || !(can('gdpr') || can('dpdp'))}>Save</button>
+            </form>
+          )}
+
           <form className="panel" style={{ marginTop: 12 }} onSubmit={ask} data-testid="privacy-access">
             <h2 style={{ marginTop: 0 }}>A person&rsquo;s request for their data</h2>
             <p className="muted" style={{ marginTop: 0 }}>

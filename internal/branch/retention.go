@@ -349,6 +349,8 @@ func retentionLimits() []string {
 		year,
 		"Only the table's own rows go, by key, on main and every branch; a row of another table goes only where a foreign key takes it with a delete. Logs (the Blackbox, query history, the audit log) follow their own retention.",
 		"The notice is posted to the customer's address, signed; telling the person is the customer's. A row whose notice was not delivered is not erased.",
+		"The notice carries a message for each person, ready to send (its message field): what will be erased, when, and that signing in or getting in touch keeps it.",
+		"A row is renewed instead of erased only when the date in its column moves: name a column your application updates when the person comes back (last sign-in or last contact), not the date the row was made.",
 		"The periods are the customer's entries; FoxByte does not check them against the Third Schedule or the notices given.",
 		ErasureReview,
 	}
@@ -492,6 +494,42 @@ type RetentionNoticeBody struct {
 	EraseAfter time.Time            `json:"eraseAfter"`
 	Rule       string               `json:"rule"`
 	Rows       []RetentionNoticeRow `json:"rows"`
+	// Purpose is the entry's, in the customer's words; Message is a notice
+	// for each person whose row it is, ready to send as it stands (Rule 8(2):
+	// told it will be erased unless they sign in, make contact or use their
+	// rights). Added after the outside review of 5 Dec 2026: FoxByte holds no
+	// way to reach people, so sending it stays the customer's.
+	Purpose string `json:"purpose"`
+	Message string `json:"message"`
+}
+
+// retentionMessage is the notice for the person, as Rule 8(2) asks it: what
+// will be erased, when, and that signing in or getting in touch keeps it.
+func retentionMessage(purpose string, after time.Time, c PrivacyController) string {
+	what := "the personal data we hold about you"
+	if purpose = strings.TrimSpace(purpose); purpose != "" {
+		what += " for " + strings.TrimRight(lowerFirst(purpose), ".")
+	}
+	msg := fmt.Sprintf("We will erase %s on or after %s, as we no longer need it. "+
+		"If you want us to keep it, sign in to your account or contact us before then", what, after.UTC().Format("2 January 2006, 15:04 UTC"))
+	if who := contact(c); who != "" {
+		msg += " (" + who + ")"
+	}
+	msg += "."
+	if name := strings.TrimSpace(c.Name); name != "" {
+		msg += " " + name
+	}
+	return msg
+}
+
+// lowerFirst lowers a purpose's first letter to read inside a sentence,
+// unless it starts an acronym ("KYC checks" stays).
+func lowerFirst(s string) string {
+	r := []rune(s)
+	if len(r) == 0 || (len(r) > 1 && r[1] >= 'A' && r[1] <= 'Z') {
+		return s
+	}
+	return strings.ToLower(string(r[:1])) + string(r[1:])
 }
 
 // RetentionNoticeRow is one row in a notice.
@@ -662,7 +700,8 @@ func runTable(s *auth.Store, eng *ErasureEngine, set RetentionSettings, t auth.R
 	if len(fresh) > 0 {
 		after := now.Add(RetentionNoticePeriod())
 		body := RetentionNoticeBody{Type: "retention.notice", Product: brand.Product, Branch: "main", Table: where, KeyColumns: due.KeyColumns,
-			Kept: e.Keep.String(), EraseAfter: after, Rule: "DPDP Rules, 2025, Rule 8(2)", Rows: make([]RetentionNoticeRow, len(fresh))}
+			Kept: e.Keep.String(), EraseAfter: after, Rule: "DPDP Rules, 2025, Rule 8(2)", Rows: make([]RetentionNoticeRow, len(fresh)),
+			Purpose: e.Purpose, Message: retentionMessage(e.Purpose, after, LoadPrivacy().Controller)}
 		for i, r := range fresh {
 			body.Rows[i] = RetentionNoticeRow{Key: json.RawMessage(r.Key), Since: r.Since}
 		}

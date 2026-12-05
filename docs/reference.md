@@ -789,6 +789,7 @@ fox dpdp erase new --ground 17b         # under the GDPR, an erasure names its A
 fox privacy breach open --title "…" --aware 2026-12-01T09:30:00Z --place public.customers   # the breach register
 fox privacy breach [list] | show <id> | update <id> --authority-told now | close <id> --reason "…"
 fox privacy breach reads <id>             # who read its tables (the audit log)
+fox privacy breach draft <id> [--for dpdp-board]   # the notices each law asks for, drafted from the entry; nothing is sent
 fox privacy breach notify https://…       # warnings at 24 hours left and at the deadline, signed
 fox privacy security                      # the GDPR's Article 32 view of the safeguards evidence
 ```
@@ -839,7 +840,10 @@ to the supervisory authority (Art. 33) and telling the people (Art. 34); the DPD
 Rules' intimation to the Board without delay, its report within 72 hours and each
 person told (Rule 7). The console shows an open breach on every page, `fox check`
 fails a deadline passed, and a webhook is warned at 24 hours left and at the
-deadline. Under the GDPR an erasure request names its Article 17(1) ground, and
+deadline. `fox privacy breach draft` (or **Notice drafts** on the Breaches page)
+drafts each notice those laws ask for, to the Board, the authority and the people,
+from the entry, with what it does not hold marked `[to fill: …]`; FoxByte sends
+none of them ([the breach register](gdpr-record.md#breaches-and-security-of-processing-165)). Under the GDPR an erasure request names its Article 17(1) ground, and
 retention's year (Rule 8(3)) applies only where the DPDP Act is followed.
 
 **Accounts & keys**

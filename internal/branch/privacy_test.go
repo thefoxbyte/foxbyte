@@ -39,6 +39,15 @@ func TestTheLawsAreTheInstallsToChoose(t *testing.T) {
 	if _, err := SetPrivacyController(PrivacyController{Name: "Acme"}, "me"); !errors.Is(err, ErrNotLicensed) {
 		t.Fatalf("the controller without the licence: %v", err)
 	}
+	// The DPDP Act's feature names them too: its breach notices need a
+	// contact. (A Standard build has no features to grant.)
+	if edition.Enterprise {
+		edition.SetEntitlement(func(f edition.Feature) bool { return f == edition.DPDP })
+		if p, err := SetPrivacyController(PrivacyController{Name: "Acme", Contact: "privacy@acme.example"}, "me"); err != nil || p.Controller.Contact != "privacy@acme.example" {
+			t.Fatalf("the controller under the dpdp feature: %v %+v", err, p.Controller)
+		}
+		edition.SetEntitlement(nil)
+	}
 	if _, err := GDPRRecordOf("main"); !errors.Is(err, ErrNotLicensed) {
 		t.Fatalf("the record without the licence: %v", err)
 	}
