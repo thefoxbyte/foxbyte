@@ -86,6 +86,27 @@ test('a second factor: set up, asked at sign-in, a step-up before a sensitive ac
     await expect(codes).toBeVisible()
     const recovery = ((await codes.locator('pre').textContent()) ?? '').split('\n').map(s => s.trim()).filter(Boolean)
     expect(recovery).toHaveLength(10)
+    // Readable on their dark box in both themes: in the light one they were
+    // dark text on the dark box. WCAG AA asks 4.5:1 for text this size.
+    for (const theme of ['light', 'dark']) {
+      const ratio = await codes.locator('pre').evaluate((el, t) => {
+        const root = document.documentElement
+        const was = root.getAttribute('data-theme')
+        root.setAttribute('data-theme', t)
+        const cs = getComputedStyle(el)
+        const lum = (c: string) => {
+          const [r, g, b] = (c.match(/[\d.]+/g) ?? []).slice(0, 3).map(v => {
+            const x = Number(v) / 255
+            return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4
+          })
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b
+        }
+        const a = lum(cs.color), b = lum(cs.backgroundColor)
+        if (was === null) root.removeAttribute('data-theme'); else root.setAttribute('data-theme', was)
+        return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+      }, theme)
+      expect(ratio, `recovery codes' contrast in the ${theme} theme`).toBeGreaterThan(4.5)
+    }
     await codes.getByRole('button', { name: 'I have kept them' }).click()
     await expect(codes).toHaveCount(0)
     await expect(page.getByTestId('mfa-app')).toContainText('Set up since')
