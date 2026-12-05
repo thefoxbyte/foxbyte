@@ -80,6 +80,7 @@ func checks() []check {
 		one("web console", checkConsoleEmbedded),
 		one("storage", checkStorage),
 		group("storage health", checkPoolAndDisk),
+		one("container profile", checkAppArmor),
 		one("main", checkMain),
 		group("servers", checkServers),
 		group("ports", checkPorts),

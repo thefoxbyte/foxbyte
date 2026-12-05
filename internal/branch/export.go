@@ -253,7 +253,7 @@ func dumpTo(file, image string, tool ...string) error {
 		return err
 	}
 	args := append([]string{"docker", "run", "--rm", "--network", network, "--env-file", pgEnvFile(), image}, tool...)
-	cmd := exec.Command("sudo", args...)
+	cmd := exec.Command("sudo", sudoArgs(args)...)
 	cmd.Stdout = f
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

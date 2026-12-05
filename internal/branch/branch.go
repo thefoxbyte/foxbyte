@@ -167,7 +167,7 @@ func execTimeout(d time.Duration) time.Duration {
 // sudoCmd prepares a privileged command bounded by d. The returned context is
 // nil when deadlines are switched off.
 func sudoCmd(d time.Duration, name string, args ...string) (*exec.Cmd, context.Context, context.CancelFunc) {
-	full := append([]string{name}, args...)
+	full := append([]string{name}, withAppArmor(name, args)...) // the containers' profile (apparmor.go)
 	t := execTimeout(d)
 	if t <= 0 {
 		return exec.Command("sudo", full...), nil, func() {}
@@ -218,7 +218,7 @@ func quiet(name string, args ...string) {
 // shell, which should last as long as the person wants, and the piped halves of
 // an import or export, whose length is the size of the data.
 func execSudo(name string, args ...string) *exec.Cmd {
-	return exec.Command("sudo", append([]string{name}, args...)...)
+	return exec.Command("sudo", append([]string{name}, withAppArmor(name, args)...)...)
 }
 
 // capture runs a privileged command and returns its trimmed stdout.
@@ -516,7 +516,10 @@ func Init() error {
 		guardSyncAtStartup()
 		return nil
 	}
-	if ContainerState("main") == "running" {
+	// A main made under Docker's AppArmor profile by an earlier fox is made
+	// again below, from its data, under FoxByte's (apparmor.go): on the kernels
+	// that profile is for, it is "running" and will never answer.
+	if ContainerState("main") == "running" && !appArmorStale(container("main")) {
 		// Before the first write, and before anything below it: see
 		// guardSyncAtStartup. A commit that waits for a standby `fox stop`
 		// removed never returns, and every line after this one is a commit.
@@ -1245,7 +1248,7 @@ func Up() error {
 	if err := ensureNetwork(); err != nil {
 		return err
 	}
-	if !objStoreRunning() || objStorePublic() {
+	if !objStoreRunning() || objStorePublic() || appArmorStale(objStore) {
 		removeContainer(objStore)
 		args := []string{"run", "-d",
 			"--name", objStore, "--network", network,
@@ -1278,6 +1281,14 @@ func Up() error {
 	if err := Init(); err != nil {
 		return err
 	}
+	// What Docker restarted at boot as an earlier fox made it (apparmor.go).
+	// After main, which a standby and every branch need; never fatal.
+	if PrimaryContainer() != container("standby") {
+		if err := remakeStaleStandby(); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: the standby: %v\n", err)
+		}
+	}
+	remakeStaleBranches()
 	applyAuditBestEffort("main")
 	// Before the first backup, so the sample data is inside it and a restore to
 	// the install's first minutes still has something to show.
@@ -2028,7 +2039,7 @@ func Resume(name string) error {
 	// line through a stop and a start, so it is made again instead, from the
 	// same data, with the install's setting. Waking is when a branch picks the
 	// change up.
-	if AuditMismatch(name) {
+	if AuditMismatch(name) || appArmorStale(container(name)) {
 		if err := startContainer(name, false); err != nil {
 			return err
 		}

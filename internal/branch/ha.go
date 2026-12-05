@@ -661,7 +661,12 @@ func ensurePromotedStandby() error {
 		return err
 	}
 	store := activeStorage()
-	switch ContainerState("standby") {
+	state := ContainerState("standby")
+	if state != "absent" && appArmorStale(container("standby")) { // apparmor.go
+		removeContainer(container("standby"))
+		state = "absent"
+	}
+	switch state {
 	case "running":
 	case "absent":
 		if exec.Command("sudo", "test", "-d", store.standbyPath()+"/pgdata").Run() != nil {

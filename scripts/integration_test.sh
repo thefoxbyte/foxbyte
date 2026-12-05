@@ -11,6 +11,7 @@ set -uo pipefail
 . "$(cd "$(dirname "$0")" && pwd)/lib/test_guard.sh" || exit 2
 # Names in one place (generated from brand.json by `make brand`).
 . "$(cd "$(dirname "$0")" && pwd)/lib/brand.sh"
+. "$(cd "$(dirname "$0")" && pwd)/lib/apparmor.sh"
 
 S="${FOX_BIN:-/tmp/fox}"
 # A step-up stands this long here, not five minutes, so §11bg can see one
@@ -435,7 +436,7 @@ echo "### 5b. continuous import: status and cutover from the API (I8)"
 # running the same image main does.
 IMG="$(sudo docker inspect -f '{{.Config.Image}}' pg-main)"
 sudo docker rm -fv itsrc >/dev/null 2>&1; $S branch delete itrep >/dev/null 2>&1
-sudo docker run -d --name itsrc --network "$DB_NETWORK" -e POSTGRES_PASSWORD=srcpw "$IMG" postgres -c wal_level=logical >/dev/null
+sudo docker run -d $(fox_aa) --name itsrc --network "$DB_NETWORK" -e POSTGRES_PASSWORD=srcpw "$IMG" postgres -c wal_level=logical >/dev/null
 # Over TCP, not the socket: on a container's first start the entrypoint runs a
 # temporary server that answers on the socket and then shuts down, and a probe
 # that passes then lets the next psql land in the gap (the engine's waitReady
@@ -1172,7 +1173,7 @@ pg pg-main "SET bb.allow_destructive=on; DROP TABLE IF EXISTS ledg" >/dev/null 2
 
 echo "### 9. ETL pipeline (extract -> transform -> test)"
 sudo docker rm -fv mongo-src >/dev/null 2>&1
-sudo docker run -d --name mongo-src --network "$DB_NETWORK" mongo:7 >/dev/null 2>&1
+sudo docker run -d $(fox_aa) --name mongo-src --network "$DB_NETWORK" mongo:7 >/dev/null 2>&1
 for i in $(seq 1 40); do sudo docker exec mongo-src mongosh --quiet --eval 'db.runCommand({ping:1}).ok' >/dev/null 2>&1 && break; sleep 1; done
 sudo docker exec mongo-src mongosh --quiet shop --eval \
   'db.buildings.insertMany([{name:"Empire State",floors:102,addr:{city:"New York"}},{name:"Willis Tower",floors:108,addr:{city:"Chicago"}},{name:"Aon Center",floors:83,addr:{city:"Chicago"}}])' >/dev/null 2>&1
@@ -1257,8 +1258,8 @@ MINIO_IMG="$(sudo docker inspect -f '{{.Config.Image}}' "$DB_OBJECT_STORE")"
 MC_IMG="$(sudo docker images --digests --format '{{.Repository}}@{{.Digest}}' | grep -m1 '/mc@' | grep -v '@<none>')"
 [ -n "$MC_IMG" ] || MC_IMG="$(sudo docker images --format '{{.Repository}}:{{.Tag}}' | grep -m1 '/mc:' | grep -v ':<none>')"
 sudo docker rm -fv "$RS" >/dev/null 2>&1
-sudo docker run -d --name "$RS" --network "$DB_NETWORK" -e MINIO_ROOT_USER="$RAK" -e MINIO_ROOT_PASSWORD="$RSK" "$MINIO_IMG" server /data >/dev/null
-rmc() { sudo docker run --rm --network "$DB_NETWORK" -e MC_HOST_r="http://$RAK:$RSK@$RS:9000" "$MC_IMG" "$@" 2>&1; }
+sudo docker run -d $(fox_aa) --name "$RS" --network "$DB_NETWORK" -e MINIO_ROOT_USER="$RAK" -e MINIO_ROOT_PASSWORD="$RSK" "$MINIO_IMG" server /data >/dev/null
+rmc() { sudo docker run --rm $(fox_aa) --network "$DB_NETWORK" -e MC_HOST_r="http://$RAK:$RSK@$RS:9000" "$MC_IMG" "$@" 2>&1; }
 for i in $(seq 1 20); do rmc ls r >/dev/null 2>&1 && break; sleep 1; done
 rmc mb --with-lock r/itremote >/dev/null; rmc retention set --default GOVERNANCE 1d r/itremote >/dev/null
 assert_eq "a plain-HTTP target is refused without --allow-http" \
@@ -6464,9 +6465,9 @@ echo "### 11bp. incremental pipelines: a watermark, merged by key, snapshotted a
 ELIMG="$(sudo docker inspect -f '{{.Config.Image}}' pg-main)"
 for c in elsrc elmy elmongo; do sudo docker rm -fv "$c" >/dev/null 2>&1; done
 for b in elinc elmyb elmgb elapi; do $S branch delete "$b" >/dev/null 2>&1; done
-sudo docker run -d --name elsrc --network "$DB_NETWORK" -e POSTGRES_PASSWORD=srcpw "$ELIMG" >/dev/null
-sudo docker run -d --name elmy --network "$DB_NETWORK" -e MYSQL_ROOT_PASSWORD=srcpw -e MYSQL_DATABASE=shop mysql:8 >/dev/null 2>&1
-sudo docker run -d --name elmongo --network "$DB_NETWORK" mongo:7 >/dev/null 2>&1
+sudo docker run -d $(fox_aa) --name elsrc --network "$DB_NETWORK" -e POSTGRES_PASSWORD=srcpw "$ELIMG" >/dev/null
+sudo docker run -d $(fox_aa) --name elmy --network "$DB_NETWORK" -e MYSQL_ROOT_PASSWORD=srcpw -e MYSQL_DATABASE=shop mysql:8 >/dev/null 2>&1
+sudo docker run -d $(fox_aa) --name elmongo --network "$DB_NETWORK" mongo:7 >/dev/null 2>&1
 for i in $(seq 1 60); do sudo docker exec elsrc pg_isready -h 127.0.0.1 -U postgres -q && break; sleep 1; done
 es() { sudo docker exec elsrc psql -U postgres -h 127.0.0.1 -q -tAc "$1"; }
 es "CREATE TABLE orders (id int PRIMARY KEY, email text, total numeric NOT NULL, updated_at timestamptz NOT NULL, deleted_at timestamptz);
@@ -6616,7 +6617,7 @@ echo "### 11bq. change data capture: a slot read each run, deletes included; the
 CDIMG="$(sudo docker inspect -f '{{.Config.Image}}' pg-main)"
 sudo docker rm -fv cdsrc >/dev/null 2>&1
 for b in cdinc cdapi; do $S branch delete "$b" >/dev/null 2>&1; done
-sudo docker run -d --name cdsrc --network "$DB_NETWORK" -e POSTGRES_PASSWORD=srcpw "$CDIMG" >/dev/null
+sudo docker run -d $(fox_aa) --name cdsrc --network "$DB_NETWORK" -e POSTGRES_PASSWORD=srcpw "$CDIMG" >/dev/null
 cdready() { for i in $(seq 1 60); do sudo docker exec cdsrc pg_isready -h 127.0.0.1 -U postgres -q && break; sleep 1; done; }
 cdready
 cs() { sudo docker exec cdsrc psql -U postgres -h 127.0.0.1 -q -tAc "$1"; }
