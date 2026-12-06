@@ -4759,6 +4759,20 @@ paths:
         "403": { description: "Not an admin, or not licensed (the gdpr or dpdp feature)." }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
+  /api/privacy/breaches/{id}/drafts:
+    get:
+      tags: [dpdp]
+      summary: "The notices each law the install follows asks for (DPDP Rule 7(1), 7(2)(a), 7(2)(b); GDPR Art. 33(3), 34(2)), drafted from the entry, with what it does not hold marked [to fill: …]. Nothing is sent."
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: "{drafts: [{id, law, rule, to, title, how, text, missing}]}."
+          content: { application/json: { schema: { type: object } } }
+        "404": { description: No such breach. }
+        "403": { description: "Not an admin, or not licensed (the gdpr or dpdp feature)." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
   /api/privacy/breach-notify:
     get:
       tags: [dpdp]

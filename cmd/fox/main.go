@@ -185,9 +185,10 @@ Stack:
                        session reads or changes them; an Art. 18(2) use is an export, recorded
   privacy rectify --value … --set schema.table.column=value …
                        Correct a person's rows on main and every branch (GDPR Art. 16; DPDP s.12)
-  privacy breach open|list|show|update|close|reads|notify …
+  privacy breach open|list|show|update|close|reads|draft|notify …
                        The breach register: each law's clocks (GDPR Art. 33-34, DPDP Rule 7), who
-                       read the places (the audit log), warnings to a signed webhook
+                       read the places (the audit log), the notices drafted (sent by you), warnings
+                       to a signed webhook
   privacy security     The GDPR's Article 32 view of the safeguards evidence
   app [list|show <name>] [--json]
                        The applications that may say which of their users a transaction

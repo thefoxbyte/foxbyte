@@ -24,12 +24,13 @@ import (
 //	                               [--people-told yes|no] [--people-why "…"] [--place …]… [--subjects N] [--records N] [--nature] [--consequences] [--measures]
 //	fox privacy breach close <id> --reason "…"
 //	fox privacy breach reads <id> [--branch b] [--from <time>] [--to <time>]
+//	fox privacy breach draft <id> [--for dpdp-people|dpdp-board|dpdp-report|gdpr-authority|gdpr-people] [--json]
 //	fox privacy breach notify <https://…> | notify off
 //	fox privacy security [--json]          the GDPR's Article 32 view of the safeguards evidence
 func breachCmd(args []string) {
 	valueFlags := []string{"--title", "--aware", "--place", "--nature", "--subjects", "--records", "--consequences", "--measures",
 		"--authority-told", "--authority-ref", "--board-intimated", "--board-report", "--people-told", "--people-why", "--reason",
-		"--branch", "--from", "--to"}
+		"--branch", "--from", "--to", "--for"}
 	ps := positionals(args, valueFlags...)
 	sub := "list"
 	if len(ps) > 0 {
@@ -194,6 +195,41 @@ func breachCmd(args []string) {
 		for _, n := range notes {
 			fmt.Println("note: " + n)
 		}
+	case "draft":
+		ds, err := branch.BreachDrafts(st, id())
+		must(err)
+		if f := strings.TrimSpace(optValue(args, "--for")); f != "" {
+			var one []branch.BreachDraft
+			for _, d := range ds {
+				if d.ID == f {
+					one = append(one, d)
+				}
+			}
+			if len(one) == 0 {
+				var ids []string
+				for _, d := range ds {
+					ids = append(ids, d.ID)
+				}
+				must(fmt.Errorf("--for is one of %s for this install, not %q", strings.Join(ids, ", "), f))
+			}
+			ds = one
+		}
+		if hasFlag(args, "--json") {
+			printJSON(map[string]any{"drafts": ds})
+			return
+		}
+		for i, d := range ds {
+			if i > 0 {
+				fmt.Println()
+			}
+			fmt.Printf("==== %s: %s (%s, %s)\n", d.ID, d.Title, d.Law, d.Rule)
+			fmt.Printf("To: %s\n%s\n\n", d.To, d.How)
+			fmt.Print(d.Text)
+			if len(d.Missing) > 0 {
+				fmt.Printf("\n%d gap(s) to fill before it goes: %s\n", len(d.Missing), strings.Join(d.Missing, "; "))
+			}
+		}
+		fmt.Printf("\nDrafts only: %s sends none of them. Review each, fill the gaps, and send it the way the Board, the authority or your own channels ask.\n", brand.Product)
 	case "notify":
 		if len(ps) < 2 {
 			n := branch.LoadBreachNotify()
@@ -217,7 +253,7 @@ func breachCmd(args []string) {
 			ps[1], branch.NoticeSignature, key)
 		fmt.Println("the key is shown this once")
 	default:
-		fmt.Fprintf(os.Stderr, "usage: %s privacy breach open|list|show|update|close|reads|notify …\n", brand.CLI)
+		fmt.Fprintf(os.Stderr, "usage: %s privacy breach open|list|show|update|close|reads|draft|notify …\n", brand.CLI)
 		os.Exit(2)
 	}
 }

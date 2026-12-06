@@ -6,8 +6,11 @@
 // client for it. The HSM side is enterprise/vault/hsm (cgo), and the service
 // is enterprise/vault/cmd/fox-vault.
 //
-// Gate 0, the prototype: what is here is what the prototype measures, and
-// Gate 1 builds on it.
+// It began as Gate 0's prototype; points 13.1 to 13.4 built the vault on it:
+// the vault and its kinds (13.1), grants and limits (13.2), moving existing
+// numbers in (13.3), and evidence, rotation, delete and update (13.4).
+// Still to come (design, section 13): a backup and a standby of the vault
+// database.
 package vault
 
 // Untagged, so `go build ./...` succeeds without `-tags enterprise`. See

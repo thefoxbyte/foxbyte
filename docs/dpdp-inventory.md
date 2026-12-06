@@ -293,12 +293,18 @@ fox dpdp retention disarm public.customers; fox dpdp retention off
   notice a table a run, posted to your address, naming the rows by key (never
   a value), with the time they will be erased. It is signed: the
   `X-FoxByte-Signature` header is `sha256=` and the HMAC-SHA256 of the body,
-  keyed with what `retention on` printed. Telling the person is yours. A row
-  is erased only after a notice your address accepted (a 2xx), and 48 hours
-  later.
+  keyed with what `retention on` printed. Telling the person is yours: the
+  notice carries `message`, a text for each person ready to send as it
+  stands (what will be erased, for the entry's purpose, from when, and that
+  signing in or contacting you keeps it, with your contact from `fox privacy
+  controller`), and `purpose`. A row is erased only after a notice your
+  address accepted (a 2xx), and 48 hours later.
 - **If the person comes back.** When the notice's time is up, the row is
   erased only if its date still puts it past the period; if it moved (they
-  logged in, say), the notice is closed as renewed.
+  logged in, say), the notice is closed as renewed. So name a column your
+  application moves when the person comes back (last sign-in, last contact),
+  not the date the row was made: a creation date never moves, and nothing
+  would be renewed.
 - **What is erased.** The table's own rows, by key, as its entry says (clear,
   the default, or delete), on `main` and every branch, as an erasure request
   made by the run. So a restore to before it is refused or re-applies it, and

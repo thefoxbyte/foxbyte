@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: LicenseRef-FoxByte-Enterprise-1.0
 
 // Command fox-vault is the vault service (point 13,
-// docs/FOX_P13_Vault_Design.md). Gate 0, the prototype: `serve` is the
-// service; `bench`, `gen`, `migrate`, `status` and `call` are what the
-// prototype's suite measures and checks it with.
+// docs/FOX_P13_Vault_Design.md). `serve` is the service the engine runs;
+// `bench`, `gen`, `migrate`, `status` and `call` are the tools its suite
+// measures and checks it with (they began with Gate 0's prototype).
 package main
 
 import (

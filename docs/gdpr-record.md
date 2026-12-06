@@ -147,6 +147,25 @@ controller became aware (`fox privacy breach open --title … --aware <time>|now
 a webhook at 24 hours left and when a deadline passes, signed as retention's
 notices are (`X-FoxByte-Signature`), each once.
 
+**Notice drafts**: `fox privacy breach draft <id> [--for <id>] [--json]`, or **Notice
+drafts** on the console's Breaches page, drafts every notice the laws followed ask
+for, from the entry and the controller's name and contacts (`fox privacy controller`,
+set under either feature; on a DPDP-only install, **Who answers for you** on the
+console's Privacy page).
+What the register does not hold is marked `[to fill: …]` and listed, so a half-written
+notice is plain to see. Nothing is sent.
+
+| Draft (`--for`) | To | What it holds | Source |
+|---|---|---|---|
+| `dpdp-people` | each affected Data Principal | what happened (nature, extent, when); the consequences likely for them; what was done; the steps they can take; who answers questions | Rule 7(1)(a)–(e) |
+| `dpdp-board` | the Data Protection Board | nature, extent, timing and location of occurrence; the likely impact | Rule 7(2)(a) |
+| `dpdp-report` | the Data Protection Board | (i) detailed information; (ii) events, circumstances and reasons; (iii) measures to mitigate; (iv) findings on who caused it; (v) remedial measures; (vi) the intimations to people | Rule 7(2)(b) |
+| `gdpr-authority` | the supervisory authority | nature, categories and approximate numbers; the DPO or contact point; likely consequences; measures; past 72 hours, the reasons for the delay | Art. 33(3), 33(1) |
+| `gdpr-people` | each person affected | the nature, the contact point, likely consequences and measures, in plain language | Art. 34(2) |
+
+Some items are never in the register (when it happened, the steps people can take,
+the reasons, findings and remedial measures), so a draft always has gaps to fill.
+
 **Who read its tables**: `fox privacy breach reads <id>` reads the audit log (point
 3.1) for statements on the places the breach names: by login, reads and writes,
 first and last. Only marked tables on a branch with audit on are there.

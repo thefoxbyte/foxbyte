@@ -73,7 +73,7 @@ func newRetentionRig(t *testing.T) *retentionRig {
 	dir := t.TempDir()
 	oldPath, oldInv := retentionSettingsPath, retentionInventory
 	retentionSettingsPath = func() string { return filepath.Join(dir, "retention.json") }
-	entry := DPDPEntry{Schema: "public", Table: "people", Basis: "consent", Keep: DPDPKeep{Count: 2, Unit: "years", From: "collection", Reason: "purpose"}}
+	entry := DPDPEntry{Schema: "public", Table: "people", Basis: "consent", Purpose: "Delivering orders", Keep: DPDPKeep{Count: 2, Unit: "years", From: "collection", Reason: "purpose"}}
 	retentionInventory = func() (DPDPInventory, error) {
 		return DPDPInventory{Branch: "main", Tables: []DPDPTable{{Schema: "public", Table: "people", Entry: &entry}}}, nil
 	}
@@ -176,6 +176,11 @@ func TestRetentionNoticesThenErasesOnlyArmedTables(t *testing.T) {
 	if strings.Contains(string(r.bodies[0]), "asha") {
 		t.Fatal("a notice carried a value")
 	}
+	// A message for the person, ready to send (Rule 8(2)).
+	if body.Purpose != "Delivering orders" || !strings.Contains(body.Message, "for delivering orders on or after "+body.EraseAfter.UTC().Format("2 January 2006, 15:04 UTC")) ||
+		!strings.Contains(body.Message, "sign in to your account or contact us before then") {
+		t.Fatalf("the person's message: %+v", body)
+	}
 	if len(r.f.applied) != 0 {
 		t.Fatal("erased before its notice's time")
 	}
@@ -274,5 +279,23 @@ func TestTheSchedulerWaitsADayAfterRetentionIsOn(t *testing.T) {
 	retentionIfDue(r.s)
 	if len(r.bodies) != 1 {
 		t.Fatalf("a day on, the scheduler did not run: %d", len(r.bodies))
+	}
+}
+
+// The person's message says what goes, when, and how to keep it, with who to
+// contact when the install names them (Rule 8(2)).
+func TestTheRetentionMessageForThePerson(t *testing.T) {
+	at := time.Date(2026, 12, 7, 10, 30, 0, 0, time.UTC)
+	if got := retentionMessage("", at, PrivacyController{}); got != "We will erase the personal data we hold about you on or after 7 December 2026, 10:30 UTC, as we no longer need it. "+
+		"If you want us to keep it, sign in to your account or contact us before then." {
+		t.Fatalf("no purpose, no contact: %q", got)
+	}
+	got := retentionMessage("KYC checks.", at, PrivacyController{Name: "Acme Lending", DPO: "dpo@acme.example"})
+	if !strings.Contains(got, "about you for KYC checks on or after") || !strings.HasSuffix(got, "before then (dpo@acme.example). Acme Lending") {
+		t.Fatalf("an acronym kept, the DPO as contact, signed: %q", got)
+	}
+	if got := retentionMessage("Delivering orders", at, PrivacyController{Contact: "help@acme.example", DPO: "dpo@acme.example"}); !strings.Contains(got, "for delivering orders") ||
+		!strings.Contains(got, "(help@acme.example)") {
+		t.Fatalf("the contact before the DPO: %q", got)
 	}
 }
