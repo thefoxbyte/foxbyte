@@ -1629,6 +1629,17 @@ pg pg-main "UPDATE public.nokey SET b='z' WHERE a=1" >/dev/null
 assert_eq "and on the one that was set to FULL" \
   "$(pg pg-main "SELECT b FROM public.nokey WHERE a=1")" "z"
 
+# Nothing left behind on main for the next suite. ok_t's body is random text
+# with 12-digit runs in it; left on main, the integration suite run next on the
+# same install read them as Aadhaar numbers and 17 of its checks failed
+# (6 Dec 2026). Section 3 drops these before it starts; this drops them after,
+# with the one branch no later section deleted.
+ddl pg-main 'DROP TABLE IF EXISTS public.nokey, public.rls_t, public.ok_t, public.full_t CASCADE' >/dev/null
+"$S" branch delete rtprivate >/dev/null 2>&1
+assert_eq "it leaves none of its tables on main, nor a branch of its own" \
+  "$(pg pg-main "SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename IN ('nokey', 'rls_t', 'ok_t', 'full_t', 'rdy_grant', 'rdy_uix', 'rdy_nokey', 'door_t', 'meter_t', 'tx_t')")|$(pg pg-main "SELECT count(*) FROM pg_namespace WHERE nspname = 'rdyapp'")|$("$S" branch list 2>/dev/null | grep -cwE 'rtprivate|rtfeed|rtidle|rtimp|rtdoorother|rtnometer')" \
+  "0|0|0"
+
 echo
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
