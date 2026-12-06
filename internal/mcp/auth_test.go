@@ -91,6 +91,17 @@ func TestAuthenticateRefusesARealtimeKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Every store is closed before the test ends: Windows will not delete the
+	// temporary directory while one still holds auth.db open.
+	t.Cleanup(func() { s.Close() })
+	try := func(key string) (identity, error) {
+		id, err := authenticate(key)
+		if store != nil {
+			store.Close()
+			store = nil
+		}
+		return id, err
+	}
 	u, err := s.CreateUser("you@example.com", "password123")
 	if err != nil {
 		t.Fatal(err)
@@ -107,13 +118,13 @@ func TestAuthenticateRefusesARealtimeKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if id, err := authenticate(account); err != nil || id.Actor != "you@example.com" || id.Scope != "" {
+	if id, err := try(account); err != nil || id.Actor != "you@example.com" || id.Scope != "" {
 		t.Fatalf("an account key: %+v %v", id, err)
 	}
-	if id, err := authenticate(agent); err != nil || !strings.HasPrefix(id.Actor, "agent:") {
+	if id, err := try(agent); err != nil || !strings.HasPrefix(id.Actor, "agent:") {
 		t.Fatalf("an agent key: %+v %v", id, err)
 	}
-	if id, err := authenticate(stream); err == nil || !strings.Contains(err.Error(), "realtime key") || id.Actor != "" {
+	if id, err := try(stream); err == nil || !strings.Contains(err.Error(), "realtime key") || id.Actor != "" {
 		t.Fatalf("a realtime key is refused: %+v %v", id, err)
 	}
 }
