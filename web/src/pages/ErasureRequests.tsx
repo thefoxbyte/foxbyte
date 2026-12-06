@@ -132,6 +132,7 @@ function NewForm({ onCancel, onMade, onError }: { onCancel: () => void; onMade: 
   // An install that follows the GDPR names the erasure's Article 17(1) ground (point 16.4).
   const [gdpr, setGdpr] = useState(false)
   const [ground, setGround] = useState('17b')
+  const [rq, setRq] = useState('') // a rights request's number (review A2)
   useEffect(() => {
     getPrivacy().then(p => setGdpr(p.settings.laws.some(l => l === 'gdpr' || l === 'uk-gdpr'))).catch(() => setGdpr(false))
   }, [])
@@ -145,7 +146,11 @@ function NewForm({ onCancel, onMade, onError }: { onCancel: () => void; onMade: 
           ev[(k ?? '').trim().replace(/-/g, '_')] = (v ?? '').trim()
         }
         setBusy(true)
-        try { const r = gdpr ? await newErasure(readValues(values), note.trim(), ev, ground) : await newErasure(readValues(values), note.trim(), ev); setValues(''); onMade(r) }
+        try {
+          const r = rq ? await newErasure(readValues(values), note.trim(), ev, gdpr ? ground : undefined, Number(rq))
+            : gdpr ? await newErasure(readValues(values), note.trim(), ev, ground) : await newErasure(readValues(values), note.trim(), ev)
+          setValues(''); onMade(r)
+        }
         catch (x) { onError((x as Error).message) }
         finally { setBusy(false) }
       }}>
@@ -161,6 +166,7 @@ function NewForm({ onCancel, onMade, onError }: { onCancel: () => void; onMade: 
           </select>
         </label>
       )}
+      <label className="field">For rights request # (optional)<input aria-label="Rights request for the erasure" inputMode="numeric" value={rq} onChange={e => setRq(e.target.value.replace(/\D/g, ''))} placeholder="the register's number" /></label>
       <label className="field">Event dates for a law's retention (optional)
         <input aria-label="Event dates" value={events} onChange={e => setEvents(e.target.value)} placeholder="account_closed=2025-03-31" />
       </label>

@@ -232,10 +232,15 @@ func build(in inputs, dormantDays int, now time.Time) access.Review {
 			rk.Kind, rk.Identity = "agent", "an agent, identified by the key it logs in with"
 		case auth.KindRealtime:
 			rk.Kind, rk.Identity = "realtime", "an application reading the change feed; no SQL"
+		case auth.KindIntake:
+			rk.Kind, rk.Identity = "intake", "an application filing rights requests; no SQL, no data"
 		default:
 			rk.Kind, rk.Identity = "account", "the account's owner, or an application acting as them"
 		}
 		rk.Reach = "what " + k.Email + " reaches"
+		if k.Kind == auth.KindIntake {
+			rk.Reach = "the rights-request register: filing, and the status of what it filed"
+		}
 		if k.Scope != "" {
 			rk.Reach = "the branch " + k.Scope + " only"
 		}

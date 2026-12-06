@@ -36,9 +36,11 @@ export default function PrivacyRights({ gdpr }: { gdpr: boolean }) {
   const [rValues, setRValues] = useState('')
   const [ground, setGround] = useState('18a')
   const [rNote, setRNote] = useState('')
+  const [rRq, setRRq] = useState('') // a rights request's number (review A2)
   const [cValues, setCValues] = useState('')
   const [sets, setSets] = useState('')
   const [cNote, setCNote] = useState('')
+  const [cRq, setCRq] = useState('')
   const [acting, setActing] = useState<{ id: number; what: 'lift' | 'export' } | null>(null)
   const [why, setWhy] = useState('')
   const [useGround, setUseGround] = useState('claims')
@@ -57,17 +59,17 @@ export default function PrivacyRights({ gdpr }: { gdpr: boolean }) {
   const restrict = async (e: FormEvent) => {
     e.preventDefault()
     if (await run(async () => {
-      const v = await restrictPerson(parseValues(rValues), ground, rNote.trim())
+      const v = rRq ? await restrictPerson(parseValues(rValues), ground, rNote.trim(), Number(rRq)) : await restrictPerson(parseValues(rValues), ground, rNote.trim())
       return `Restricted: ${v.rows} row(s) on ${v.branches.length} branch(es).`
-    })) { setRValues(''); setRNote('') }
+    })) { setRValues(''); setRNote(''); setRRq('') }
   }
   const correct = async (e: FormEvent) => {
     e.preventDefault()
     const ss = sets.split('\n').map(l => l.trim()).filter(Boolean)
     if (await run(async () => {
-      const v = await rectifyPerson(parseValues(cValues), ss, cNote.trim())
+      const v = cRq ? await rectifyPerson(parseValues(cValues), ss, cNote.trim(), Number(cRq)) : await rectifyPerson(parseValues(cValues), ss, cNote.trim())
       return `Corrected: ${v.rows} row(s) on ${v.branches.length} branch(es).`
-    })) { setCValues(''); setSets(''); setCNote('') }
+    })) { setCValues(''); setSets(''); setCNote(''); setCRq('') }
   }
   const act = async (e: FormEvent) => {
     e.preventDefault()
@@ -98,6 +100,7 @@ export default function PrivacyRights({ gdpr }: { gdpr: boolean }) {
               {rg.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
             </select></label>
             <label className="field">Note (optional)<input aria-label="Restriction note" value={rNote} onChange={e => setRNote(e.target.value)} /></label>
+            <label className="field">For rights request # (optional)<input aria-label="Rights request for the restriction" inputMode="numeric" value={rRq} onChange={e => setRRq(e.target.value.replace(/\D/g, ''))} placeholder="the register's number" /></label>
           </div>
           <button className="primary" disabled={busy || !rValues.trim()}>Restrict</button>
         </form>
@@ -108,6 +111,7 @@ export default function PrivacyRights({ gdpr }: { gdpr: boolean }) {
         <label className="field">The values the person is known by, one a line<textarea aria-label="Values to correct" rows={2} value={cValues} onChange={e => setCValues(e.target.value)} /></label>
         <label className="field">What to set, one a line: schema.table.column=value<textarea aria-label="Corrections" rows={2} placeholder="public.customers.phone=+49 151 0000000" value={sets} onChange={e => setSets(e.target.value)} /></label>
         <label className="field">Note (optional)<input aria-label="Correction note" value={cNote} onChange={e => setCNote(e.target.value)} /></label>
+        <label className="field">For rights request # (optional)<input aria-label="Rights request for the correction" inputMode="numeric" value={cRq} onChange={e => setCRq(e.target.value.replace(/\D/g, ''))} placeholder="the register's number" /></label>
         <button className="primary" disabled={busy || !cValues.trim() || !sets.trim()}>Correct</button>
       </form>
       <div className="panel" style={{ marginTop: 12 }} data-testid="privacy-requests">

@@ -87,6 +87,9 @@ func authenticate(key string) (identity, error) {
 		if kind == auth.KindRealtime {
 			return identity{}, errors.New("that is a realtime key: it subscribes to one branch's change feed and cannot run SQL; give the MCP server an account key (key_)")
 		}
+		if kind == auth.KindIntake {
+			return identity{}, errors.New("that is an intake key: it files rights requests and cannot run SQL; give the MCP server an account key (key_)")
+		}
 		return identity{}, fmt.Errorf("that key is a %s key and cannot run SQL; give the MCP server an account key (key_)", kind)
 	}
 	acl = access.New(store)

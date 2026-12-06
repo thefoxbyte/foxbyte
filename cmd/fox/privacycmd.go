@@ -33,11 +33,16 @@ func privacyCmd(args []string) {
   %[1]s privacy laws dpdp|gdpr|uk-gdpr[,…] --reason "…"
   %[1]s privacy controller --name "…" [--contact "…"] [--dpo "…"] [--representative "…"] [--measures "…"] --reason "…"
   %[1]s privacy record [--branch b] [--json | --csv]
-  %[1]s privacy access --value [category:]value … [--branch b] [--csv] [--note "…"]
-  %[1]s privacy restrict --value [category:]value … --ground 18a|18b|18c|18d [--note "…"]
+  %[1]s privacy access --value [category:]value … [--branch b] [--csv] [--note "…"] [--request <id>]
+  %[1]s privacy restrict --value [category:]value … --ground 18a|18b|18c|18d [--note "…"] [--request <id>]
   %[1]s privacy restriction [list] | show <id> | lift <id> --reason "…"
   %[1]s privacy restriction export <id> --ground consent|claims|rights|public-interest --reason "…" [--branch b] [--csv]
-  %[1]s privacy rectify --value [category:]value … --set schema.table.column=value … [--note "…"]
+  %[1]s privacy rectify --value [category:]value … --set schema.table.column=value … [--note "…"] [--request <id>]
+  %[1]s privacy request file --kind <kind> --identifier <kind>:<value> [--law dpdp|gdpr|uk-gdpr] [--ref "…"] [--received <time>] [--note "…"]
+                         [--verified signed-in|code|document|other [--verified-by "…"] [--verify-note "…"]]
+  %[1]s privacy request [list] [--open] | show <id> | kinds | verify <id> --method … [--by "…"] [--note "…"] [--at <time>]
+  %[1]s privacy request extend <id> --months 1|2 --reason "…" | close <id> --outcome done|refused|withdrawn --note "…"
+  %[1]s privacy request period <days> | notify <https://…>|off | intake create <name> --account <admin> | intake [list] | intake revoke <id>
   %[1]s privacy breach open --title "…" [--aware <time>|now] [--place schema.table]… | list | show <id> | update <id> … | close <id> --reason "…"
   %[1]s privacy breach reads <id> [--branch b] [--from <time>] [--to <time>] | notify <https://…>|off
   %[1]s privacy security [--json]
@@ -45,7 +50,7 @@ func privacyCmd(args []string) {
 		os.Exit(2)
 	}
 	ps := positionals(args, "--reason", "--name", "--contact", "--dpo", "--representative", "--measures", "--branch", "--value", "--note",
-		"--ground", "--set")
+		"--ground", "--set", "--request")
 	sub := "show"
 	if len(ps) > 0 {
 		sub = ps[0]
@@ -138,8 +143,16 @@ func privacyCmd(args []string) {
 		for _, v := range optValues(args, "--value") {
 			vals = append(vals, branch.ParseErasureValue(v))
 		}
-		x, err := branch.Access(b, vals, cliActor())
+		var x branch.AccessExport
+		st := openStore()
+		note, err := branch.ForRights(st, rightsFlag(args), "access", vals, cliActor(), func() (string, string, error) {
+			var err error
+			x, err = branch.Access(b, vals, cliActor())
+			return "", fmt.Sprintf("%d row(s) in %d table(s) on %s handed over", x.Rows, len(x.Tables), b), err
+		})
+		st.Close()
 		must(err)
+		rightsNote(note)
 		var refs []string
 		for _, r := range x.Refs {
 			refs = append(refs, r.String())
@@ -169,6 +182,8 @@ func privacyCmd(args []string) {
 		}
 	case "breach":
 		breachCmd(args[1:])
+	case "request", "requests":
+		rightsCmd(args[1:])
 	case "security":
 		securityCmd(args[1:])
 	case "restrict", "restriction", "rectify":
@@ -239,8 +254,14 @@ func privacyRightsCmd(sub string, ps, args []string, audit func(kind, subject, d
 	}
 	switch sub {
 	case "restrict":
-		v, err := branch.NewRestriction(st, values(), optValue(args, "--ground"), optValue(args, "--note"), cliActor())
+		var v branch.PrivacyView
+		note, err := branch.ForRights(st, rightsFlag(args), "restrict", values(), cliActor(), func() (string, string, error) {
+			var err error
+			v, err = branch.NewRestriction(st, values(), optValue(args, "--ground"), optValue(args, "--note"), cliActor())
+			return strconv.FormatInt(v.ID, 10), fmt.Sprintf("restriction #%d: %d row(s)", v.ID, v.Rows), err
+		})
 		must(err)
+		rightsNote(note)
 		audit(auth.EvPrivacyRestrict, "", v.Ground+": "+branch.PrivacySummary(v))
 		show(v)
 		fmt.Printf("no SQL session reads or changes these rows now; an Article 18(2) use is %s privacy restriction export %d --ground …\n", brand.CLI, v.ID)
@@ -251,8 +272,14 @@ func privacyRightsCmd(sub string, ps, args []string, audit func(kind, subject, d
 			must(err)
 			sets = append(sets, set)
 		}
-		v, err := branch.Rectify(st, values(), sets, optValue(args, "--note"), cliActor())
+		var v branch.PrivacyView
+		note, err := branch.ForRights(st, rightsFlag(args), "rectify", values(), cliActor(), func() (string, string, error) {
+			var err error
+			v, err = branch.Rectify(st, values(), sets, optValue(args, "--note"), cliActor())
+			return strconv.FormatInt(v.ID, 10), fmt.Sprintf("correction #%d: %d row(s), %s", v.ID, v.Rows, strings.Join(v.Places, ", ")), err
+		})
 		must(err)
+		rightsNote(note)
 		audit(auth.EvPrivacyRectify, "", branch.PrivacySummary(v))
 		show(v)
 	case "restriction":

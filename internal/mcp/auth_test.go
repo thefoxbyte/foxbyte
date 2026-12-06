@@ -118,6 +118,10 @@ func TestAuthenticateRefusesARealtimeKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	intake, _, err := s.CreateIntakeKey(u.ID, "portal")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if id, err := try(account); err != nil || id.Actor != "you@example.com" || id.Scope != "" {
 		t.Fatalf("an account key: %+v %v", id, err)
 	}
@@ -126,5 +130,8 @@ func TestAuthenticateRefusesARealtimeKey(t *testing.T) {
 	}
 	if id, err := try(stream); err == nil || !strings.Contains(err.Error(), "realtime key") || id.Actor != "" {
 		t.Fatalf("a realtime key is refused: %+v %v", id, err)
+	}
+	if id, err := try(intake); err == nil || !strings.Contains(err.Error(), "intake key") || id.Actor != "" {
+		t.Fatalf("an intake key is refused: %+v %v", id, err)
 	}
 }

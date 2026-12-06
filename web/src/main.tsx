@@ -23,6 +23,7 @@ import Campaigns from './pages/Campaigns'
 import AadhaarExposure from './pages/AadhaarExposure'
 import DpdpInventory from './pages/DpdpInventory'
 import ErasureRequests from './pages/ErasureRequests'
+import RightsRequests from './pages/RightsRequests'
 import Retention from './pages/Retention'
 import Safeguards from './pages/Safeguards'
 import Applications from './pages/Applications'
@@ -146,6 +147,7 @@ const router = createBrowserRouter([
       { path: 'aadhaar-exposure', element: <AadhaarExposure /> },
       { path: 'dpdp-inventory', element: <DpdpInventory /> },
       { path: 'erasure-requests', element: <ErasureRequests /> },
+      { path: 'rights-requests', element: <RightsRequests /> },
       { path: 'retention', element: <Retention /> },
       { path: 'safeguards', element: <Safeguards /> },
       { path: 'access-review', element: <AccessReview /> },

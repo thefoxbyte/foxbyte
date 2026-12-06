@@ -69,6 +69,23 @@ describe('restriction and correction', () => {
     click.mockRestore()
   })
 
+  it('restricts and corrects for a rights request, by its number', async () => {
+    vi.mocked(restrictPerson).mockResolvedValue(restriction)
+    vi.mocked(rectifyPerson).mockResolvedValue({ ...restriction, id: 5, kind: 'rectify', state: 'applied', ground: '', places: [], rows: 2 })
+    render(<PrivacyRights gdpr />)
+    const r = await screen.findByTestId('restrict-form')
+    fireEvent.change(within(r).getByLabelText('Values to restrict'), { target: { value: 'email:ana@example.eu' } })
+    fireEvent.change(within(r).getByLabelText('Rights request for the restriction'), { target: { value: '#12' } })
+    fireEvent.click(within(r).getByRole('button', { name: 'Restrict' }))
+    await waitFor(() => expect(restrictPerson).toHaveBeenCalledWith([{ category: 'email', value: 'ana@example.eu' }], '18a', '', 12))
+    const c = screen.getByTestId('rectify-form')
+    fireEvent.change(within(c).getByLabelText('Values to correct'), { target: { value: 'email:ana@example.eu' } })
+    fireEvent.change(within(c).getByLabelText('Corrections'), { target: { value: 'public.people.phone=1' } })
+    fireEvent.change(within(c).getByLabelText('Rights request for the correction'), { target: { value: '13' } })
+    fireEvent.click(within(c).getByRole('button', { name: 'Correct' }))
+    await waitFor(() => expect(rectifyPerson).toHaveBeenCalledWith([{ category: 'email', value: 'ana@example.eu' }], ['public.people.phone=1'], '', 13))
+  })
+
   it('offers no restriction where the GDPR is not followed; correction serves the DPDP Act too', async () => {
     render(<PrivacyRights gdpr={false} />)
     expect(await screen.findByTestId('rectify-form')).toBeTruthy()

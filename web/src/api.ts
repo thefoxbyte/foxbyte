@@ -1415,8 +1415,9 @@ const erasureURL = `${API}/api/dpdp/erasures`
 export const listErasures = () => req('GET', erasureURL) as Promise<ErasureRequest[]>
 export const getErasure = (id: number) => req('GET', `${erasureURL}/${id}`) as Promise<ErasureRequest>
 // ground is the GDPR's Article 17(1) ground, asked of an install that follows it (point 16.4).
-export const newErasure = (values: ErasureValue[], note: string, events: Record<string, string>, ground?: string) =>
-  req('POST', erasureURL, ground ? { values, note, events, ground } : { values, note, events }) as Promise<ErasureRequest>
+// request is a rights request's number (review A2): the erasure is refused unless that request is open, verified and the same person's.
+export const newErasure = (values: ErasureValue[], note: string, events: Record<string, string>, ground?: string, request?: number) =>
+  req('POST', erasureURL, { values, note, events, ...(ground ? { ground } : {}), ...(request ? { request } : {}) }) as Promise<ErasureRequest>
 export const ART17_GROUNDS: { value: string; label: string }[] = [
   { value: '17a', label: 'No longer necessary for the purposes collected for (Art. 17(1)(a))' },
   { value: '17b', label: 'The person withdrew consent, and there is no other basis (Art. 17(1)(b))' },
@@ -1835,8 +1836,8 @@ export const setPrivacyController = (c: PrivacyController, reason: string) =>
   req('PUT', `${API}/api/privacy/controller`, { ...c, reason }) as Promise<PrivacySettings>
 export const privacyRecordUrl = (branch: string, format: 'csv' | 'json') =>
   `${API}/api/branches/${encodeURIComponent(branch)}/privacy/record?format=${format}`
-export const accessRequest = (branch: string, values: ErasureValue[], note: string) =>
-  req('POST', `${API}/api/branches/${encodeURIComponent(branch)}/privacy/access`, { values, format: 'json', note }) as Promise<AccessExport>
+export const accessRequest = (branch: string, values: ErasureValue[], note: string, request?: number) =>
+  req('POST', `${API}/api/branches/${encodeURIComponent(branch)}/privacy/access`, { values, format: 'json', note, ...(request ? { request } : {}) }) as Promise<AccessExport>
 
 // --- a person's restriction and correction (point 16.3) ---
 export type PrivacyBranch = { branch: string; rows: number; tables: string[]; skipped?: string[]; note?: string }
@@ -1848,14 +1849,14 @@ export type PrivacyRequest = {
 }
 export const getPrivacyRequests = () =>
   req('GET', `${API}/api/privacy/requests`) as Promise<{ requests: PrivacyRequest[]; restrictGrounds: DPDPChoice[]; useGrounds: DPDPChoice[] }>
-export const restrictPerson = (values: ErasureValue[], ground: string, note: string) =>
-  req('POST', `${API}/api/privacy/restrictions`, { values, ground, note }) as Promise<PrivacyRequest>
+export const restrictPerson = (values: ErasureValue[], ground: string, note: string, request?: number) =>
+  req('POST', `${API}/api/privacy/restrictions`, { values, ground, note, ...(request ? { request } : {}) }) as Promise<PrivacyRequest>
 export const liftRestriction = (id: number, reason: string) =>
   req('POST', `${API}/api/privacy/requests/${id}/lift`, { reason }) as Promise<PrivacyRequest>
 export const exportRestricted = (id: number, ground: string, reason: string, branch: string) =>
   req('POST', `${API}/api/privacy/requests/${id}/export`, { ground, reason, branch, format: 'json' }) as Promise<AccessExport>
-export const rectifyPerson = (values: ErasureValue[], sets: string[], note: string) =>
-  req('POST', `${API}/api/privacy/rectifications`, { values, sets, note }) as Promise<PrivacyRequest>
+export const rectifyPerson = (values: ErasureValue[], sets: string[], note: string, request?: number) =>
+  req('POST', `${API}/api/privacy/rectifications`, { values, sets, note, ...(request ? { request } : {}) }) as Promise<PrivacyRequest>
 
 // --- the breach register (point 16.5) ---
 export type BreachClock = { id: string; law: string; what: string; due?: string; done?: string; state: 'met' | 'due' | 'late' | 'decide'; left?: string }
@@ -1883,4 +1884,39 @@ export const breachDrafts = (id: number) =>
   req('GET', `${API}/api/privacy/breaches/${id}/drafts`) as Promise<{ drafts: BreachDraft[] }>
 export const setBreachNotify = (url: string) => req('PUT', `${API}/api/privacy/breach-notify`, { url }) as Promise<{ url: string; secret: string }>
 export const breachNotifyOff = () => req('DELETE', `${API}/api/privacy/breach-notify`) as Promise<{ off: boolean }>
+// --- the rights-request register (review follow-up A2) ---
+export type RightsKind = { id: string; what: string; basis: string }
+export type RightsClock = { due: string; basis: string; law: boolean; state: 'due' | 'soon' | 'late' | 'met' | 'closed late'; left?: string }
+export type RightsLink = { action: string; ref: string; detail: string; by: string; at: string }
+export type RightsRequest = {
+  id: number; law: string; kind: string; ref: string; identifierKind: string; identifierLast4: string; receivedAt: string; dueAt: string
+  filedBy: string; filedVia: string; filedAt: string; note: string; verifiedAt?: string; verifiedBy?: string; verifyMethod?: string
+  verifyNote?: string; verifyRecordedBy?: string; extendedAt?: string; extendWhy?: string; state: 'open' | 'closed'
+  outcome?: string; outcomeNote?: string; closedBy?: string; closedAt?: string
+  lawName: string; what: string; clock: RightsClock; links: RightsLink[] | null
+}
+export type RightsVerification = { method: string; by?: string; note?: string; at?: string }
+export type RightsFiling = {
+  law?: string; kind: string; ref?: string; identifierKind: string; identifier: string; receivedAt?: string; note?: string
+  verified?: RightsVerification
+}
+export type RightsRegister = {
+  requests: RightsRequest[]; kinds: Record<string, RightsKind[]>; identifiers: string[]; methods: string[]; outcomes: string[]
+  settings: { dpdpDays: number; notify?: string; setBy?: string }
+}
+export type IntakeKey = { id: string; name: string; prefix: string; created: number; kind?: string; owner: string; lastUsed?: number }
+export const getRightsRegister = () => req('GET', `${API}/api/privacy/rights`) as Promise<RightsRegister>
+export const fileRightsRequest = (f: RightsFiling) => req('POST', `${API}/api/privacy/rights`, f) as Promise<RightsRequest>
+export const verifyRightsRequest = (id: number, v: RightsVerification) =>
+  req('POST', `${API}/api/privacy/rights/${id}/verify`, v) as Promise<RightsRequest>
+export const extendRightsRequest = (id: number, months: number, reason: string) =>
+  req('POST', `${API}/api/privacy/rights/${id}/extend`, { months, reason }) as Promise<RightsRequest>
+export const closeRightsRequest = (id: number, outcome: string, note: string) =>
+  req('POST', `${API}/api/privacy/rights/${id}/close`, { outcome, note }) as Promise<RightsRequest>
+export const setRightsPeriod = (days: number) => req('PUT', `${API}/api/privacy/rights/period`, { days }) as Promise<{ dpdpDays: number }>
+export const setRightsNotify = (url: string) => req('PUT', `${API}/api/privacy/rights/notify`, { url }) as Promise<{ url: string; secret: string }>
+export const rightsNotifyOff = () => req('DELETE', `${API}/api/privacy/rights/notify`) as Promise<{ off: boolean }>
+export const getIntakeKeys = () => req('GET', `${API}/api/privacy/intake-keys`) as Promise<{ keys: IntakeKey[] }>
+export const makeIntakeKey = (name: string) => req('POST', `${API}/api/privacy/intake-keys`, { name }) as Promise<{ key: IntakeKey; secret: string }>
+export const revokeIntakeKey = (id: string) => req('DELETE', `${API}/api/privacy/intake-keys/${encodeURIComponent(id)}`) as Promise<{ revoked: boolean }>
 export const privacySecurityUrl = () => `${API}/api/privacy/security`
