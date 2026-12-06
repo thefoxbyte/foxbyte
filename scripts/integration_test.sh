@@ -6859,9 +6859,9 @@ RIN="$(as "$IK" -X POST -H 'Content-Type: application/json' -d '{"kind":"erasure
 assert_eq "it files a request, verified by its own sign-in, and reads back only what it filed, without what was done" \
   "$(hjson "print(d['ref'], d['identifierLast4'], d['verified'], d['state'], 'links' in d)" <<<"$RIN")|$(as "$IK" https://localhost:8080/api/intake/rights | hjson "print([r['ref'] for r in d['requests']])")|$(code "$IK" "https://localhost:8080/api/intake/rights/$RG")" \
   "APP-11br i.rr@ True open False|['APP-11br']|404"
-assert_eq "it opens nothing else: the console's API, the register, an account key at its door, the Gateway" \
-  "$(code "$IK" https://localhost:8080/api/status)|$(code "$IK" https://localhost:8080/api/privacy/rights)|$(code "$KEY" https://localhost:8080/api/intake/rights)|$(PGPASSWORD="$IK" psql "postgresql://dbadmin@127.0.0.1:6432/main?sslmode=require" -tAc 'SELECT 1' 2>&1 | grep -c 'intake key')" \
-  "401|401|401|1"
+assert_eq "it opens nothing else: the console's API, the register, an account key at its door, the Gateway, the MCP server" \
+  "$(code "$IK" https://localhost:8080/api/status)|$(code "$IK" https://localhost:8080/api/privacy/rights)|$(code "$KEY" https://localhost:8080/api/intake/rights)|$(PGPASSWORD="$IK" psql "postgresql://dbadmin@127.0.0.1:6432/main?sslmode=require" -tAc 'SELECT 1' 2>&1 | grep -c 'intake key')|$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' | env FOX_API_KEY="$IK" timeout 30 $S mcp 2>&1 | grep -c 'an intake key')" \
+  "401|401|401|1|1"
 assert_eq "an admin sees it in the register, filed by the key; the refusals are in the security log" \
   "$(as "$KEY" https://localhost:8080/api/privacy/rights | hjson "print([(r['filedBy'], r['verifiedBy']) for r in d['requests'] if r['ref']=='APP-11br'])")|$($S audit --limit 40 2>/dev/null | grep -c 'rights.intake_refused')" \
   "[('intake:portal', 'the portal')]|1"
