@@ -235,3 +235,57 @@ describe('keepText', () => {
     expect(keepText(vocabulary, { count: 1, unit: 'years', from: 'account_closed', reason: 'contract', citation: 'MSA cl. 9' })).toBe('1 year after the account is closed; a contract: MSA cl. 9')
   })
 })
+
+describe('a table resting on consent (A3)', () => {
+  beforeEach(() => {
+    vi.mocked(getStatus).mockResolvedValue(status(['dpdp', 'personal-data']))
+    const inv = inventory()
+    inv.tables[0].consentGap = 'public.customers rests on consent and names no version of the notice consent was given on (s.6(10))'
+    inv.consentGaps = 1
+    vi.mocked(getDPDPInventory).mockReset().mockResolvedValue(inv)
+    vi.mocked(setDPDPEntry).mockReset().mockImplementation(async (_b, e) => e)
+  })
+  afterEach(cleanup)
+
+  it('warns of a notice not named, and sets the consent column and the notice versions', async () => {
+    page()
+    expect((await screen.findByTestId('dpdp-summary')).textContent).toContain('1 table(s) resting on consent name no version of the notice')
+    const cust = screen.getByTestId('dpdp-table-public.customers')
+    expect(within(cust).getByTestId('consent-gap').textContent).toContain('names no version of the notice')
+    fireEvent.click(within(cust).getByRole('button', { name: 'Edit entry…' }))
+    const form = screen.getByTestId('dpdp-form')
+    fireEvent.change(within(form).getByLabelText('Consent column'), { target: { value: 'consent_id' } })
+    fireEvent.change(within(form).getByLabelText('Notice versions'), { target: { value: 'v2: 2025-01-10\nv3: 2026-04-01: https://acme.in/notice/v3\n' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Save entry' }))
+    await waitFor(() => expect(setDPDPEntry).toHaveBeenCalledWith('main', expect.objectContaining({
+      consentColumn: 'consent_id',
+      notices: [{ version: 'v2', from: '2025-01-10', ref: '' }, { version: 'v3', from: '2026-04-01', ref: 'https://acme.in/notice/v3' }],
+    })))
+  })
+
+  it('asks no consent fields of an entry on another basis, nor of a column', async () => {
+    page()
+    const cust = await screen.findByTestId('dpdp-table-public.customers')
+    fireEvent.click(within(cust).getByRole('button', { name: 'Edit entry…' }))
+    let form = screen.getByTestId('dpdp-form')
+    expect(within(form).getByTestId('consent-fields')).toBeTruthy()
+    fireEvent.change(within(form).getByLabelText('Basis'), { target: { value: '7d' } })
+    expect(within(form).queryByTestId('consent-fields')).toBeNull()
+    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }))
+    const rows = within(within(cust).getByRole('table', { name: 'Columns of public.customers' })).getAllByRole('row')
+    fireEvent.click(within(rows[2]).getByRole('button', { name: 'Own entry…' }))
+    form = screen.getByTestId('dpdp-form')
+    expect(within(form).queryByTestId('consent-fields')).toBeNull()
+  })
+
+  it('shows the consent column and notice versions an entry names', async () => {
+    const inv = inventory()
+    inv.tables[0].entry = entry({ consentColumn: 'consent_id', notices: [{ version: 'v3', from: '2026-04-01', ref: '' }] })
+    vi.mocked(getDPDPInventory).mockReset().mockResolvedValue(inv)
+    page()
+    const cust = await screen.findByTestId('dpdp-table-public.customers')
+    expect(cust.textContent).toContain('Consent ID in: consent_id')
+    expect(within(cust).getByTestId('consent-notices').textContent).toBe('v3 from 2026-04-01')
+    expect(within(cust).queryByTestId('consent-gap')).toBeNull()
+  })
+})

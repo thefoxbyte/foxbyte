@@ -43,6 +43,7 @@ func privacyCmd(args []string) {
   %[1]s privacy request [list] [--open] | show <id> | kinds | verify <id> --method … [--by "…"] [--note "…"] [--at <time>]
   %[1]s privacy request extend <id> --months 1|2 --reason "…" | close <id> --outcome done|refused|withdrawn --note "…"
   %[1]s privacy request period <days> | notify <https://…>|off | intake create <name> --account <admin> | intake [list] | intake revoke <id>
+  %[1]s privacy consent withdraw --value [category:]value … [--consent <id>]… [--verified …] | withdraw --request <id> --value … | show --value …
   %[1]s privacy breach open --title "…" [--aware <time>|now] [--place schema.table]… | list | show <id> | update <id> … | close <id> --reason "…"
   %[1]s privacy breach reads <id> [--branch b] [--from <time>] [--to <time>] | notify <https://…>|off
   %[1]s privacy security [--json]
@@ -184,6 +185,8 @@ func privacyCmd(args []string) {
 		breachCmd(args[1:])
 	case "request", "requests":
 		rightsCmd(args[1:])
+	case "consent":
+		consentCmd(args[1:])
 	case "security":
 		securityCmd(args[1:])
 	case "restrict", "restriction", "rectify":
@@ -214,10 +217,17 @@ func privacyRightsCmd(sub string, ps, args []string, audit func(kind, subject, d
 			what = "correction"
 		}
 		fmt.Printf("#%d %s, %s, for %s: %d row(s)\n", v.ID, what, v.State, strings.Join(refs, ", "), v.Rows)
-		if v.Ground != "" {
+		switch {
+		case v.Ground == branch.GroundWithdrawal:
+			fmt.Printf("  ground: %s\n", v.Note) // consent withdrawn (rights request #N)
+		case v.Ground != "":
 			fmt.Printf("  ground: %s\n", branch.DPDPLabel(branch.RestrictGrounds, v.Ground))
 		}
 		for _, p := range v.Places {
+			if v.Ground == branch.GroundWithdrawal {
+				fmt.Printf("  resting on the consent withdrawn: %s\n", p)
+				continue
+			}
 			fmt.Printf("  corrected: %s\n", p)
 		}
 		for _, b := range v.Branches {

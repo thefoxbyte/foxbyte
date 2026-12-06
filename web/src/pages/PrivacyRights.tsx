@@ -121,7 +121,7 @@ export default function PrivacyRights({ gdpr }: { gdpr: boolean }) {
             {reqs.map(r => (
               <li key={r.id} data-testid={`privacy-request-${r.id}`}>
                 <b>#{r.id} {r.kind === 'restrict' ? 'restriction' : 'correction'}</b>, {r.state}: {refs(r)}, {r.rows} row(s) on {r.branches.length} branch(es)
-                {r.ground && <span className="muted"> — {label(rg, r.ground)}</span>}
+                {r.ground && <span className="muted"> — {r.ground === 'withdrawal' ? 'consent withdrawn' : label(rg, r.ground)}</span>}
                 {r.places.length > 0 && <span className="muted"> — {r.places.join(', ')}</span>}
                 {r.liftWhy && <span className="muted"> — lifted: {r.liftWhy}</span>}
                 {r.kind === 'restrict' && r.state === 'active' && (

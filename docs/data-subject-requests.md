@@ -108,6 +108,70 @@ files: `"verified": {"method": "signed-in", "by": "the portal"}`.
 FoxByte's reading of these deadlines has not been reviewed by a privacy lawyer.
 It is not legal advice.
 
+## A consent withdrawn
+
+Under the DPDP Act a person may withdraw their consent as easily as they gave
+it (s.6(4)). The business then stops processing, within a reasonable time
+(s.6(6)). The GDPR says the same (Art. 7(3)), and the data is then erased
+(Art. 17(1)(b)). Enterprise (`dpdp` or `gdpr`) records a withdrawal and acts on
+it:
+
+```
+fox privacy consent withdraw --value email:asha@example.in --consent c-5521 --ref CM-77812 --verified signed-in
+```
+
+1. **The register.** It is filed in the register as a `withdrawal`. Its clock is
+   the register's DPDP period, marked FoxByte's default: s.6(6) gives none.
+2. **The plan.** On `main`, each table whose [inventory](dpdp-inventory.md#consent---consent-column---notice)
+   entry rests on consent. Each is listed with how the person's rows were found:
+   - by consent ID, where the entry names a consent column and IDs were given;
+   - otherwise by the person's values, as an erasure finds them.
+   Tables on another basis, or kept under a law, are left, and the plan says
+   why. Consent IDs narrow the person's rows; they never widen them: an ID
+   alone finds nobody else's rows.
+3. **The restriction, at once.** Once the person is verified, their rows are
+   restricted on `main` and every branch: no SQL session reads or changes them,
+   table owners included. This is the
+   [restriction of 16.3](gdpr-record.md#restriction-and-correction-163), with
+   the ground "consent withdrawn".
+4. **The erasure, by an admin.** An erasure request is made for those tables
+   alone, and in a table matched by consent ID, those rows alone. It keeps the
+   IDs only as SHA-256 hashes. Under the GDPR its ground is 17b. An admin
+   applies it as any erasure is applied, with its plan shown first
+   (`fox dpdp erase show <id>`, `fox dpdp erase apply <id>`).
+5. **Who reads them.** The pipelines, realtime keys and masked readers reading
+   those tables are listed, for you to stop.
+
+Both actions are linked to the request.
+
+**Verified first.** A withdrawal filed unverified, or without the person's
+values, is filed and waits. The register keeps no values, so once the
+verification is recorded, act on it with them:
+
+```
+fox privacy request verify 12 --method code --by "support desk"
+fox privacy consent withdraw --request 12 --value email:asha@example.in --consent c-5521
+```
+
+**From your application.** An intake key also opens `POST /api/intake/consent`,
+with the body above as JSON (`values`, `consentIds`, and the register's
+fields). Filed with `"verified": {"method": "signed-in"}`, it is acted on at once.
+The application reads back the request and whether its rows are restricted,
+not where.
+
+**The proof.** `fox privacy consent show --value …` lists, for each table resting
+on consent:
+
+- the person's rows, and the consent ID each holds;
+- the notice versions;
+- their withdrawals and restrictions.
+
+The consent record itself stays yours or your consent manager's: when consent
+was given, on which notice, through which manager. FoxByte keeps the references
+the inventory names.
+
+The console has these on **Compliance → Privacy**, under "A consent withdrawn".
+
 ## Accounts
 
 ### Access and portability

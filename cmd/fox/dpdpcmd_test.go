@@ -54,6 +54,12 @@ func TestDPDPLine(t *testing.T) {
 	if l := dpdpLine(child, true); l.state != 1 || !strings.Contains(l.detail, "1 notice(s)") {
 		t.Errorf("a child's data unlisted: %+v", l)
 	}
+	// A3: a table resting on consent names the notice it was given on.
+	noNotice := branch.BuildDPDPInventory("main", []branch.PIIFinding{f("customers", "email", "email")}, []branch.DPDPEntry{e})
+	if l := dpdpLine(noNotice, true); l.state != 1 || !strings.Contains(l.detail, "1 table(s) resting on consent name no notice version") {
+		t.Errorf("consent with no notice: %+v", l)
+	}
+	e.Notices = []branch.ConsentNotice{{Version: "v1", From: "2025-01-01"}}
 	full := branch.BuildDPDPInventory("main", []branch.PIIFinding{f("customers", "email", "email")}, []branch.DPDPEntry{e})
 	if l := dpdpLine(full, true); l.state != 0 || !strings.Contains(l.detail, "every confirmed column") {
 		t.Errorf("all covered: %+v", l)

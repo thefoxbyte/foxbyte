@@ -67,6 +67,11 @@ ALTER TABLE bb.dpdp_entries ADD COLUMN IF NOT EXISTS gdpr_condition text NOT NUL
 ALTER TABLE bb.dpdp_entries ADD COLUMN IF NOT EXISTS gdpr_special text[] NOT NULL DEFAULT '{}';
 ALTER TABLE bb.dpdp_entries ADD COLUMN IF NOT EXISTS gdpr_recipients text[] NOT NULL DEFAULT '{}';
 ALTER TABLE bb.dpdp_entries ADD COLUMN IF NOT EXISTS gdpr_transfers jsonb NOT NULL DEFAULT '[]';
+-- Consent (review follow-up A3): the column the application writes each row's
+-- consent ID into, and the notice versions the consent rests on, by reference.
+ALTER TABLE bb.dpdp_entries ADD COLUMN IF NOT EXISTS consent_column text NOT NULL DEFAULT ''
+  CHECK (length(consent_column) <= 63);
+ALTER TABLE bb.dpdp_entries ADD COLUMN IF NOT EXISTS consent_notices jsonb NOT NULL DEFAULT '[]';
 -- An install that follows the GDPR alone gives no DPDP basis: the basis may
 -- be '' (the engine asks for one wherever the DPDP Act is followed).
 DO $$

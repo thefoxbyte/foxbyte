@@ -58,6 +58,7 @@ var (
 		{"erasure", "erasure of the personal data", "DPDP Act s.12(3)"},
 		{"grievance", "a grievance about the fiduciary's processing or its duties", "DPDP Act s.13; Rule 14(3)"},
 		{"nomination", "nominating someone to exercise the person's rights on death or incapacity", "DPDP Act s.14; Rule 14(4)"},
+		{KindWithdrawal, "withdrawal of consent: processing stops within a reasonable time", "DPDP Act s.6(4) and (6)"},
 	}
 	GDPRRightsKinds = []RightsKind{
 		{"access", "access to the personal data and the information about its processing", "GDPR Art. 15"},
@@ -66,6 +67,7 @@ var (
 		{"restriction", "restriction of processing", "GDPR Art. 18"},
 		{"portability", "the data the person provided, in a structured, machine-readable form", "GDPR Art. 20"},
 		{"objection", "an objection to processing", "GDPR Art. 21"},
+		{KindWithdrawal, "withdrawal of consent, as easy as giving it", "GDPR Art. 7(3); Art. 17(1)(b)"},
 	}
 	// IdentifierKinds are what the person may be identified by: Rule 14(5)'s
 	// list, and a username (Rule 14(1)(b)).
@@ -82,7 +84,11 @@ var rightsActions = map[string][]string{
 	"access":   {"access", "portability"},
 	"rectify":  {"correction"},
 	"restrict": {"restriction"},
+	"withdraw": {KindWithdrawal},
 }
+
+// KindWithdrawal is a consent's withdrawal (A3).
+const KindWithdrawal = "withdrawal"
 
 var (
 	ErrRightsLicence = errors.New("the rights-request register needs FoxByte's Enterprise licence (its gdpr or dpdp feature)")
@@ -202,6 +208,13 @@ func rightsDue(law, kind string, received time.Time, days int) time.Time {
 }
 
 func rightsBasis(r auth.RightsRequest) (string, bool) {
+	if r.Kind == KindWithdrawal {
+		days := int(r.DueAt.Sub(r.ReceivedAt).Hours()/24 + 0.5)
+		if r.Law == LawDPDP {
+			return fmt.Sprintf("%d days: FoxByte's default; s.6(6) asks the processing to stop within a reasonable time and sets no period", days), false
+		}
+		return "one month: FoxByte's default; Art. 7(3) sets no period (the erasure that follows runs on Art. 12(3)'s month)", false
+	}
 	if r.Law != LawDPDP {
 		b := "one month from receipt (GDPR Art. 12(3))"
 		if r.ExtendedAt != nil {

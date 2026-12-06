@@ -243,7 +243,7 @@ function Detail({ r, licensed, onDone, onError, reload }: {
       </div>
       <p className="muted" style={{ marginTop: 6 }}>
         For {r.refs.map(x => `${x.categories.join('/')} ending ${x.last4}`).join('; ')}
-        {r.note && <> · {r.note}</>}{r.groundLabel && <> · <span data-testid="erasure-ground">{r.groundLabel}</span></>} · made by {r.createdBy}, {when(r.created)} · planned by {r.plannedBy}, {when(r.planned)}
+        {r.note && <> · {r.note}</>}{r.groundLabel && <> · <span data-testid="erasure-ground">{r.groundLabel}</span></>}{(r.plan.scope ?? []).length > 0 && <> · <span data-testid="erasure-scope">for a consent withdrawn: only {(r.plan.scope ?? []).join(', ')}</span></>} · made by {r.createdBy}, {when(r.created)} · planned by {r.plannedBy}, {when(r.planned)}
       </p>
 
       {asking && (

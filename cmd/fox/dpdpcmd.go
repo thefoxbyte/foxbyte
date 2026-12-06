@@ -50,7 +50,8 @@ func dpdpCmd(args []string) {
 		b = "main"
 	}
 	ps := positionals(args, "--branch", "--basis", "--purpose", "--principals", "--keep", "--from", "--reason", "--citation", "--note",
-		"--on-erasure", "--clear-to", "--gdpr-basis", "--gdpr-condition", "--special", "--recipient", "--transfer")
+		"--on-erasure", "--clear-to", "--gdpr-basis", "--gdpr-condition", "--special", "--recipient", "--transfer",
+		"--consent-column", "--notice")
 	sub := "inventory"
 	if len(ps) > 0 {
 		sub = ps[0]
@@ -123,6 +124,14 @@ func dpdpCmd(args []string) {
 		for _, t := range optValues(args, "--transfer") {
 			e.Transfers = append(e.Transfers, branch.ParseTransfer(t))
 		}
+		// Consent (A3): the column holding each row's consent ID, and the
+		// notice versions the consent was given on.
+		e.ConsentColumn = optValue(args, "--consent-column")
+		for _, n := range optValues(args, "--notice") {
+			cn, err := branch.ParseConsentNotice(n)
+			must(err)
+			e.Notices = append(e.Notices, cn)
+		}
 		got, err := branch.SetDPDPEntry(b, e, cliActor())
 		must(err)
 		if st := historyStore(); st != nil {
@@ -143,6 +152,7 @@ func dpdpCmd(args []string) {
 				fmt.Printf("  transfer to %s: %s\n", t.Country, branch.DPDPLabel(branch.GDPRWords.Safeguards, t.Safeguard))
 			}
 		}
+		printConsentFields(os.Stdout, got)
 	case "unset":
 		requirePrivacy()
 		s, t, c := place()
@@ -181,6 +191,7 @@ func dpdpCmd(args []string) {
         [--on-erasure clear|delete] [--clear-to "placeholder"  (a column's entry)] [--branch b]
         GDPR (fox privacy laws): --gdpr-basis 6a…6f [--special health,biometric,… --gdpr-condition 9a…9j]
         [--recipient "…"]… [--transfer "Country:adequacy|scc|bcr|other-46|derogation"]…
+        consent (a table resting on it): [--consent-column consent_id] [--notice "v3:2026-04-01:https://…"]…
   %[1]s dpdp unset <schema.table[.column]> [--branch b]
   %[1]s dpdp history <schema.table[.column]> [--branch b] [--json]
   %[1]s dpdp erase new|plan|apply|rewrite|withdraw|list|show …   (erasure requests; %[1]s dpdp erase for more)
@@ -248,6 +259,7 @@ func printDPDP(w io.Writer, inv branch.DPDPInventory) {
 		fmt.Fprintf(w, "\n%s.%s\n", t.Schema, t.Table)
 		if t.Entry != nil {
 			fmt.Fprintf(w, "  %s\n  purpose: %s\n", entry(t.Entry), t.Entry.Purpose)
+			printConsentFields(w, *t.Entry)
 		} else {
 			fmt.Fprintln(w, "  no entry for the table")
 		}
@@ -270,6 +282,9 @@ func printDPDP(w io.Writer, inv branch.DPDPInventory) {
 		for _, n := range t.Notices {
 			fmt.Fprintf(w, "  ! %s\n", n)
 		}
+		if t.ConsentGap != "" {
+			fmt.Fprintf(w, "  ! %s\n", t.ConsentGap)
+		}
 	}
 	if len(inv.Tables) == 0 {
 		fmt.Fprintf(w, "\nNothing confirmed yet: scan with %[1]s pii scan, and confirm findings with %[1]s pii mark.\n", brand.CLI)
@@ -283,6 +298,20 @@ func printDPDP(w io.Writer, inv branch.DPDPInventory) {
 	fmt.Fprintln(w, "\nWhat this cannot claim:")
 	for _, l := range inv.Limits {
 		fmt.Fprintf(w, "  - %s\n", l)
+	}
+}
+
+// printConsentFields prints an entry's consent column and notices (A3).
+func printConsentFields(w io.Writer, e branch.DPDPEntry) {
+	if e.ConsentColumn != "" {
+		fmt.Fprintf(w, "  consent ID in: %s\n", e.ConsentColumn)
+	}
+	for _, n := range e.Notices {
+		ref := ""
+		if n.Ref != "" {
+			ref = " (" + n.Ref + ")"
+		}
+		fmt.Fprintf(w, "  notice %s, from %s%s\n", n.Version, n.From, ref)
 	}
 }
 
@@ -374,6 +403,9 @@ func dpdpLine(inv branch.DPDPInventory, licensed bool) checkLine {
 	if len(inv.Stale) > 0 {
 		also = append(also, fmt.Sprintf("%d entry(ies) for places that no longer hold confirmed personal data", len(inv.Stale)))
 	}
+	if inv.ConsentGaps > 0 {
+		also = append(also, fmt.Sprintf("%d table(s) resting on consent name no notice version", inv.ConsentGaps))
+	}
 	tail := ""
 	if len(also) > 0 {
 		tail = "; " + strings.Join(also, "; ")
@@ -382,7 +414,7 @@ func dpdpLine(inv branch.DPDPInventory, licensed bool) checkLine {
 		return warn(name, fmt.Sprintf("%d column(s) in %d table(s) of main hold confirmed personal data with no entry%s",
 			inv.GapColumns, inv.GapTables, tail), brand.CLI+" dpdp inventory --gaps")
 	}
-	if notices > 0 || len(inv.Stale) > 0 {
+	if notices > 0 || len(inv.Stale) > 0 || inv.ConsentGaps > 0 {
 		return warn(name, fmt.Sprintf("every confirmed column of main has an entry%s", tail), brand.CLI+" dpdp inventory")
 	}
 	return ok(name, fmt.Sprintf("every confirmed column of main's %d table(s) has an entry", len(inv.Tables)))

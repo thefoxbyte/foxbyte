@@ -290,6 +290,35 @@ func registerIntake(mux *http.ServeMux, store *auth.Store) {
 		}
 		writeJSON(w, 201, intakeView(v))
 	})
+	// A consent's withdrawal, relayed by the application (A3): filed as a
+	// request, and acted on at once when the person is verified and the
+	// values are given. The reply says only the request and what was done.
+	mux.HandleFunc("POST /api/intake/consent", func(w http.ResponseWriter, r *http.Request) {
+		k, ok := key(w, r)
+		if !ok {
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+		cw, ok := decodeWithdrawal(w, r)
+		if !ok {
+			return
+		}
+		if cw.request > 0 {
+			writeErr(w, 400, fmt.Errorf("an intake key files a withdrawal, verified with its values; acting on one filed before is an admin's"))
+			return
+		}
+		by := "intake:" + k.Name
+		out, err := branch.WithdrawConsent(store, cw.ConsentWithdrawal, by, via(k))
+		if err != nil {
+			rightsFail(w, err)
+			return
+		}
+		if secLog != nil {
+			secLog.Audit(auth.EvRightsFile, by, "", remoteIP(r), branch.RightsSummary(out.Request)+", by intake key "+k.ID)
+			auditWithdrawal(func(kind, detail string) { secLog.Audit(kind, by, "", remoteIP(r), detail) }, out)
+		}
+		writeJSON(w, 201, intakeConsentView(out))
+	})
 	mux.HandleFunc("GET /api/intake/rights", func(w http.ResponseWriter, r *http.Request) {
 		k, ok := key(w, r)
 		if !ok {
@@ -391,7 +420,7 @@ func rightsFail(w http.ResponseWriter, err error) {
 		writeErr(w, 400, err)
 	case errors.Is(err, auth.ErrNoRightsRequest), errors.Is(err, auth.ErrNoIntakeKey):
 		writeErr(w, 404, err)
-	case errors.Is(err, branch.ErrRightsLicence), errors.Is(err, branch.ErrNotLicensed):
+	case errors.Is(err, branch.ErrRightsLicence), errors.Is(err, branch.ErrNotLicensed), errors.Is(err, branch.ErrConsentEngine):
 		writeErr(w, 403, err)
 	default:
 		writeErr(w, 500, err)

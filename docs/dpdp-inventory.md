@@ -119,6 +119,27 @@ acts on it. FoxByte does not check your periods against the Third Schedule:
 whether you are of one of its classes is yours to say. An entry kept under a
 year has a notice, as Rule 8(3) keeps the data a year at least.
 
+### Consent (`--consent-column`, `--notice`)
+
+A table whose entry rests on consent (`--basis consent`, or the GDPR's `6a` or
+`9a`) can name two more things on the table's entry:
+
+- **Its consent column** (`--consent-column consent_id`): where your application
+  writes the ID of the consent each row was collected under, such as a consent
+  manager's artefact ID. A withdrawal that names consent IDs then restricts and
+  erases only the person's rows holding one of them. Their rows under another
+  consent are left.
+- **The notice versions** (`--notice v3:2026-04-01[:where it is]`, repeated):
+  each version of the notice consent was given on, and the day it took effect.
+
+A table resting on consent with no notice version is a gap. The inventory and
+`fox check` warn about it: s.6(10) (and the GDPR's Art. 7(1)) has you prove the
+notice and the consent. A table with no consent column is not warned about; a
+withdrawal finds its rows by the person's values.
+
+What FoxByte does when a consent is withdrawn is in
+[Data-subject requests](data-subject-requests.md#a-consent-withdrawn).
+
 ## On erasure
 
 Each table's entry also says what an erasure request does to a person's rows
