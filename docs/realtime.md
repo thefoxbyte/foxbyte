@@ -28,7 +28,8 @@ current primary, never restarted by that call.
 ## The stream
 
 The feed is server-sent events. A realtime key uses its own path, on the same
-port as the console:
+port as the console. It opens nothing else: the Gateway, the control plane's
+API and the MCP server (`fox mcp`) each refuse it.
 
 ```text
 GET /realtime/v1/branches/qa/stream?since=0/1A2B3C

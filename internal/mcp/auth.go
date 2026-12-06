@@ -78,6 +78,17 @@ func authenticate(key string) (identity, error) {
 	if u.Email == "" {
 		return identity{}, errors.New("that API key has no account")
 	}
+	// The MCP server runs SQL, so it takes the keys that may: an account key
+	// (scoped to a branch or not) and an agent key. A realtime key subscribes
+	// to one branch's change feed and nothing else (auth/realtimekey.go); the
+	// Gateway refuses it by kind, and so does this. Any kind added later is
+	// refused here until it is meant to run SQL.
+	if kind != "" && kind != auth.KindAgent {
+		if kind == auth.KindRealtime {
+			return identity{}, errors.New("that is a realtime key: it subscribes to one branch's change feed and cannot run SQL; give the MCP server an account key (key_)")
+		}
+		return identity{}, fmt.Errorf("that key is a %s key and cannot run SQL; give the MCP server an account key (key_)", kind)
+	}
 	acl = access.New(store)
 	// MCP's SQL is an agent's whichever key it holds. An agent key also names
 	// it as one, as the Gateway does ("agent:<email>"), so its record reads as

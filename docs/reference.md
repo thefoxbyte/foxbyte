@@ -1021,7 +1021,7 @@ refuse it. Deleting the branch revokes the key.
 one standard interface:
 
 ```bash
-FOX_API_KEY=key_… fox mcp   # MCP server on stdio (needs a key)
+FOX_API_KEY=key_… fox mcp   # MCP server on stdio (needs an account or agent key; a realtime key is refused)
 ```
 
 Client setup and the full tool reference: [docs/mcp.md](mcp.md).
