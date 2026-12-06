@@ -97,6 +97,8 @@ func checks() []check {
 		one("DPDP inventory", checkDPDP),
 		{"breaches", checkBreaches},
 		{"rights requests", checkRights},
+		{"SDF", checkSDF},
+		{"transfers", checkTransfers},
 		{"access review", checkCampaigns},
 		one("Branch age", checkBranchAge),
 		group("audit log", checkAuditLogLines),
@@ -1218,4 +1220,60 @@ func checkRights() []checkLine {
 		return []checkLine{ok("rights requests", fmt.Sprintf("%d open, the next due %s (#%d, %s)%s", open, next.DueAt.Format("2006-01-02"), next.ID, next.Clock.Left, tail))}
 	}
 	return []checkLine{ok("rights requests", "none open")}
+}
+
+// checkSDF says where a Significant Data Fiduciary's cycle stands (review
+// A4): a cycle ended with no audit pack given is a failure; one ending within
+// 30 days with none, a warning. Nothing when no status is recorded.
+func checkSDF() []checkLine {
+	st := openStore()
+	defer st.Close()
+	v, err := branch.SDFStatusView(st)
+	if err != nil {
+		return []checkLine{warn("SDF", "could not be read: "+err.Error(), "")}
+	}
+	if !v.On || v.Current == nil {
+		return []checkLine{ok("SDF", "no Significant Data Fiduciary status recorded")}
+	}
+	fix := brand.CLI + " dpdp audit-pack > pack.json, then " + brand.CLI + " dpdp audit-pack given <hash> --to \"…\""
+	var out []checkLine
+	for _, u := range v.Unclosed {
+		out = append(out, fail(fmt.Sprintf("SDF cycle %d", u.N), fmt.Sprintf("ended on %s with no audit pack given to the auditor (Rule 13(1))", u.End),
+			fmt.Sprintf("%s dpdp audit-pack --cycle %d > pack.json, then %s dpdp audit-pack given <hash> --to \"…\"", brand.CLI, u.N, brand.CLI)))
+	}
+	c := v.Current
+	switch c.State {
+	case "due":
+		out = append(out, warn("SDF", fmt.Sprintf("cycle %d ends on %s, in %d day(s), and no audit pack has been given to the auditor", c.N, c.End, c.DaysLeft), fix))
+	case "closed":
+		out = append(out, ok("SDF", fmt.Sprintf("cycle %d (to %s): pack given to %s", c.N, c.End, c.Given.GivenTo)))
+	case "upcoming":
+		out = append(out, ok("SDF", "the first cycle starts on "+c.Start))
+	default:
+		out = append(out, ok("SDF", fmt.Sprintf("cycle %d ends on %s, %d day(s) left", c.N, c.End, c.DaysLeft)))
+	}
+	return out
+}
+
+// checkTransfers says what of the transfers map needs a decision (review A4):
+// a place with no country, an India-only table that leaves India, a place in
+// a country restricted under s.16(1). Each a warning; quiet when no country
+// was ever recorded and no table is India-only, as an install that does not
+// keep the map has nothing to keep up.
+func checkTransfers() []checkLine {
+	st := openStore()
+	defer st.Close()
+	set := branch.LoadTransferSettings()
+	if len(set.Countries) == 0 && len(set.IndiaOnly) == 0 && len(set.Restricted) == 0 {
+		return []checkLine{ok("transfers", "no country recorded for any place; "+brand.CLI+" dpdp transfers lists where data goes")}
+	}
+	m := branch.TransferMapFor(st)
+	if len(m.Warnings) == 0 {
+		return []checkLine{ok("transfers", fmt.Sprintf("%d place(s), each with a country; %d India-only table(s) stay in India", len(m.Places), len(m.IndiaOnly)))}
+	}
+	var out []checkLine
+	for _, w := range m.Warnings {
+		out = append(out, warn("transfers", w, brand.CLI+" dpdp transfers"))
+	}
+	return out
 }

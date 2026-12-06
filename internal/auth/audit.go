@@ -336,6 +336,19 @@ const (
 	EvAccountDisable   = "account.disabled"
 	EvAccountEnable    = "account.enabled"
 	EvSafeguardDeclare = "safeguards.declare"
+	// A Significant Data Fiduciary (review follow-up A4): its status set or
+	// turned off, a cycle's warning sent, a DPIA or an audit pack produced, a
+	// pack given to the auditor; a place's country recorded, a table marked
+	// India-only or not, the countries restricted under s.16(1). Places,
+	// countries, counts and hashes; never a value.
+	EvSDFStatus          = "sdf.status"
+	EvSDFWarn            = "sdf.warned"
+	EvSDFDPIA            = "sdf.dpia"
+	EvSDFPack            = "sdf.pack"
+	EvSDFGiven           = "sdf.given"
+	EvTransferCountry    = "transfers.country"
+	EvTransferIndiaOnly  = "transfers.india_only"
+	EvTransferRestricted = "transfers.restricted"
 )
 
 // LicenseKindPrefix is what every licence event kind starts with. The licence

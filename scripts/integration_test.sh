@@ -7011,6 +7011,140 @@ CSOFF
 assert_eq "cleaned up: the restrictions lifted, nothing of the section left" \
   "$($S privacy restriction list --json 2>/dev/null | hjson "print(len([r for r in d if r['state']=='active']))")|$(pg pg-main "SELECT count(*) FROM pg_class WHERE relname LIKE 'cs\_%'")" "0|0"
 
+echo "### 11bt. a Significant Data Fiduciary: its status and cycles, a warning before a cycle ends, the DPIA prefilled, the audit pack signed, checked offline, caught when changed and given; where data goes, with countries and India-only tables (review A4)"
+# Synthetic tables only. The breach register's webhook on this machine
+# receives the cycle warnings, sent by the same sweep (FOX_BREACH_SWEEP=5s).
+# The backup target's file is stood in for a bucket in eu-west-1 for the
+# map's checks alone, and put back: the suite cannot reach a real one, and
+# the map reads only the file.
+SDD=/tmp/sdf-hook; SDP=18093; SDT="$HOME/$BRAND_STATE_DIR/backup-target.json"
+SDTBACK() {
+  if [ -f "$SDD/target.saved" ]; then cp -p "$SDD/target.saved" "$SDT"; rm -f "$SDD/target.saved"; fi
+  if [ -f "$SDD/target.none" ]; then rm -f "$SDT" "$SDD/target.none"; fi
+}
+SDOFF() {
+  $S privacy breach notify off >/dev/null 2>&1
+  [ -n "${SDPID:-}" ] && kill "$SDPID" 2>/dev/null; SDPID=""
+  SDTBACK
+  $S dpdp sdf off --reason "§11bt cleanup" >/dev/null 2>&1
+  $S dpdp india-only public.sd_kyc --off --reason "§11bt cleanup" >/dev/null 2>&1
+  for p in install backup; do $S dpdp transfers country "$p" none --reason "§11bt cleanup" >/dev/null 2>&1; done
+  $S dpdp transfers restricted none --reference "§11bt cleanup" >/dev/null 2>&1
+  $S dpdp unset sd_kyc --branch main >/dev/null 2>&1
+  pg pg-main "SET bb.allow_destructive=on; DROP TABLE IF EXISTS sd_kyc" >/dev/null
+  sudo rm -rf "${SDD:?}"
+}
+SDOFF
+mkdir -p "$SDD"
+cat > "$SDD/hook.py" <<'PY'
+import http.server, os, sys
+d = sys.argv[1]
+class H(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        b = self.rfile.read(int(self.headers.get('Content-Length', 0)))
+        n = len([f for f in os.listdir(d) if f.endswith('.json') and f[0].isdigit()]) + 1
+        open(os.path.join(d, '%d.json' % n), 'wb').write(b)
+        self.send_response(200); self.end_headers()
+    def log_message(self, *a): pass
+http.server.HTTPServer(('127.0.0.1', int(sys.argv[2])), H).serve_forever()
+PY
+python3 "$SDD/hook.py" "$SDD" "$SDP" >/dev/null 2>&1 & SDPID=$!
+pg pg-main "CREATE TABLE sd_kyc (id int PRIMARY KEY, email text, pan text)" >/dev/null
+pg pg-main "INSERT INTO sd_kyc VALUES (1, 'asha.sd@example.in', 'ABCDE1234F')" >/dev/null
+$S pii scan --branch main >/dev/null 2>&1
+for id in $($S pii --branch main --json | hjson "print(' '.join(str(f['id']) for f in d['findings'] if f['table']=='sd_kyc' and f['state']=='suggested'))"); do
+  $S pii mark "$id" confirm --branch main >/dev/null 2>&1
+done
+$S dpdp set sd_kyc --basis 7b --purpose 'KYC for a State subsidy' --principals customer --keep 5y --from account-closed --reason law --citation 'PMLA s.12' --branch main >/dev/null 2>&1
+
+# The status. Notified two years less ten days ago: cycle 1 ended with no
+# pack; cycle 2 ends in ten days.
+SDN="$(python3 -c 'import datetime as d; t=d.date.today(); print((t.replace(year=t.year-2, day=min(t.day, 28)) + d.timedelta(days=10)).isoformat())')"
+assert_eq "the status needs the notification date, not one in the future" \
+  "$($S dpdp sdf --dpo 'Asha, dpo@acme.in' 2>&1 | grep -c 'notified as an SDF: --notified')|$($S dpdp sdf --notified 2099-01-01 2>&1 | grep -c 'not in the future')" "1|1"
+OUT="$($S dpdp sdf --notified "$SDN" --reference 'G.S.R. 11bt(E)' --dpo 'Asha, dpo@acme.in' --auditor 'Audit LLP' 2>&1)"
+assert_eq "recorded: cycle 2 is due within 30 days, cycle 1 ended with no pack; fox check fails cycle 1 and warns of cycle 2" \
+  "$(grep -c "Significant Data Fiduciary since $SDN (G.S.R. 11bt(E))" <<<"$OUT")|$(grep -cE '^  cycle 2: .*, due, [0-9]+ day\(s\) left' <<<"$OUT")|$($S dpdp sdf --json | hjson "c=d['current']; print(c['n'], c['state'], 9 <= c['daysLeft'] <= 11 or c['daysLeft'])")|$(grep -c 'warning: cycle 1 ended on' <<<"$OUT")|$($S check 2>&1 | grep -cE 'SDF cycle 1.*ended on .* with no audit pack given')|$($S check 2>&1 | grep -cE 'SDF .*cycle 2 ends on .* no audit pack has been given')" \
+  "1|1|2 due True|1|1|1"
+$S privacy breach notify "http://127.0.0.1:$SDP/b" >/dev/null 2>&1
+# The sweep first runs a minute after the control plane starts.
+for _ in $(seq 1 90); do [ "$(ls "$SDD"/[0-9]*.json 2>/dev/null | wc -l)" -ge 2 ] && break; sleep 1; done
+SDW() { python3 -c 'import json,glob,sys; print(sorted("%s:%d" % (json.load(open(f))["kind"], json.load(open(f))["cycle"]) for f in glob.glob(sys.argv[1]+"/[0-9]*.json") if json.load(open(f)).get("kind","").startswith("sdf-")))' "$SDD"; }
+sleep 6
+assert_eq "the breach register's webhook warns: 30 days before cycle 2 ends, and cycle 1's end; each once" \
+  "$(SDW)" "['sdf-30d:2', 'sdf-due:1']"
+assert_eq "…and the status is admins' over the API" \
+  "$(as "$KEY" https://localhost:8080/api/dpdp/sdf | hjson "print(d['current']['n'], d['current']['state'], len(d['unclosed']))")|$(code "$KA" https://localhost:8080/api/dpdp/sdf)" "2 due 1|403"
+
+# Where data goes: the backup target stood in for a bucket in eu-west-1.
+# Nothing here backs up or runs fox check while it stands in.
+if [ -f "$SDT" ]; then cp -p "$SDT" "$SDD/target.saved"; else touch "$SDD/target.none"; fi
+(umask 077; printf '%s' '{"kind":"s3","endpoint":"https://s3.eu-west-1.amazonaws.com","bucket":"acme-fox-11bt","region":"eu-west-1","access_key":"AKIAEXAMPLE11BT","secret_key":"none","path_style":false}' > "$SDT")
+assert_eq "the map lists each place with its endpoint, suggests IE from the bucket's region, and records no country by itself" \
+  "$($S dpdp transfers --json | hjson "b=[p for p in d['places'] if p['id']=='backup'][0]; print(b['suggested'], b.get('country', ''), b['gap'], 'amazonaws' in b['endpoint'], 's3://acme-fox-11bt' in b['endpoint'], 'AKIA' in json.dumps(d))")|$($S dpdp transfers | grep -c 'none (suggested IE)')" \
+  "IE  True True True False|1"
+assert_eq "a country is an ISO code with a reason; a place that is not one is refused" \
+  "$($S dpdp transfers country backup Ireland --reason x 2>&1 | grep -c 'ISO 3166-1')|$($S dpdp transfers country backup IE 2>&1 | grep -c 'say why')|$($S dpdp transfers country nowhere IE --reason x 2>&1 | grep -c 'no such place')" "1|1|1"
+$S dpdp transfers country install IN --reason 'Mumbai data centre' >/dev/null
+$S dpdp transfers country backup IE --reason 'the bucket is in eu-west-1' >/dev/null
+OUT="$($S dpdp india-only public.sd_kyc --reason 'Rule 13(4), §11bt' 2>&1)"
+assert_eq "a table marked India-only (Rule 13(4)) warns of the backups going to IE, and does not stop them" \
+  "$(grep -c 'public.sd_kyc is India-only' <<<"$OUT")|$(grep -c 'it goes in the backups, to https://s3.eu-west-1.amazonaws.com s3://acme-fox-11bt, in IE; backups are not stopped' <<<"$OUT")|$($S dpdp india-only | grep -c 'warning: it goes in the backups')" \
+  "1|1|1"
+assert_eq "India-only needs a table on main and a reason" \
+  "$($S dpdp india-only public.nope_11bt --reason x 2>&1 | grep -c 'main has no table public.nope_11bt')|$($S dpdp india-only public.sd_kyc 2>&1 | grep -c 'say why')" "1|1"
+assert_eq "s.16(1): the countries an admin lists with the notification; a place there warns for every table; cleared again" \
+  "$($S dpdp transfers restricted IN --reference x 2>&1 | grep -c 'IN is not one')|$($S dpdp transfers restricted IE --reference 'G.S.R. 16(E)' >/dev/null; $S dpdp transfers | grep -c 'The backup target is recorded in IE, a country restricted under s.16(1) (G.S.R. 16(E))')|$($S dpdp transfers restricted none --reference 'G.S.R. 17(E)' | grep -c 'restricted under s.16(1): none')" \
+  "1|1|1"
+assert_eq "the map over the API is admins'; recording over it needs a reason" \
+  "$(as "$KEY" https://localhost:8080/api/dpdp/transfers | hjson "print([p['country'] for p in d['places'] if p['id'] in ('install', 'backup')], [t['table'] for t in d['indiaOnly']])")|$(code "$KA" https://localhost:8080/api/dpdp/transfers)|$(code "$KEY" -X PUT -H 'Content-Type: application/json' -d '{"country":"IN"}' https://localhost:8080/api/dpdp/transfers/places/backup)" \
+  "['IN', 'IE'] ['public.sd_kyc']|403|400"
+
+SDTBACK
+$S dpdp transfers country backup none --reason 'the stand-in target is gone' >/dev/null
+$S dpdp transfers country install US --reason '§11bt: a data centre abroad' >/dev/null
+assert_eq "the install recorded abroad: fox check warns that the India-only table leaves India with it" \
+  "$($S check 2>&1 | grep -cE 'transfers +public.sd_kyc is India-only: the install itself is in US')|$($S dpdp transfers --json | hjson "print([p['country'] for p in d['places'] if p['id']=='backup'][0], [p['implied'] for p in d['places'] if p['id']=='backup'][0])")" \
+  "1|US True"
+
+# The DPIA, prefilled.
+DPJ="$($S dpdp dpia --json 2>/dev/null)"
+assert_eq "the DPIA covers the current cycle: sd_kyc's basis, purpose and retention, marked India-only; the rights and how each is served; Rule 6; the risks counted, the India-only flow among them; the DPO's sections left" \
+  "$(hjson "t=[t for t in d['processing']['tables'] if t['table']=='public.sd_kyc'][0]; print(d['format'], d['period']['cycle'], t['indiaOnly'], 's.7(b)' in t['basis'], t['purpose'], '5 years' in t['retention'])" <<<"$DPJ")|$(hjson "print(any(r['how'] and 'fox dpdp erase' in r['how'] for r in d['rights']['served']), len(d['safeguards']['rule6']) > 0)" <<<"$DPJ")|$(hjson "r={x['id']: x for x in d['risks']}; print(r['india-only']['count'], r['sdf-cycles']['count'], 'inventory-gaps' in r, 'hardening' in r, len(d['forDpo']))" <<<"$DPJ")" \
+  "fox-dpia/1 2 True True KYC for a State subsidy True|True True|1 1 True True 6"
+assert_eq "…and as Markdown, each DPO section marked; over the API too, admins only" \
+  "$($S dpdp dpia --cycle 1 2>/dev/null | grep -c '^\*\*For the DPO.\*\*$')|$($S dpdp dpia 2>/dev/null | grep -c '(cycle 2)')|$(as "$KEY" 'https://localhost:8080/api/dpdp/dpia?format=md' | grep -c '^## 6. For the DPO')|$(code "$KA" https://localhost:8080/api/dpdp/dpia)" \
+  "6|1|1|403"
+
+# The audit pack for cycle 1, signed, checked offline, caught when changed, given.
+$S dpdp audit-pack --cycle 1 > "$SDD/pack.json" 2>"$SDD/pack.err"
+SDH="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["signature"]["hash"])' "$SDD/pack.json")"
+sudo cat "$HOME/$BRAND_STATE_DIR/anchor-signing.key.pub" > "$SDD/anchor.pub"
+assert_eq "the pack is one signed document: the period's inventory, DPIA, evidence and registers, no IP address, the anchor key's id" \
+  "$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); b=p["body"]; print(p["format"], b["period"]["cycle"], b["dpia"]["format"], "inventory" in b and "events" in b and "integrity" in b and "transfers" in b, p["signature"]["algorithm"])' "$SDD/pack.json")|$(grep -c "audit pack $SDH signed by key" "$SDD/pack.err")|$(grep -cE '"ip"' "$SDD/pack.json")" \
+  "fox-audit-pack/1 1 fox-dpia/1 True ed25519|1|0"
+assert_eq "fox-verify checks it with no access to the install, against the anchor key; re-saved by another tool it still checks" \
+  "$(/tmp/fox-verify --pack "$SDD/pack.json" --pubkey "$SDD/anchor.pub" | head -1 | grep -c "^INTACT: fox-audit-pack/1, body SHA-256 $SDH")|$(python3 -c 'import json,sys; json.dump(json.load(open(sys.argv[1])), open(sys.argv[2], "w"), indent=1, sort_keys=True, ensure_ascii=False)' "$SDD/pack.json" "$SDD/resaved.json"; /tmp/fox-verify --pack "$SDD/resaved.json" --pubkey "$SDD/anchor.pub" >/dev/null; echo $?)|$($S dpdp audit-pack verify "$SDD/pack.json" | grep -c '^intact')" \
+  "1|0|1"
+python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); p["body"]["period"]["since"]="2001-01-01T00:00:00Z"; json.dump(p, open(sys.argv[2], "w"))' "$SDD/pack.json" "$SDD/tampered.json"
+assert_eq "one date changed in the pack: fox-verify and the console's check say it was changed after signing" \
+  "$(/tmp/fox-verify --pack "$SDD/tampered.json" --pubkey "$SDD/anchor.pub" >"$SDD/fv.out"; echo $?)|$(grep -c 'body was changed after it was signed' "$SDD/fv.out")|$(as "$KEY" -X POST -H 'Content-Type: application/json' --data-binary @"$SDD/tampered.json" https://localhost:8080/api/dpdp/audit-pack/verify | hjson "print(d['ok'], d['pinned'])")" \
+  "1|1|False True"
+assert_eq "given to the auditor: once, with whom; cycle 1 is closed and fox check no longer fails it" \
+  "$($S dpdp audit-pack given "$SDH" 2>&1 | grep -c 'say whom')|$($S dpdp audit-pack given "$SDH" --to 'Audit LLP' | grep -c 'cycle 1, which it closes')|$($S dpdp audit-pack given "$SDH" --to 'Audit LLP' 2>&1 | grep -c 'was given to Audit LLP')|$($S check 2>&1 | grep -c 'SDF cycle 1')|$($S dpdp audit-pack list | grep -c 'Audit LLP')" \
+  "1|1|1|0|1"
+SDA="$(curl -sk -D "$SDD/h.txt" -o "$SDD/api-pack.json" -w '%{http_code}' -H "Authorization: Bearer $KEY" 'https://localhost:8080/api/dpdp/audit-pack?cycle=2')"
+assert_eq "over the API, a pack for cycle 2 downloads with its hash, checks, and a non-admin is refused" \
+  "$SDA|$(grep -ci '^x-pack-hash: [0-9a-f]\{64\}' "$SDD/h.txt")|$(/tmp/fox-verify --pack "$SDD/api-pack.json" --pubkey "$SDD/anchor.pub" >/dev/null; echo $?)|$(code "$KA" 'https://localhost:8080/api/dpdp/audit-pack?cycle=2')" \
+  "200|1|0|403"
+assert_eq "the security log has the status, the warnings, the DPIA, the packs and their giving, the countries and the India-only mark; no value" \
+  "$($S audit --limit 120 2>/dev/null | grep -oE 'sdf\.(status|warned|dpia|pack|given)|transfers\.(country|india_only|restricted)' | sort -u | tr '\n' ' ')|$($S audit --limit 120 2>/dev/null | grep -E 'sdf\.|transfers\.' | grep -c 'asha.sd@\|ABCDE1234F')" \
+  "sdf.dpia sdf.given sdf.pack sdf.status sdf.warned transfers.country transfers.india_only transfers.restricted |0"
+SDOFF
+assert_eq "cleaned up: the backup target as it was, no India-only table, the SDF status off" \
+  "$($S dpdp transfers --json | hjson "print([p for p in d['places'] if p['id']=='backup'][0].get('endpoint', ''), len(d['indiaOnly']))")|$($S dpdp sdf | grep -c '^not a Significant Data Fiduciary')" \
+  "the local object store, on this machine 0|1"
+
 echo "### 12. fox uninstall (B1)"
 # Removal used to be a list of commands to run by hand. This runs last: it takes
 # the stack apart, so nothing after it has a stack to use.

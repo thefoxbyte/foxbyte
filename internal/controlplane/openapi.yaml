@@ -5053,6 +5053,139 @@ paths:
           content: { application/json: { schema: { type: object } } }
         "403": { description: "Not an admin, or not licensed." }
 
+  /api/dpdp/sdf:
+    get:
+      tags: [dpdp]
+      summary: "The Significant Data Fiduciary status (admins; review A4): the notification date, the DPO and auditor recorded, the current twelve-month cycle (Rule 13(1)), the cycles ended with no pack given, the warnings, the audit packs made."
+      responses:
+        "200":
+          description: "{on, notified, reference, dpo, auditor, current: {n, start, end, state, daysLeft, given, made}, unclosed, warnings, packs}."
+          content: { application/json: { schema: { type: object } } }
+        "403": { description: Not an admin. }
+    put:
+      tags: [dpdp]
+      summary: "Record the SDF status (admins; Enterprise): {notified: YYYY-MM-DD, reference, dpo, auditor}; an empty field keeps what was there. In the security log."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "200":
+          description: The status, as GET answers it.
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: "No notification date, a date in the future, a field too long." }
+        "403": { description: "Not an admin, or not licensed." }
+
+  /api/dpdp/sdf/off:
+    post:
+      tags: [dpdp]
+      summary: "No longer an SDF, with why ({reason}); what was recorded stays (admins; Enterprise)."
+      responses:
+        "200":
+          description: The status.
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: "No reason, or no status recorded." }
+        "403": { description: "Not an admin, or not licensed." }
+
+  /api/dpdp/dpia:
+    get:
+      tags: [dpdp]
+      summary: "The database's part of the DPIA, prefilled (fox-dpia/1; admins; Enterprise; s.10(2)(c)): the processing, the rights and how each is served, the safeguards, the risks FoxByte sees with their counts, where data goes, and the sections left for the DPO. The current cycle by default; ?format=md for Markdown."
+      parameters:
+        - { name: cycle, in: query, schema: { type: string } }
+        - { name: since, in: query, schema: { type: string } }
+        - { name: until, in: query, schema: { type: string } }
+        - { name: format, in: query, schema: { type: string, enum: [json, md] } }
+      responses:
+        "200":
+          description: The DPIA.
+          content: { application/json: { schema: { type: object } }, text/markdown: { schema: { type: string } } }
+        "400": { description: "A cycle that is not one, or a period that ends before it starts." }
+        "403": { description: "Not an admin, or not licensed." }
+
+  /api/dpdp/audit-pack:
+    get:
+      tags: [dpdp]
+      summary: "A signed audit pack for a period (fox-audit-pack/1; admins; Enterprise): the period's existing evidence in one document, signed with the install's anchor key. Its hash is in X-Pack-Hash; it is recorded, never its content."
+      parameters:
+        - { name: cycle, in: query, schema: { type: string } }
+        - { name: since, in: query, schema: { type: string } }
+        - { name: until, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: "{format, body, signature: {algorithm, hash, keyId, publicKey, signature}}."
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: "A cycle that is not one, or a period that ends before it starts." }
+        "403": { description: "Not an admin, or not licensed." }
+
+  /api/dpdp/audit-pack/verify:
+    post:
+      tags: [dpdp]
+      summary: "Check a pack (the body): its body against its hash, and its signature against this install's anchor key (admins; free)."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "200":
+          description: "{format, hash, keyId, pinned, ok, problems, notes}."
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: Not a signed document. }
+
+  /api/dpdp/audit-packs/{hash}/given:
+    post:
+      tags: [dpdp]
+      summary: "Record that a pack went to the auditor ({to}), which closes its cycle (admins; Enterprise). Once."
+      parameters:
+        - { name: hash, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The pack's record.
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: "No recipient, or already given." }
+        "404": { description: No pack was made with that hash. }
+
+  /api/dpdp/transfers:
+    get:
+      tags: [dpdp]
+      summary: "Every place FoxByte sends data (fox-transfers/1; admins; free; DPDP s.16, Rule 13(4)): its endpoint, what goes, the country recorded or suggested from a cloud region, the India-only tables and what of them leaves India, the countries restricted under s.16(1)."
+      responses:
+        "200":
+          description: The map.
+          content: { application/json: { schema: { type: object } } }
+        "403": { description: Not an admin. }
+
+  /api/dpdp/transfers/places/{place}:
+    put:
+      tags: [dpdp]
+      summary: "Record a place's country ({country: ISO code, or empty to clear; reason}) (admins; Enterprise). Realtime recorded outside India stops the India-only tables it streams."
+      parameters:
+        - { name: place, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: "{map, stopped}."
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: "Not a country code, or no reason." }
+        "404": { description: Not a place. }
+
+  /api/dpdp/transfers/restricted:
+    put:
+      tags: [dpdp]
+      summary: "The countries the Government restricted transfers to under s.16(1) ({countries, reference}); an empty list clears it. FoxByte ships no list (admins; Enterprise)."
+      responses:
+        "200":
+          description: The map.
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: "Not a country code, IN, or no reference." }
+
+  /api/dpdp/india-only:
+    put:
+      tags: [dpdp]
+      summary: "Mark a table India-only ({table, reason}), or not ({off: true}) (admins; Enterprise; Rule 13(4)). Realtime refuses it unless realtime is recorded in India, and stops streaming it now; backups outside India warn."
+      responses:
+        "200":
+          description: "{map, stopped}."
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: "Not a table on main, or no reason." }
+
   /api/privacy/security:
     get:
       tags: [dpdp]

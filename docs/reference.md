@@ -802,6 +802,13 @@ fox dpdp erase new --request <id>          # also privacy access, restrict, rect
 fox privacy consent withdraw --value email:… [--consent <id>]… [--verified signed-in]   # a consent withdrawn (A3): its rows restricted, an erasure made
 fox privacy consent withdraw --request <id> --value email:… [--consent <id>]   # one filed before, verified since
 fox privacy consent show --value email:…  # the consent IDs and notice versions the person's rows rest on
+fox dpdp sdf --notified YYYY-MM-DD [--reference "…"] [--dpo "…"] [--auditor "…"]   # a Significant Data Fiduciary (A4): cycles, warned 30 days before
+fox dpdp sdf off --reason "…"
+fox dpdp dpia [--cycle <n>] [--json]       # the DPIA's database part, prefilled for the DPO
+fox dpdp audit-pack [--cycle <n>] > pack.json   # the cycle's evidence, signed with the anchor key
+fox dpdp audit-pack verify pack.json | given <hash> --to "Firm" | list   # also fox-verify --pack pack.json --pubkey anchor.pub
+fox dpdp transfers [country <place> <ISO>|none --reason "…" | restricted <ISO>…|none --reference "…"]   # where data goes
+fox dpdp india-only <schema.table> --reason "…" [--off]   # Rule 13(4): realtime refuses it unless realtime is in IN
 fox privacy security                      # the GDPR's Article 32 view of the safeguards evidence
 ```
 

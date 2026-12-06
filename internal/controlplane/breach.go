@@ -280,6 +280,7 @@ func startBreachSweep(store *auth.Store) {
 		time.Sleep(time.Minute)
 		for {
 			safego.Run("breach warnings", func() { _, _ = branch.BreachSweep(store) })
+			safego.Run("SDF cycle warnings", func() { _, _ = branch.SDFSweep(store) }) // review A4: by the same webhook
 			time.Sleep(breachSweepEvery())
 		}
 	}()

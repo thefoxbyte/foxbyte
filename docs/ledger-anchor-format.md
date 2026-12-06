@@ -152,6 +152,45 @@ A signature proves an anchor was written by whoever holds the private key. It
 does not help against someone who holds that key too — on one machine, its
 administrator — so keep a copy of the anchors, or the key, where they are not.
 
+## Signed documents (`fox-signed-document/1`)
+
+The audit pack (`fox dpdp audit-pack`, review follow-up A4) is signed with the
+same anchor key. A signed document is one JSON object:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `format` | string | What the body is, e.g. `fox-audit-pack/1`. |
+| `body` | object | The document itself. |
+| `signature.algorithm` | string | `ed25519`. |
+| `signature.hash` | hex string | SHA-256 of the body's canonical form, below. |
+| `signature.keyId` | hex string | As an anchor's `key_id`. |
+| `signature.publicKey` | PEM | The public key that signed it. |
+| `signature.signature` | base64 | Ed25519 signature over the payload below. |
+
+The body's **canonical form** is the body decoded, numbers kept as written,
+and encoded again with object keys sorted, no white space outside strings,
+and Go's `encoding/json` string escaping (`<`, `>` and `&` as `\u003c`,
+`\u003e`, `\u0026`). So a pack pretty-printed or re-saved by another JSON tool
+still checks, and a changed value, key or array does not.
+
+The **signing payload** is these values, each followed by a newline:
+
+```
+fox-signed-document/1
+format
+hash
+keyId
+```
+
+The public key inside proves only that the document was not changed after it
+was signed. Who signed it is proved by checking against a public key held
+separately, the install's anchor key:
+
+```bash
+fox blackbox anchor-key > anchor.pub
+fox-verify --pack pack.json --pubkey anchor.pub    # INTACT (0), TAMPERED (1), unreadable (2)
+```
+
 ## Using fox-verify
 
 ```bash

@@ -1763,6 +1763,77 @@ export const getSafeguardDeclarations = () =>
   req('GET', `${API}/api/dpdp/declarations`) as Promise<{ items: SafeguardItem[]; declarations: VaultDeclaration[] }>
 export const declareSafeguard = (item: string, value: string) => req('POST', `${API}/api/dpdp/declarations`, { item, value }) as Promise<VaultDeclaration>
 
+// A Significant Data Fiduciary and where data goes (review A4): the status
+// and its twelve-month cycles (Rule 13(1)), the DPIA prefilled, the signed
+// audit pack, the transfers map and India-only tables. Admins; setting is
+// Enterprise, reading the map and verifying a pack are free.
+export type SDFPack = {
+  hash: string; cycle: number; since: string; until: string; madeBy: string; madeAt: string
+  givenTo?: string; givenBy?: string; givenAt?: string
+}
+export type SDFCycle = {
+  n: number; start: string; end: string; state: 'upcoming' | 'running' | 'due' | 'ended' | 'closed'; daysLeft: number; given?: SDFPack; made: number
+}
+export type SDFView = {
+  on: boolean; notified?: string; reference?: string; dpo?: string; auditor?: string; by?: string; at?: string; offReason?: string
+  current?: SDFCycle; unclosed: SDFCycle[]; warnings: string[]; packs: SDFPack[]
+}
+export type SDFSetBody = { notified?: string; reference?: string; dpo?: string; auditor?: string }
+export const getSDF = () => req('GET', `${API}/api/dpdp/sdf`) as Promise<SDFView>
+export const setSDF = (b: SDFSetBody) => req('PUT', `${API}/api/dpdp/sdf`, b) as Promise<SDFView>
+export const sdfOff = (reason: string) => req('POST', `${API}/api/dpdp/sdf/off`, { reason }) as Promise<SDFView>
+// periodQuery is ?cycle=… or ?since=…&until=…, or nothing for the current cycle.
+export const periodQuery = (p: { cycle?: string; since?: string; until?: string }) => {
+  const q = new URLSearchParams()
+  if (p.cycle) q.set('cycle', p.cycle)
+  if (p.since) q.set('since', p.since)
+  if (p.until) q.set('until', p.until)
+  return q.toString()
+}
+export const dpiaUrl = (period: string) => `${API}/api/dpdp/dpia?format=md${period ? '&' + period : ''}`
+export type SignedPack = {
+  format: string; body: unknown
+  signature: { algorithm: string; hash: string; keyId: string; publicKey: string; signature: string }
+}
+export type PackCheck = { format: string; hash: string; keyId: string; pinned: boolean; ok: boolean; problems: string[]; notes: string[] }
+// The pack travels as the server wrote it, never parsed and written again:
+// what is downloaded and what is checked are the bytes that were signed.
+async function rawPack(method: string, url: string, body?: string): Promise<string> {
+  const r = await fetch(url, { method, credentials: 'include', headers: body ? { 'Content-Type': 'application/json' } : {}, body })
+  const text = await r.text()
+  if (!r.ok) {
+    let msg = `HTTP ${r.status}`
+    try { msg = (JSON.parse(text) as { error?: string }).error || msg } catch { /* not JSON */ }
+    throw new ApiError(r.status, msg)
+  }
+  return text
+}
+export const makeAuditPack = async (period: string): Promise<{ text: string; pack: SignedPack }> => {
+  const text = await rawPack('GET', `${API}/api/dpdp/audit-pack${period ? '?' + period : ''}`)
+  return { text, pack: JSON.parse(text) as SignedPack }
+}
+export const verifyAuditPack = async (text: string): Promise<PackCheck> =>
+  JSON.parse(await rawPack('POST', `${API}/api/dpdp/audit-pack/verify`, text)) as PackCheck
+export const giveAuditPack = (hash: string, to: string) =>
+  req('POST', `${API}/api/dpdp/audit-packs/${encodeURIComponent(hash)}/given`, { to }) as Promise<SDFPack>
+export type TransferPlace = {
+  id: string; name: string; what: string; scope: 'install' | 'tables' | 'metadata' | 'inbound'; endpoint?: string; region?: string
+  suggested?: string; country?: string; implied?: boolean; reason?: string; by?: string; at?: string; tables?: string[]
+  gap: boolean; abroad: boolean; restricted: boolean; notes?: string[]
+}
+export type IndiaOnlyTable = { table: string; reason: string; by: string; at: string; warnings: string[] }
+export type TransferMap = {
+  format: string; generated: string; places: TransferPlace[]; indiaOnly: IndiaOnlyTable[]; restricted: string[]; restrictedRef?: string
+  gaps: number; warnings: string[]; limits: string[]
+}
+export const getTransfers = () => req('GET', `${API}/api/dpdp/transfers`) as Promise<TransferMap>
+export const setPlaceCountry = (place: string, country: string, reason: string) =>
+  req('PUT', `${API}/api/dpdp/transfers/places/${encodeURIComponent(place)}`, { country, reason }) as Promise<{ map: TransferMap; stopped: string[] }>
+export const setRestrictedCountries = (countries: string[], reference: string) =>
+  req('PUT', `${API}/api/dpdp/transfers/restricted`, { countries, reference }) as Promise<TransferMap>
+export const setIndiaOnly = (table: string, reason: string, off = false) =>
+  req('PUT', `${API}/api/dpdp/india-only`, { table, reason, off }) as Promise<{ map: TransferMap; stopped: string[] }>
+
 // A second factor (point 15): an authenticator app (TOTP), passkeys, ten
 // recovery codes; the policy; the step-up; an admin's reset.
 export type Passkey = { id: string; name: string; created: string; lastUsed?: string }

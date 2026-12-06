@@ -26,6 +26,7 @@ import ErasureRequests from './pages/ErasureRequests'
 import RightsRequests from './pages/RightsRequests'
 import Retention from './pages/Retention'
 import Safeguards from './pages/Safeguards'
+import Sdf from './pages/Sdf'
 import Applications from './pages/Applications'
 import AuditLog from './pages/AuditLog'
 import Hardening from './pages/Hardening'
@@ -150,6 +151,7 @@ const router = createBrowserRouter([
       { path: 'rights-requests', element: <RightsRequests /> },
       { path: 'retention', element: <Retention /> },
       { path: 'safeguards', element: <Safeguards /> },
+      { path: 'sdf', element: <Sdf /> },
       { path: 'access-review', element: <AccessReview /> },
       { path: 'access-campaigns', element: <Campaigns /> },
       { path: 'applications', element: <Applications /> },

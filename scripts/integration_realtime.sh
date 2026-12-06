@@ -1602,6 +1602,46 @@ for i in $(seq 1 30); do
   sleep 1
 done
 
+# ── 16b. An India-only table and realtime (review A4) ───────────────────────
+echo
+echo "16b. an India-only table is not streamed unless realtime is recorded in India"
+# Rule 13(4): data the Government says stays in India. FoxByte does not know
+# where realtime's subscribers are, so an admin records it; until it is IN, a
+# table marked India-only is refused, and recording it abroad, or marking a
+# table already streamed, takes the table out of the feed at once.
+IOOFF() {
+  "$S" realtime disable io_t >/dev/null 2>&1
+  "$S" dpdp india-only public.io_t --off --reason "16b cleanup" >/dev/null 2>&1
+  "$S" dpdp transfers country realtime none --reason "16b cleanup" >/dev/null 2>&1
+  ddl pg-main 'DROP TABLE IF EXISTS public.io_t CASCADE' >/dev/null
+}
+IOOFF
+pg pg-main 'CREATE TABLE public.io_t (id bigint PRIMARY KEY, pan text)' >/dev/null
+pg pg-main 'GRANT SELECT ON public.io_t TO db_client' >/dev/null
+iopub() { pg pg-main "SELECT count(*) FROM pg_publication_tables WHERE schemaname='public' AND tablename='io_t'"; }
+assert_contains "the transfers map lists realtime as a place, with no country" \
+  "$("$S" dpdp transfers 2>&1 | grep '^realtime')" "none"
+assert_contains "a table marked India-only says realtime refuses it" \
+  "$("$S" dpdp india-only public.io_t --reason 'Rule 13(4), 16b' 2>&1)" "realtime refuses it unless realtime is recorded in IN"
+OUT="$("$S" realtime enable io_t 2>&1)"
+assert_contains "realtime refuses it while realtime has no country" "$OUT" "is marked India-only (Rule 13(4)) and realtime's subscribers are with no country recorded"
+assert_eq "…and it is not published" "$(iopub)" "0"
+"$S" dpdp transfers country realtime IN --reason 'the subscribers are in Mumbai' >/dev/null
+assert_contains "recorded in India, it streams" "$("$S" realtime enable io_t 2>&1)" "Streaming"
+assert_eq "…published" "$(iopub)" "1"
+assert_contains "recorded abroad, the table is taken out of the feed at once" \
+  "$("$S" dpdp transfers country realtime IE --reason 'the subscribers moved to Dublin' 2>&1)" "stopped streaming public.io_t: it is India-only"
+assert_eq "…not published" "$(iopub)" "0"
+assert_contains "…and refused again" "$("$S" realtime enable io_t 2>&1)" "realtime's subscribers are recorded in IE"
+"$S" dpdp india-only public.io_t --off --reason '16b: unmarked' >/dev/null
+assert_contains "unmarked, it streams abroad" "$("$S" realtime enable io_t 2>&1)" "Streaming"
+assert_contains "marking a table streamed abroad stops it" \
+  "$("$S" dpdp india-only public.io_t --reason 'Rule 13(4), 16b again' 2>&1)" "stopped streaming public.io_t"
+assert_eq "…not published" "$(iopub)" "0"
+assert_contains "the map says realtime is in IE and carries no India-only table" \
+  "$("$S" dpdp transfers --json | python3 -c 'import json,sys; d=json.load(sys.stdin); p=[p for p in d["places"] if p["id"]=="realtime"][0]; print(p["country"], "public.io_t" in (p.get("tables") or []))')" "IE False"
+IOOFF
+
 # ── 17. Teardown leaves the database working ─────────────────────────────────
 echo
 echo "17. teardown undoes it, and breaks nothing"
