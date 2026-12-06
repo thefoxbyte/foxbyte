@@ -1186,6 +1186,13 @@ for P in /api/status /api/branches /api/license; do
   assert_eq "a realtime key is refused at $P" "$CODE" "401"
 done
 
+# ---- Nor the MCP server, which runs SQL as the key's account. ---------------
+MCPINIT='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}'
+MCPOUT="$(printf '%s\n' "$MCPINIT" | env FOX_API_KEY="$RTK" timeout 30 "$S" mcp 2>&1)"; MCPRC=$?
+assert_eq "a realtime key is refused by the MCP server, which does not start; an account key still starts it" \
+  "$([ "$MCPRC" -ne 0 ] && echo refused)|$(grep -c 'realtime key' <<<"$MCPOUT")|$(grep -c '"result"' <<<"$MCPOUT")|$(printf '%s\n' "$MCPINIT" | env FOX_API_KEY="$KEY" timeout 30 "$S" mcp 2>/dev/null | grep -c '"result"')" \
+  "refused|1|0|1"
+
 # ---- What it can do: the three routes behind the front door. ---------------
 HELLO="$(curl -sk -H "Authorization: Bearer $RTK" "$API/realtime/v1/branches/main/hello")"
 assert_contains "hello confirms the branch" "$HELLO" '"branch":"main"'

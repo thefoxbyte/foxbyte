@@ -7,6 +7,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/thefoxbyte/foxbyte/internal/auth"
 )
 
 // Without a key the server must not start, and must say how to make one: MCP
@@ -76,5 +78,53 @@ func TestApplyScope(t *testing.T) {
 	// Arguments that aren't an object are rejected, not silently replaced.
 	if _, err := applyScope("run_sql", json.RawMessage(`"not an object"`)); err == nil {
 		t.Error("scoped key: non-object arguments should be refused")
+	}
+}
+
+// The server runs SQL, so it takes an account key (scoped or not) and an agent
+// key, and refuses a realtime key, which subscribes to one branch's change
+// feed and nothing else.
+func TestAuthenticateRefusesARealtimeKey(t *testing.T) {
+	t.Setenv("FOX_DB", t.TempDir()+"/auth.db")
+	t.Cleanup(func() { me, store, acl = identity{}, nil, nil })
+	s, err := auth.OpenFromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Every store is closed before the test ends: Windows will not delete the
+	// temporary directory while one still holds auth.db open.
+	t.Cleanup(func() { s.Close() })
+	try := func(key string) (identity, error) {
+		id, err := authenticate(key)
+		if store != nil {
+			store.Close()
+			store = nil
+		}
+		return id, err
+	}
+	u, err := s.CreateUser("you@example.com", "password123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	account, _, err := s.CreateAPIKey(u.ID, "mcp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent, _, err := s.CreateAgentKey(u.ID, "agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream, _, err := s.CreateRealtimeKey(u.ID, "feed", "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id, err := try(account); err != nil || id.Actor != "you@example.com" || id.Scope != "" {
+		t.Fatalf("an account key: %+v %v", id, err)
+	}
+	if id, err := try(agent); err != nil || !strings.HasPrefix(id.Actor, "agent:") {
+		t.Fatalf("an agent key: %+v %v", id, err)
+	}
+	if id, err := try(stream); err == nil || !strings.Contains(err.Error(), "realtime key") || id.Actor != "" {
+		t.Fatalf("a realtime key is refused: %+v %v", id, err)
 	}
 }
