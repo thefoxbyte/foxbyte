@@ -517,6 +517,10 @@ func printErasure(w io.Writer, v branch.ErasureView) {
 			fmt.Fprintf(w, "  applied on main, %d branch(es) left\n", n)
 		}
 	}
+	if len(v.Plan.Scope) > 0 {
+		// A consent's withdrawal (A3): the tables resting on that consent alone.
+		fmt.Fprintf(w, "  for a consent withdrawn: only %s\n", strings.Join(v.Plan.Scope, ", "))
+	}
 	printPlan(w, v)
 	printBranches(w, v)
 	printRestores(w, v)

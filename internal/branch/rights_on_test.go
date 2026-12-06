@@ -80,7 +80,8 @@ func TestUnderBothLawsTheRequestNamesItsLaw(t *testing.T) {
 	if err != nil || v.LawName != "the UK GDPR" || !v.DueAt.Equal(v.ReceivedAt.AddDate(0, 1, 0)) {
 		t.Fatalf("the UK GDPR's month: %+v %v", v, err)
 	}
-	if ks := RightsKindsFor(); len(ks[LawDPDP]) != 5 || len(ks[LawUKGDPR]) != 6 {
+	// Each law's kinds, and a consent's withdrawal under both (A3).
+	if ks := RightsKindsFor(); len(ks[LawDPDP]) != 6 || len(ks[LawUKGDPR]) != 7 {
 		t.Fatalf("each law's kinds: %v", ks)
 	}
 }

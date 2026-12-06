@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import {
   closeRightsRequest, extendRightsRequest, fileRightsRequest, getIntakeKeys, getRightsRegister, makeIntakeKey, revokeIntakeKey,
   rightsNotifyOff, setRightsNotify, setRightsPeriod, verifyRightsRequest,
@@ -203,6 +204,10 @@ function Detail({ r, reg, busy, run }: { r: RightsRequest; reg: RightsRegister; 
       {(r.links ?? []).length === 0 ? <p className="muted" style={{ marginTop: 0 }}>Nothing yet. An erasure, an access export, a correction or a restriction runs for it with
         its number: <code>--request {r.id}</code> on the command line.</p> : (
         <ul data-testid="rights-links">{(r.links ?? []).map((l, i) => <li key={i}>{l.action}{l.ref ? ` ${l.ref}` : ''}: {l.detail} <span className="muted">({l.by}, {when(l.at)})</span></li>)}</ul>
+      )}
+      {open && r.kind === 'withdrawal' && (r.links ?? []).length === 0 && (
+        <p className="muted" style={{ marginTop: 0 }} data-testid="rights-withdrawal-hint">A consent withdrawn: once verified, act on it on the <Link to="/privacy">Privacy</Link> page&rsquo;s
+          &ldquo;A consent withdrawn&rdquo;, with its number and the person&rsquo;s values.</p>
       )}
       {!open && <p data-testid="rights-closed">Closed {when(r.closedAt)} by {r.closedBy}: <b>{r.outcome}</b>. {r.outcomeNote}</p>}
 

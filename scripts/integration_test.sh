@@ -2183,6 +2183,10 @@ echo "### 11r. personal-data discovery: where a branch holds personal data, revi
 # character.
 $S branch delete piit >/dev/null 2>&1
 $S branch create piit >/dev/null 2>&1
+# The numbers main had already taken: a column dropped on main since (a UI
+# test's table, say) leaves a gap among them that is not this section's.
+# The sequence, not max(id): a row main deleted may have held the last number.
+PIIBASE="$(pg pg-piit "SELECT greatest(coalesce(pg_sequence_last_value(pg_get_serial_sequence('bb.pii_columns', 'id')::regclass), 0), coalesce(max(id), 0)) FROM bb.pii_columns")"; PIIBASE="${PIIBASE:-0}"
 pg pg-piit "CREATE TABLE customers (id int PRIMARY KEY, full_name text, aadhaar_no text, ref text, pan text,
     phone text, email text, dob date, gstin text, card_no text, upi text, notes text, prefs jsonb, last_ip inet);
   INSERT INTO customers VALUES
@@ -2340,7 +2344,7 @@ assert_eq "…which lists what is left, and the security log has each acceptance
   "$(as "$KEY" "$PU/unclassified" | hjson "print(sorted(c['column'] for c in d['columns'] if c['table'] in ('customers', 'coupons')))")|$($S audit --limit 50 | grep -c 'personal-data.accepted' | awk '{print ($1>=2)}')" \
   "['alt_mobile', 'id', 'prefs']|1"
 assert_eq "a scan takes an inventory number only for what is new, so the numbers people type stay small" \
-  "$(pg pg-piit "SELECT max(id) - count(*) FROM bb.pii_columns")" "0"
+  "$(pg pg-piit "SELECT coalesce(max(id), $PIIBASE) - $PIIBASE - count(*) FILTER (WHERE id > $PIIBASE) FROM bb.pii_columns")" "0"
 $S branch delete piit >/dev/null 2>&1
 
 echo "### 11s. the access review report (point 4.8)"
@@ -6888,6 +6892,124 @@ assert_eq "done needs the person verified; closed late, it says so; with neither
 assert_eq "the security log has the register's steps and warnings, with no value" \
   "$($S audit --limit 120 2>/dev/null | grep -cE 'rights\.(filed|verified|acted|extended|warned|closed|intake_key)' | awk '{print ($1 >= 12)}')|$($S audit --limit 120 2>/dev/null | grep 'rights\.' | grep -c 'asha.rr@\|ravi.rr@\|98765')" "1|0"
 RROFF
+
+echo "### 11bs. a consent withdrawn: the person's rows resting on it restricted at once and erased by an admin, by consent ID where the table keeps one; the rest left, with why (review A3)"
+# Synthetic people only. cs_news keeps each row's consent ID: asha's
+# newsletter row rests on c-1, her product-updates row on c-2. cs_profile
+# rests on consent with no consent column; cs_people on s.7(a); cs_kyc on
+# consent but kept by a law.
+CSOFF() {
+  for id in $($S privacy restriction list --json 2>/dev/null | hjson "print(' '.join(str(r['id']) for r in d if r['kind']=='restrict' and r['state']=='active'))" 2>/dev/null); do
+    $S privacy restriction lift "$id" --reason "§11bs cleanup" >/dev/null 2>&1
+  done
+  for e in $($S dpdp erase list --json 2>/dev/null | hjson "print(' '.join(str(r['id']) for r in d if r['state']=='planned' and r['note'].startswith('consent withdrawn')))" 2>/dev/null); do
+    $S dpdp erase withdraw "$e" >/dev/null 2>&1
+  done
+  for id in $($S privacy request list --open --json 2>/dev/null | hjson "print(' '.join(str(r['id']) for r in d['requests']))" 2>/dev/null); do
+    $S privacy request close "$id" --outcome withdrawn --note "§11bs cleanup" >/dev/null 2>&1
+  done
+  for id in $($S privacy request intake list 2>/dev/null | awk 'NR>1 {print $1}'); do $S privacy request intake revoke "$id" >/dev/null 2>&1; done
+  for t in cs_news cs_profile cs_people cs_kyc; do $S dpdp unset "$t" --branch main >/dev/null 2>&1; done
+  pg pg-main "SET bb.allow_destructive=on; DROP TABLE IF EXISTS cs_news; DROP TABLE IF EXISTS cs_profile; DROP TABLE IF EXISTS cs_kyc; DROP TABLE IF EXISTS cs_people" >/dev/null
+  $S privacy laws dpdp --reason "§11bs cleanup" >/dev/null 2>&1
+}
+CSOFF
+pg pg-main "CREATE TABLE cs_people (id int PRIMARY KEY, email text, phone text)" >/dev/null
+pg pg-main "INSERT INTO cs_people VALUES (1, 'asha.cs@example.in', '+91 98111 11111'), (2, 'ravi.cs@example.org', '+91 98222 22222')" >/dev/null
+pg pg-main "CREATE TABLE cs_news (id int PRIMARY KEY, email text, consent_id text, topic text)" >/dev/null
+pg pg-main "INSERT INTO cs_news VALUES (1, 'asha.cs@example.in', 'c-1', 'newsletter'), (2, 'asha.cs@example.in', 'c-2', 'product updates'), (3, 'ravi.cs@example.org', 'c-3', 'newsletter'), (4, 'meera.cs@example.eu', 'c-4', 'newsletter')" >/dev/null
+pg pg-main "CREATE TABLE cs_profile (id int PRIMARY KEY, email text, bio text)" >/dev/null
+pg pg-main "INSERT INTO cs_profile VALUES (1, 'asha.cs@example.in', 'a'), (2, 'ravi.cs@example.org', 'r')" >/dev/null
+pg pg-main "CREATE TABLE cs_kyc (id int PRIMARY KEY, email text, doc text)" >/dev/null
+pg pg-main "INSERT INTO cs_kyc VALUES (1, 'asha.cs@example.in', 'passport')" >/dev/null
+pg pg-main "GRANT SELECT, UPDATE, DELETE ON cs_people, cs_news, cs_profile, cs_kyc TO db_client" >/dev/null
+$S pii scan --branch main >/dev/null 2>&1
+for id in $($S pii --branch main --json | hjson "print(' '.join(str(f['id']) for f in d['findings'] if f['table'] in ('cs_people', 'cs_news', 'cs_profile', 'cs_kyc') and f['state']=='suggested'))"); do
+  $S pii mark "$id" confirm --branch main >/dev/null 2>&1
+done
+cs_client() { sudo docker exec -e PGPASSWORD=foxbyte pg-main psql -q -U dbadmin -d appdb -tAc "SET ROLE db_client; $1" 2>/dev/null; }
+csid() { grep -oE "$1 #[0-9]+" <<<"$2" | head -1 | grep -oE '[0-9]+$'; }
+CSDS() { $S dpdp set "$@" --principals customer --keep 3y --from last-contact --branch main 2>&1; }
+CSGAP() { $S check 2>&1 | grep -oE '[0-9]+ table\(s\) resting on consent name no notice version' | grep -oE '^[0-9]+' || echo 0; }
+
+# The inventory: the consent column and the notice versions.
+assert_eq "the consent fields are for a table resting on consent; the column must be the table's" \
+  "$(CSDS cs_people --basis 7a --purpose Accounts --reason purpose --consent-column consent_id | grep -c 'rests on consent')|$(CSDS cs_news --basis consent --purpose Newsletters --reason purpose --consent-column nope | grep -c 'has no column nope')|$(CSDS cs_news --basis consent --purpose Newsletters --reason purpose --notice v3 | grep -c 'version:YYYY-MM-DD')" \
+  "1|1|1"
+CSDS cs_people --basis 7a --purpose Accounts --reason purpose >/dev/null
+CSDS cs_news --basis consent --purpose Newsletters --reason purpose --on-erasure delete --consent-column consent_id --notice 'v2:2025-01-10' --notice 'v3:2026-04-01:https://example.in/notice/v3' >/dev/null
+CSDS cs_kyc --basis consent --purpose KYC --reason law --citation 'PMLA s.12' >/dev/null
+GAP0="$(CSGAP)"
+CSDS cs_profile --basis consent --purpose Profiles --reason purpose >/dev/null
+GAP1="$(CSGAP)"
+# cs_kyc and cs_profile both rest on consent with no notice version; tables
+# earlier sections left on main may too.
+assert_eq "a table resting on consent with no notice version is a gap: the inventory and fox check warn; cs_news names its column and notices" \
+  "$((GAP1 - GAP0))|$($S dpdp inventory --branch main | grep -c '! .*rests on consent, and its entry names no version of the notice' | awk '{print ($1 >= 2)}')|$($S dpdp inventory --branch main --json | hjson "print(sorted(t['table'] for t in d['tables'] if t['table'].startswith('cs_') and t.get('consentGap')))")|$($S dpdp inventory --branch main --json | hjson "e=[t['entry'] for t in d['tables'] if t['table']=='cs_news'][0]; print(e['consentColumn'], [n['version'] for n in e['notices']])")" \
+  "1|1|['cs_kyc', 'cs_profile']|consent_id ['v2', 'v3']"
+
+# Filed unverified, it waits; FoxByte acts once the verification is recorded.
+OUT="$($S privacy consent withdraw --value email:asha.cs@example.in --consent c-1 --ref CM-11bs 2>&1)"; CW="$(grep -o '^#[0-9]*' <<<"$OUT" | head -1 | tr -d '#')"
+assert_eq "an unverified withdrawal is filed in the register and waits; nothing is restricted" \
+  "$(grep -c "withdrawal request under" <<<"$OUT")|$(grep -c 'waiting: the person is not verified' <<<"$OUT")|$(cs_client "SELECT count(*) FROM cs_news")|$($S privacy request show "$CW" | grep -c 'person: email …a.cs@; your reference CM-11bs')" \
+  "1|1|4|1"
+assert_eq "acting on it before the verification is refused" \
+  "$($S privacy consent withdraw --request "$CW" --value email:asha.cs@example.in --consent c-1 2>&1 | grep -c "request #$CW is not verified")|$(cs_client "SELECT count(*) FROM cs_news")" "1|4"
+$S privacy request verify "$CW" --method code --by 'support desk' >/dev/null 2>&1
+OUT="$($S privacy consent withdraw --request "$CW" --value email:asha.cs@example.in --consent c-1 2>&1)"
+CE="$(csid 'erasure' "$OUT")"
+assert_eq "verified, it plans: cs_news by consent ID, cs_profile by her values; the s.7(a) table and the one a law keeps are left, with why" \
+  "$(grep -c 'withdrawn from public.cs_news: found by consent ID; on erasure: delete' <<<"$OUT")|$(grep -c "withdrawn from public.cs_profile: found by the person's values" <<<"$OUT")|$(grep -c 'left: public.cs_people, rests on Given voluntarily for a specified purpose' <<<"$OUT")|$(grep -c 'left: public.cs_kyc, kept under a law (PMLA s.12)' <<<"$OUT")" \
+  "1|1|1|1"
+assert_eq "…restricts at once: her c-1 row and her profile; her c-2 row, ravi's and meera's rows, and the tables left are seen as before" \
+  "$(grep -cE '^  main: 2 row\(s\) in public.cs_news, public.cs_profile' <<<"$OUT")|$(cs_client "SELECT string_agg(id::text, ',' ORDER BY id) FROM cs_news")|$(cs_client "SELECT string_agg(id::text, ',' ORDER BY id) FROM cs_profile")|$(cs_client "SELECT count(*) FROM cs_people")|$(cs_client "SELECT count(*) FROM cs_kyc")" \
+  "1|2,3,4|2|2|1"
+assert_eq "…the restriction's ground is the withdrawal; the request links it and the erasure" \
+  "$($S privacy restriction list | grep -c "ground: consent withdrawn (rights request #$CW)")|$($S privacy request show "$CW" | grep -cE ' (restrict|erasure) by ')" "1|2"
+assert_eq "a consent ID never widens: another person's ID with her values restricts none of his rows" \
+  "$($S privacy consent withdraw --value email:asha.cs@example.in --consent c-3 --verified code >/dev/null 2>&1; cs_client "SELECT string_agg(id::text, ',' ORDER BY id) FROM cs_news")" "2,3,4"
+
+# The proof: the consent IDs her rows hold, and the notices.
+OUT="$($S privacy consent show --value email:asha.cs@example.in 2>&1)"
+assert_eq "the proof shows her rows by consent ID, the notice versions, the gaps (cs_profile, cs_kyc), and her withdrawal" \
+  "$(grep -c 'consent_id c-1: 1 row' <<<"$OUT")|$(grep -c 'consent_id c-2: 1 row' <<<"$OUT")|$(grep -c 'notice v3, from 2026-04-01 (https://example.in/notice/v3)' <<<"$OUT")|$(grep -c '! no notice version named' <<<"$OUT" | awk '{print ($1 >= 2)}')|$($S privacy consent show --value email:asha.cs@example.in --json | hjson "print(sorted(t['table'] for t in d['tables'] if t['table'].startswith('public.cs_') and not t['notices']))")|$(grep -c "withdrawal #$CW" <<<"$OUT")" \
+  "1|1|1|1|['public.cs_kyc', 'public.cs_profile']|1"
+
+# The erasure: those tables alone, and in cs_news the c-1 row alone.
+OUT="$($S dpdp erase show "$CE" 2>&1)"
+assert_eq "the erasure is of the tables resting on the consent, narrowed to the consent ID, which it keeps only as a hash" \
+  "$(grep -c 'for a consent withdrawn: only public.cs_news, public.cs_profile' <<<"$OUT")|$(grep -c "In public.cs_news only the person's rows whose consent_id holds a consent ID withdrawn are erased" <<<"$OUT")|$($S dpdp erase show "$CE" --json | grep -c '"c-1"')" \
+  "1|1|0"
+OUT="$(printf 'email:asha.cs@example.in\n' | $S dpdp erase apply "$CE" --yes 2>&1)"
+assert_eq "applied by an admin: her c-1 row deleted, her profile cleared; her c-2 row, her account and her KYC kept" \
+  "$(grep -c 'is applied' <<<"$OUT")|$(pg pg-main "SELECT string_agg(id || ':' || consent_id, ',' ORDER BY id) FROM cs_news")|$(pg pg-main "SELECT coalesce(email, 'cleared') FROM cs_profile WHERE id = 1")|$(pg pg-main "SELECT email FROM cs_people WHERE id = 1")|$(pg pg-main "SELECT count(*) FROM cs_kyc")" \
+  "1|2:c-2,3:c-3,4:c-4|cleared|asha.cs@example.in|1"
+
+# The customer's application relays one with an intake key, verified by its own sign-in.
+IK="$($S privacy request intake create consentapp --account test@foxbyte.dev 2>&1 | grep -o 'rqk_[A-Za-z0-9_-]*' | head -1)"
+# The control plane reads a key made on the command line on its next look.
+for _ in $(seq 1 30); do [ "$(code "$IK" https://localhost:8080/api/intake/rights)" = 200 ] && break; sleep 1; done
+RIN="$(as "$IK" -X POST -H 'Content-Type: application/json' -d '{"ref":"APP-11bs","identifierKind":"email","identifier":"ravi.cs@example.org","values":[{"category":"email","value":"ravi.cs@example.org"}],"verified":{"method":"signed-in","by":"the app"}}' https://localhost:8080/api/intake/consent)"
+assert_eq "an intake key relays a withdrawal: restricted at once, read back without where or what" \
+  "$(hjson "print(d['kind'], d['ref'], d['restricted'], 'plan' in d, 'links' in d)" <<<"$RIN")|$(cs_client "SELECT string_agg(id::text, ',' ORDER BY id) FROM cs_news")|$(cs_client "SELECT count(*) FROM cs_profile")|$(cs_client "SELECT count(*) FROM cs_people")" \
+  "withdrawal APP-11bs True False False|2,4|0|2"
+assert_eq "the intake key cannot act on a request by number, nor reach the admins' consent routes" \
+  "$(code "$IK" -X POST -H 'Content-Type: application/json' -d '{"request":1,"values":[{"category":"email","value":"x@y.in"}]}' https://localhost:8080/api/intake/consent)|$(code "$IK" -X POST -H 'Content-Type: application/json' -d '{"values":[]}' https://localhost:8080/api/privacy/consent/show)" \
+  "400|401"
+
+# Under the GDPR, the erasure is on Art. 17(1)(b).
+$S privacy laws dpdp,gdpr --reason "§11bs" >/dev/null 2>&1
+OUT="$($S privacy consent withdraw --law gdpr --value email:meera.cs@example.eu --consent c-4 --verified signed-in --verified-by 'the app' 2>&1)"
+GE="$(csid 'erasure' "$OUT")"
+assert_eq "under the GDPR a withdrawal's erasure is on Article 17(1)(b), and her row is restricted at once" \
+  "$($S dpdp erase show "$GE" --json | hjson "print(d['ground'])")|$(cs_client "SELECT string_agg(id::text, ',' ORDER BY id) FROM cs_news")" "17b|2"
+$S privacy laws dpdp --reason "§11bs" >/dev/null 2>&1
+
+assert_eq "the security log has the withdrawals and the proofs, with no value or consent ID" \
+  "$($S audit --limit 80 2>/dev/null | grep -cE 'consent\.(withdrawn|shown)' | awk '{print ($1 >= 4)}')|$($S audit --limit 80 2>/dev/null | grep 'consent\.' | grep -c 'asha.cs@\|ravi.cs@\|meera.cs@\|c-1\b\|c-4\b')" "1|0"
+CSOFF
+assert_eq "cleaned up: the restrictions lifted, nothing of the section left" \
+  "$($S privacy restriction list --json 2>/dev/null | hjson "print(len([r for r in d if r['state']=='active']))")|$(pg pg-main "SELECT count(*) FROM pg_class WHERE relname LIKE 'cs\_%'")" "0|0"
 
 echo "### 12. fox uninstall (B1)"
 # Removal used to be a list of commands to run by hand. This runs last: it takes

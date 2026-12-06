@@ -7,6 +7,7 @@ import {
 } from '../api'
 import { MentionList } from '../MentionList'
 import { useFeatures, why } from '../features'
+import PrivacyConsent from './PrivacyConsent'
 import PrivacyRights from './PrivacyRights'
 
 // Privacy (point 16): the laws this install follows, the controller the
@@ -210,6 +211,7 @@ export default function Privacy() {
               <ul className="muted" style={{ fontSize: 13 }}>{got.limits.map(l => <li key={l}>{l}</li>)}</ul>
             </div>
           )}
+          <PrivacyConsent laws={st.laws} />
           <PrivacyRights gdpr={gdpr} />
         </>
       )}

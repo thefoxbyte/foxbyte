@@ -160,7 +160,7 @@ var (
 // planBranches plans every branch. prior's applied branches are kept as they
 // are; seed is main's rows by key, for the masked branches.
 func planBranches(eng *ErasureEngine, prior []ErasureBranch, values []ErasureValue, events map[string]string,
-	actor string, seed ErasureSeed, refs []string) []ErasureBranch {
+	actor string, seed ErasureSeed, refs []string, scope ErasureScope) []ErasureBranch {
 	kept := map[string]ErasureBranch{}
 	for _, b := range prior {
 		if b.State == BranchApplied {
@@ -202,7 +202,7 @@ func planBranches(eng *ErasureEngine, prior []ErasureBranch, values []ErasureVal
 		if e.Masked {
 			s = seed
 		}
-		plan, fp, _, err := eng.Plan(info.Name, values, events, actor, s, refs)
+		plan, fp, _, err := eng.planIn(info.Name, values, events, actor, s, refs, scope)
 		if err != nil {
 			e.State, e.Why = BranchListed, "it could not be planned: "+firstLine(err.Error())
 			out = append(out, e)
@@ -341,7 +341,7 @@ func applyOneBranch(eng *ErasureEngine, v ErasureView, e *ErasureBranch, values 
 	}
 	err := withErasingLock(e.Branch, func() error {
 		plan, fp, res, err := eng.Apply(e.Branch, ErasureApply{ID: v.ID, UID: v.UID, Values: values, Events: v.Events,
-			Fingerprint: e.Fingerprint, Actor: actor, Seed: s, VaultRefs: refs})
+			Fingerprint: e.Fingerprint, Actor: actor, Seed: s, VaultRefs: refs, Scope: v.Plan.scope()})
 		if errors.Is(err, ErrErasurePlanChanged) {
 			e.Plan, e.Fingerprint = &plan, fp
 			return err

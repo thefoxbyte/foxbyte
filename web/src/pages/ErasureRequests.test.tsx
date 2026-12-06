@@ -157,6 +157,15 @@ describe('Erasure requests', () => {
     expect(result.textContent).toContain('removed from live queries')
   })
 
+  it('says when an erasure is for a consent withdrawn, and which tables it covers (A3)', async () => {
+    const r = request()
+    vi.mocked(getErasure).mockReset().mockResolvedValue({ ...r, plan: { ...r.plan, scope: ['public.newsletter'] } })
+    page()
+    const list = await screen.findByRole('table', { name: 'Erasure requests' })
+    fireEvent.click(within(list).getByRole('button', { name: 'Open' }))
+    expect((await screen.findByTestId('erasure-scope')).textContent).toBe('for a consent withdrawn: only public.newsletter')
+  })
+
   it('applies nothing when the plan has changed, and shows the new one', async () => {
     vi.mocked(applyErasure).mockRejectedValue(new ApiError(409, 'nothing was applied: the plan has changed since it was shown; review the new plan, then apply again'))
     page()

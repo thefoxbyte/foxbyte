@@ -19,6 +19,7 @@ func rightsServer(t *testing.T) (*auth.Store, http.Handler, map[string]string) {
 	api := http.NewServeMux()
 	registerPrivacy(api, s)
 	registerRights(api, s)
+	registerConsent(api, s)
 	registerAPI(api)
 	mux := http.NewServeMux()
 	registerIntake(mux, s)
@@ -57,6 +58,27 @@ func TestAnIntakeKeyOpensOnlyItsDoor(t *testing.T) {
 	}
 	if code, out := serve(t, h, k["app"], "POST", "/api/intake/rights", `{"kind":"access","identifierKind":"email","identifier":"a@b.com"}`); code != 403 {
 		t.Errorf("filing needs the licence: %d %v", code, out)
+	}
+	// A consent's withdrawal (A3): the same door, and the admins' routes
+	// closed to it and to an account that is not an admin's.
+	for _, key := range []string{k["admin"], k["alice"], "", "rqk_not-a-key"} {
+		if code, _ := serve(t, h, key, "POST", "/api/intake/consent", `{}`); code != 401 {
+			t.Errorf("the withdrawal door with %q: %d, want 401", key, code)
+		}
+	}
+	for _, p := range []string{"/api/privacy/consent/withdraw", "/api/privacy/consent/show"} {
+		if code, _ := serve(t, h, k["app"], "POST", p, `{}`); code != 401 {
+			t.Errorf("an intake key at %s: %d, want 401", p, code)
+		}
+		if code, _ := serve(t, h, k["alice"], "POST", p, `{}`); code != 403 {
+			t.Errorf("not an admin at %s: %d, want 403", p, code)
+		}
+	}
+	if code, out := serve(t, h, k["app"], "POST", "/api/intake/consent", `{"identifierKind":"email","identifier":"a@b.com"}`); code != 403 {
+		t.Errorf("a withdrawal needs the licence: %d %v", code, out)
+	}
+	if code, _ := serve(t, h, k["app"], "POST", "/api/intake/consent", `{"request":7}`); code != 400 {
+		t.Errorf("an intake key acting on a request filed before: %d, want 400", code)
 	}
 }
 

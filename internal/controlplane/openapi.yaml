@@ -5011,6 +5011,48 @@ paths:
         "404": { description: "No such request filed by this key." }
         "401": { description: "Not an intake key." }
 
+  /api/intake/consent:
+    post:
+      tags: [dpdp]
+      summary: "The customer's application relays a person's withdrawal of consent, with an intake key (review A3). Filed in the rights register as a withdrawal; verified and with the values, the person's rows in the tables resting on consent are restricted at once and an erasure of those tables is made for an admin to apply."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, description: "{law, ref, identifierKind, identifier, receivedAt, note, verified: {method, by, note, at}, values: [{category, value}] (to find the rows; never kept), consentIds: [...]}" } } }
+      responses:
+        "201":
+          description: "The request as the intake key reads it, with restricted (true or false) and waiting (what is left to do, when something is)."
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: "Not one that can be done: an identifier kind not listed, a time not RFC 3339, a request number given (acting on one filed before is an admin's)." }
+        "403": { description: "Not licensed (the gdpr or dpdp feature)." }
+        "401": { description: "Not an intake key." }
+
+  /api/privacy/consent/withdraw:
+    post:
+      tags: [dpdp]
+      summary: "Record a withdrawal of consent and act on it (admins; review A3): the person's rows in the tables resting on consent restricted on main and every branch, and an erasure of those tables made. With request, acts on a withdrawal filed before and verified since."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, description: "The rights-request body with values and consentIds; or {request, values, consentIds}." } } }
+      responses:
+        "201":
+          description: "{request, plan: {tables, left, readers}, restriction, erasure, waiting}."
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: "Not one that can be done: not verified, another person's values, a closed request, a request that is not a withdrawal." }
+        "403": { description: "Not an admin, or not licensed." }
+
+  /api/privacy/consent/show:
+    post:
+      tags: [dpdp]
+      summary: "A person's consent references (admins; review A3; s.6(10), GDPR Art. 7(1)): the rows in each table resting on consent, the consent IDs they hold, the notice versions, the withdrawals and their restrictions. The values travel in the body."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, description: "{values: [{category, value}]}" } } }
+      responses:
+        "200":
+          description: "{refs, tables: [{table, rows, consentColumn, ids, notices}], withdrawals, restricted, limits}."
+          content: { application/json: { schema: { type: object } } }
+        "403": { description: "Not an admin, or not licensed." }
+
   /api/privacy/security:
     get:
       tags: [dpdp]

@@ -322,6 +322,11 @@ const (
 	EvRightsClose   = "rights.closed"
 	EvIntakeKey     = "rights.intake_key"
 	EvIntakeRefused = "rights.intake_refused"
+	// A consent's withdrawal (review follow-up A3): acted on (the rows
+	// restricted and the erasure made), and a person's consent references
+	// read. Counts and tables, never a value or a consent ID.
+	EvConsentWithdraw = "consent.withdrawn"
+	EvConsentShow     = "consent.shown"
 	// Access review campaigns (point 4.9): started, a line decided (and what
 	// revoking it did), signed off with its digest; an account disabled by
 	// one, or enabled again.

@@ -135,7 +135,13 @@ type DPDPEntry struct {
 	GDPRSpecial   []string       `json:"gdprSpecial,omitempty"`
 	Recipients    []string       `json:"recipients,omitempty"`
 	Transfers     []GDPRTransfer `json:"transfers,omitempty"`
-	SetBy         string         `json:"setBy"`
+	// Consent (review follow-up A3), on the table's entry when its data rests
+	// on consent: the column the customer's application writes each row's
+	// consent ID into (read, never written; "" for none), and the versions of
+	// the notice the consent was given on, by reference.
+	ConsentColumn string          `json:"consentColumn,omitempty"`
+	Notices       []ConsentNotice `json:"notices,omitempty"`
+	SetBy         string          `json:"setBy"`
 	SetAt         time.Time      `json:"setAt"`
 }
 
@@ -166,6 +172,9 @@ type DPDPTable struct {
 	// Notices are what the entries say against the findings, in sentences:
 	// a table holding children's data whose entry does not list children.
 	Notices []string `json:"notices"`
+	// ConsentGap says, for a table resting on consent, that its entry names
+	// no notice version (A3); "" otherwise.
+	ConsentGap string `json:"consentGap,omitempty"`
 }
 
 // DPDPInventory is a branch's inventory now.
@@ -176,6 +185,9 @@ type DPDPInventory struct {
 	// and the dashboard warn about.
 	GapColumns int `json:"gapColumns"`
 	GapTables  int `json:"gapTables"`
+	// ConsentGaps counts tables resting on consent whose entry names no
+	// notice version (A3): warned about as the gaps are.
+	ConsentGaps int `json:"consentGaps"`
 	// Stale are entries for places that no longer hold confirmed personal
 	// data: a finding rejected, a column dropped. Kept, not deleted, and
 	// listed so someone decides.
@@ -334,7 +346,11 @@ func CheckDPDPEntry(e DPDPEntry) (DPDPEntry, error) {
 			return bad("what a column is cleared to is at most 200 characters, not %d", n)
 		}
 	}
-	return checkGDPR(e, priv)
+	e, err := checkGDPR(e, priv)
+	if err != nil {
+		return e, err
+	}
+	return checkConsentFields(e)
 }
 
 // Where is schema.table, or schema.table.column.
@@ -460,16 +476,22 @@ const dpdpEntryCols = `schema_name, table_name, column_name, basis, purpose, pri
 	coalesce(to_jsonb(d)->>'on_erasure', 'clear'), to_jsonb(d)->>'clear_to', set_by, set_at,
 	coalesce(to_jsonb(d)->>'gdpr_basis', ''), coalesce(to_jsonb(d)->>'gdpr_condition', ''),
 	coalesce(to_jsonb(d)->'gdpr_special', '[]')::text, coalesce(to_jsonb(d)->'gdpr_recipients', '[]')::text,
-	coalesce(to_jsonb(d)->'gdpr_transfers', '[]')::text`
+	coalesce(to_jsonb(d)->'gdpr_transfers', '[]')::text,
+	coalesce(to_jsonb(d)->>'consent_column', ''), coalesce(to_jsonb(d)->'consent_notices', '[]')::text`
 
 func scanDPDPEntry(row pgx.Row) (DPDPEntry, error) {
 	var e DPDPEntry
-	var special, recipients, transfers string
+	var special, recipients, transfers, notices string
 	err := row.Scan(&e.Schema, &e.Table, &e.Column, &e.Basis, &e.Purpose, &e.Principals,
 		&e.Keep.Count, &e.Keep.Unit, &e.Keep.From, &e.Keep.Reason, &e.Keep.Citation, &e.Note,
 		&e.OnErasure, &e.ClearTo, &e.SetBy, &e.SetAt,
-		&e.GDPRBasis, &e.GDPRCondition, &special, &recipients, &transfers)
+		&e.GDPRBasis, &e.GDPRCondition, &special, &recipients, &transfers,
+		&e.ConsentColumn, &notices)
 	if err == nil {
+		_ = json.Unmarshal([]byte(notices), &e.Notices)
+		if len(e.Notices) == 0 {
+			e.Notices = nil
+		}
 		_ = json.Unmarshal([]byte(special), &e.GDPRSpecial)
 		_ = json.Unmarshal([]byte(recipients), &e.Recipients)
 		_ = json.Unmarshal([]byte(transfers), &e.Transfers)
@@ -609,6 +631,12 @@ func BuildDPDPInventory(name string, findings []PIIFinding, entries []DPDPEntry)
 				"its entry keeps the data %s, under a year: Rule 8(3) keeps personal data and the logs of its processing at least a year from the processing, so retention erases these rows no sooner than a year from their date",
 				e.Keep.String()))
 		}
+		// A3: consent is proved with the notice it was given on (s.6(10);
+		// GDPR Art. 7(1)), so an entry resting on consent names its notice.
+		if e := t.Entry; e != nil && e.ConsentBased() && len(e.Notices) == 0 {
+			t.ConsentGap = ConsentNoNotice
+			inv.ConsentGaps++
+		}
 		if t.Gaps > 0 {
 			inv.GapColumns += t.Gaps
 			inv.GapTables++
@@ -710,6 +738,9 @@ func SetDPDPEntry(name string, e DPDPEntry, actor string) (DPDPEntry, error) {
 			hint = " (a column is schema.table.column)"
 		}
 		return e, fmt.Errorf("%w: %s holds no personal data a reviewer confirmed%s; confirm its findings first (fox pii mark)", ErrInvalidRequest, e.Where(), hint)
+	}
+	if err := checkConsentColumnOn(name, e); err != nil {
+		return e, err
 	}
 	if err := setDPDP(name, e, actor); err != nil {
 		return e, err

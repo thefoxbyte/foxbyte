@@ -763,6 +763,7 @@ fox dpdp set public.customers.aadhaar_no --basis 7d --purpose "KYC" --principals
 fox dpdp unset public.customers.aadhaar_no   # the table's entry covers it again
 fox dpdp history public.customers            # every change: who, when, what
 fox dpdp set public.signups … --on-erasure delete        # what an erasure does to its rows (clear is the default)
+fox dpdp set public.signups --basis consent … --consent-column consent_id --notice v3:2026-04-01[:https://…]   # a table resting on consent (A3)
 fox dpdp set public.customers.phone … --clear-to '0000000000'   # a NOT NULL column's placeholder
 fox dpdp erase new [--note "…"] [--event account_closed=YYYY-MM-DD]   # one person on main; the values on stdin
 fox dpdp erase apply <id> [--yes]      # the values again; applied only if the plan is unchanged
@@ -798,6 +799,9 @@ fox privacy request period 60             # the DPDP Act's period for new reques
 fox privacy request notify https://…      # warnings seven days before a deadline and when it passes, signed
 fox privacy request intake create <name> --account <admin>   # an rqk_ key: files requests at /api/intake/rights, nothing else
 fox dpdp erase new --request <id>          # also privacy access, restrict, rectify: refused unless the request is verified and the same person's
+fox privacy consent withdraw --value email:… [--consent <id>]… [--verified signed-in]   # a consent withdrawn (A3): its rows restricted, an erasure made
+fox privacy consent withdraw --request <id> --value email:… [--consent <id>]   # one filed before, verified since
+fox privacy consent show --value email:…  # the consent IDs and notice versions the person's rows rest on
 fox privacy security                      # the GDPR's Article 32 view of the safeguards evidence
 ```
 

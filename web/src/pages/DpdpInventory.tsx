@@ -90,6 +90,8 @@ export default function DpdpInventory() {
       {(e.gdprSpecial ?? []).length > 0 && <><br /><span className="muted">Special categories:</span> {(e.gdprSpecial ?? []).map(x => label(inv?.gdpr?.special, x)).join('; ')}{e.gdprCondition ? `, under ${label(inv?.gdpr?.conditions, e.gdprCondition)}` : ''}</>}
       {(e.recipients ?? []).length > 0 && <><br /><span className="muted">Recipients:</span> {(e.recipients ?? []).join('; ')}</>}
       {(e.transfers ?? []).length > 0 && <><br /><span className="muted">Transfers:</span> {(e.transfers ?? []).map(t => `${t.country} (${label(inv?.gdpr?.safeguards, t.safeguard)})`).join('; ')}</>}
+      {e.consentColumn && <><br /><span className="muted">Consent ID in:</span> <code>{e.consentColumn}</code></>}
+      {(e.notices ?? []).length > 0 && <><br /><span className="muted">Notice versions:</span> <span data-testid="consent-notices">{(e.notices ?? []).map(n => `${n.version} from ${n.from}`).join('; ')}</span></>}
     </>
   )
 
@@ -129,6 +131,7 @@ export default function DpdpInventory() {
             {inv.gapColumns > 0
               ? ` ${inv.gapColumns} column(s) in ${inv.gapTables} table(s) have no entry.`
               : inv.tables.length > 0 ? ' Every confirmed column has an entry.' : ''}
+            {(inv.consentGaps ?? 0) > 0 && ` ${inv.consentGaps} table(s) resting on consent name no version of the notice.`}
           </p>
 
           {inv.tables.length === 0 && (
@@ -155,6 +158,7 @@ export default function DpdpInventory() {
                 </div>
                 <p style={{ marginBottom: 8 }}>{t.entry ? entryLine(t.entry) : <span className="muted">No entry for the table.</span>}</p>
                 {t.notices.map((n, i) => <div className="pii-warning" role="status" key={i}>{n}</div>)}
+                {t.consentGap && <div className="pii-warning" role="status" data-testid="consent-gap">{t.consentGap}</div>}
                 <div className="table-wrap">
                   <table aria-label={`Columns of ${where}`}>
                     <thead><tr><th>Column</th><th>Holds</th><th>Covered by</th><th><span className="sr-only">Actions</span></th></tr></thead>
@@ -271,10 +275,15 @@ function EntryForm({ vocab, gdpr, dpdp, editing, onSave, onRemove, onRemoveClick
   const own = editing.entry && editing.entry.column === editing.column ? editing.entry : null
   const [onErasure, setOnErasure] = useState(own?.onErasure || 'clear')
   const [clearTo, setClearTo] = useState(own?.clearTo ?? '')
+  // A table resting on consent (A3): its consent column, and the notice
+  // versions, one a line as version: YYYY-MM-DD: reference.
+  const [consentColumn, setConsentColumn] = useState(own?.consentColumn ?? '')
+  const [notices, setNotices] = useState((own?.notices ?? []).map(n => [n.version, n.from, n.ref].filter(Boolean).join(': ')).join('\n'))
   const [busy, setBusy] = useState(false)
   const where = `${editing.table.schema}.${editing.table.table}${editing.column ? '.' + editing.column : ''}`
   const toggle = (p: string) => setPrincipals(ps => ps.includes(p) ? ps.filter(x => x !== p) : [...ps, p])
   const n = Number(count)
+  const onConsent = !editing.column && ((dpdp && basis === 'consent') || (!!gdpr && (gdprBasis === '6a' || (special.length > 0 && condition === '9a'))))
   const ready = purpose.trim() !== '' && principals.length > 0 && Number.isInteger(n) && n >= 0 && (reason === 'purpose' || citation.trim() !== '')
 
   return (
@@ -295,6 +304,14 @@ function EntryForm({ vocab, gdpr, dpdp, editing, onSave, onRemove, onRemoveClick
             transfers: transfers.split('\n').map(l => l.trim()).filter(Boolean).map(l => {
               const i = l.lastIndexOf(':')
               return i > 0 ? { country: l.slice(0, i).trim(), safeguard: l.slice(i + 1).trim() } : { country: l, safeguard: '' }
+            }),
+          } : {}),
+          // Sent only when given, or to clear what the entry had.
+          ...(onConsent && (consentColumn.trim() || notices.trim() || own?.consentColumn || (own?.notices ?? []).length) ? {
+            consentColumn: consentColumn.trim(),
+            notices: notices.split('\n').map(l => l.trim()).filter(Boolean).map(l => {
+              const [version, from, ...ref] = l.split(':')
+              return { version: version.trim(), from: (from ?? '').trim(), ref: ref.join(':').trim() }
             }),
           } : {}),
         })
@@ -388,6 +405,17 @@ function EntryForm({ vocab, gdpr, dpdp, editing, onSave, onRemove, onRemoveClick
             <option value="delete">deleted</option>
           </select>
         </label>
+      )}
+      {onConsent && (
+        <fieldset className="panel" aria-label="Consent" data-testid="consent-fields" style={{ padding: 10 }}>
+          <label className="field">Column holding each row's consent ID (optional)
+            <input aria-label="Consent column" maxLength={63} value={consentColumn} onChange={e => setConsentColumn(e.target.value)} placeholder="consent_id" />
+          </label>
+          <label className="field">Versions of the notice consent was given on, one a line: version: YYYY-MM-DD: reference
+            <textarea aria-label="Notice versions" rows={2} value={notices} onChange={e => setNotices(e.target.value)}
+              placeholder="v3: 2026-04-01: https://example.in/privacy/v3" />
+          </label>
+        </fieldset>
       )}
       <div className="row" style={{ gap: 8 }}>
         <button className="primary" type="submit" disabled={!ready || busy}>{busy ? 'Saving…' : 'Save entry'}</button>

@@ -1245,18 +1245,26 @@ export type DPDPEntry = {
   gdprSpecial?: string[]
   recipients?: string[]
   transfers?: GDPRTransfer[]
+  // A table resting on consent (review follow-up A3): the column holding
+  // each row's consent ID, and the versions of the notice consent was given on.
+  consentColumn?: string
+  notices?: ConsentNotice[]
   setBy?: string
   setAt?: string
 }
+export type ConsentNotice = { version: string; from: string; ref: string }
 export type GDPRTransfer = { country: string; safeguard: string }
 export type GDPRVocabulary = { bases: DPDPChoice[]; conditions: DPDPChoice[]; special: DPDPChoice[]; safeguards: DPDPChoice[] }
 export type DPDPColumn = { column: string; categories: string[]; paths: string[]; by: 'column' | 'table' | ''; override: DPDPEntry | null }
-export type DPDPTable = { schema: string; table: string; entry: DPDPEntry | null; columns: DPDPColumn[]; gaps: number; notices: string[] }
+export type DPDPTable = { schema: string; table: string; entry: DPDPEntry | null; columns: DPDPColumn[]; gaps: number; notices: string[]
+  consentGap?: string }
 export type DPDPInventory = {
   branch: string
   tables: DPDPTable[]
   gapColumns: number
   gapTables: number
+  // Tables resting on consent that name no version of the notice (A3).
+  consentGaps?: number
   stale: DPDPEntry[]
   undecided: number
   scanned: string | null
@@ -1320,6 +1328,8 @@ export type ErasurePlan = {
   copies?: ErasureCopies
   mentions?: ErasureMention[]
   textSearched?: number
+  // A consent's withdrawal (A3): the tables resting on that consent alone.
+  scope?: string[]
 }
 // Other rows whose confirmed free text mentions the person (point 4.3), by
 // key: FoxByte leaves them as they are, for a person to decide.
@@ -1857,6 +1867,26 @@ export const exportRestricted = (id: number, ground: string, reason: string, bra
   req('POST', `${API}/api/privacy/requests/${id}/export`, { ground, reason, branch, format: 'json' }) as Promise<AccessExport>
 export const rectifyPerson = (values: ErasureValue[], sets: string[], note: string, request?: number) =>
   req('POST', `${API}/api/privacy/rectifications`, { values, sets, note, ...(request ? { request } : {}) }) as Promise<PrivacyRequest>
+
+// --- a consent's withdrawal (review follow-up A3) ---
+export type ConsentMatch = { table: string; consentColumn?: string; consentIds?: string[]; by: string; action: string }
+export type ConsentPlan = { tables: ConsentMatch[]; left: { table: string; why: string }[]; readers: string[] }
+export type ConsentOutcome = {
+  request: RightsRequest; plan?: ConsentPlan; restriction?: PrivacyRequest; erasure?: ErasureRequest; waiting?: string
+}
+export type ConsentWithdrawalBody = {
+  law?: string; ref?: string; identifierKind?: string; identifier?: string; receivedAt?: string; note?: string
+  verified?: RightsVerification; values: ErasureValue[]; consentIds?: string[]; request?: number
+}
+export type ConsentRows = { table: string; rows: number; consentColumn?: string; ids?: Record<string, number>; notices: ConsentNotice[] }
+export type ConsentProof = {
+  refs: { categories: string[]; last4: string }[]; tables: ConsentRows[]; withdrawals: RightsRequest[]
+  restricted: PrivacyRequest[]; limits: string[]
+}
+export const withdrawConsent = (b: ConsentWithdrawalBody) =>
+  req('POST', `${API}/api/privacy/consent/withdraw`, b) as Promise<ConsentOutcome>
+export const showConsent = (values: ErasureValue[]) =>
+  req('POST', `${API}/api/privacy/consent/show`, { values }) as Promise<ConsentProof>
 
 // --- the breach register (point 16.5) ---
 export type BreachClock = { id: string; law: string; what: string; due?: string; done?: string; state: 'met' | 'due' | 'late' | 'decide'; left?: string }

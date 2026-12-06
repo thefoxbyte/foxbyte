@@ -44,7 +44,7 @@ import (
 // ctid.
 
 func init() {
-	branch.SetErasure(branch.ErasureEngine{Refs: erasureRefs, Plan: erasurePlan, Apply: erasureApply,
+	branch.SetErasure(branch.ErasureEngine{Refs: erasureRefs, Plan: erasurePlan, PlanIn: erasurePlanIn, Apply: erasureApply,
 		Settle: erasureSettle, AppliedOn: erasureAppliedOn, Forms: erasureForms, Reapply: erasureReapply,
 		Recheck: erasureRecheck, PlanRetention: retentionPlan, Due: retentionDue})
 }
@@ -353,12 +353,18 @@ type state struct {
 	// and the table's own entry no longer keeps them under its law.
 	only      string
 	retention bool
+	// scope is a consent withdrawal's (A3): only these tables (schema.table)
+	// are erased; nil for every table. scopeIDs narrows a table to the rows
+	// whose consent column holds a consent ID withdrawn (by its hash).
+	scope    map[string]bool
+	scopeIDs map[string]branch.ConsentIDHashes
 }
 
 // buildOpts are what a retention run asks of build; a request asks nothing.
 type buildOpts struct {
 	only      string
 	retention bool
+	scope     branch.ErasureScope // a consent withdrawal's tables and consent IDs (A3)
 	noText    bool // the caller has no use for the text that mentions them
 }
 
@@ -396,7 +402,7 @@ func (s *state) scanRows(t *tableRows, matched bool, l *link, q string, args ...
 		return 0, err
 	}
 	defer rows.Close()
-	added := 0
+	var found []row
 	for rows.Next() {
 		var r row
 		var key *string
@@ -417,11 +423,63 @@ func (s *state) scanRows(t *tableRows, matched bool, l *link, q string, args ...
 			lk.prow = p
 			r.links = []link{lk}
 		}
-		if t.add(&r) {
+		found = append(found, r)
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	rows.Close()
+	if ids, ok := s.scopeIDs[t.rel.key.String()]; ok && len(found) > 0 {
+		if found, err = s.holdingIDs(t, ids, found); err != nil {
+			return 0, err
+		}
+	}
+	added := 0
+	for i := range found {
+		if t.add(&found[i]) {
 			added++
 		}
 	}
-	return added, rows.Err()
+	return added, nil
+}
+
+// holdingIDs keeps the rows whose consent column holds a consent ID a
+// withdrawal named (A3): the person's other rows in the table rest on a
+// consent still given, and are not found, so neither erased nor followed.
+func (s *state) holdingIDs(t *tableRows, ids branch.ConsentIDHashes, found []row) ([]row, error) {
+	if _, ok := t.rel.cols[ids.Column]; !ok {
+		return nil, fmt.Errorf("%s has no column %s, which its inventory entry names as the consent column", t.rel.key, ids.Column)
+	}
+	idl := make([]rowID, len(found))
+	for i, r := range found {
+		idl[i] = r.id
+	}
+	rows, err := s.cat.tx.Query(s.cat.ctx, "SELECT x.tableoid, x.ctid::text FROM "+t.rel.rel+" x WHERE x.ctid = ANY($2::text[]::tid[])"+
+		" AND (x.tableoid, x.ctid::text) IN (SELECT * FROM unnest($1::oid[], $2::text[]))"+
+		" AND encode(sha256(convert_to(x."+branch.QuoteIdent(ids.Column)+"::text, 'UTF8')), 'hex') = ANY($3::text[])",
+		oids(idl), ctids(idl), ids.Hashes)
+	if err != nil {
+		return nil, readErr(err)
+	}
+	defer rows.Close()
+	keep := map[rowID]bool{}
+	for rows.Next() {
+		var id rowID
+		if err := rows.Scan(&id.oid, &id.ctid); err != nil {
+			return nil, err
+		}
+		keep[id] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := found[:0]
+	for _, r := range found {
+		if keep[r.id] {
+			out = append(out, r)
+		}
+	}
+	return out, nil
 }
 
 // match finds the rows holding a value, in every confirmed place of its
@@ -1064,7 +1122,8 @@ func build(ctx context.Context, tx pgx.Tx, name string, ms matchSet, refs []bran
 		return plan, "", nil, nil, err
 	}
 	st := &state{cat: &catalog{ctx: ctx, tx: tx, rels: map[tkey]*relInfo{}}, lock: lock, ms: ms, inv: inv, vaultRefs: vaultRefs,
-		findings: rep.Findings, tables: map[tkey]*tableRows{}, only: bo.only, retention: bo.retention}
+		findings: rep.Findings, tables: map[tkey]*tableRows{}, only: bo.only, retention: bo.retention, scope: scopeSet(bo.scope.Tables),
+		scopeIDs: bo.scope.IDs}
 	if err := st.match(); err != nil {
 		return plan, "", nil, nil, err
 	}
@@ -1101,10 +1160,24 @@ func build(ctx context.Context, tx pgx.Tx, name string, ms matchSet, refs []bran
 			d.problems = filterClearProblems(d.problems)
 			d.notes = append(d.notes, "Linked to rows of "+st.only+" past their retention; this table's own retention applies to it.")
 		}
+		if st.scope != nil && !st.scope[k.String()] && (d.act == branch.ErasureActClear || d.act == branch.ErasureActDelete) {
+			// A consent's withdrawal erases what rested on that consent; a
+			// table on another basis is left (A3). What was built from the
+			// rows erased goes with them, as above.
+			if from := st.derivedFromAny(k); len(from) > 0 {
+				d.notes = append(d.notes, strings.Join(from, ", ")+" was built from rows the withdrawal erases, and goes with them.")
+				ds[k] = d
+				continue
+			}
+			d.act, d.columns, d.sets, d.paths = branch.ErasureActKeep, nil, nil, map[string][]string{}
+			d.problems = filterClearProblems(d.problems)
+			d.notes = append(d.notes, "Not resting on the consent withdrawn, so the withdrawal's erasure leaves it; an erasure request of its own would not.")
+		}
 		ds[k] = d
 	}
 	st.settle(ds)
 	plan.Searched = st.searched
+	plan.Scope, plan.ScopeIDs = bo.scope.Tables, bo.scope.IDs
 
 	var avail int64 = -1
 	if n, err := branch.DatasetAvailable(name); err == nil {
@@ -1218,6 +1291,15 @@ func build(ctx context.Context, tx pgx.Tx, name string, ms matchSet, refs []bran
 	if st.maxDepth {
 		plan.Limits = append(plan.Limits, fmt.Sprintf("Foreign keys were followed %d deep and no further.", maxDepth))
 	}
+	narrowed := make([]string, 0, len(st.scopeIDs))
+	for t := range st.scopeIDs {
+		narrowed = append(narrowed, t)
+	}
+	sort.Strings(narrowed)
+	for _, t := range narrowed {
+		plan.Limits = append(plan.Limits, fmt.Sprintf("In %s only the person's rows whose %s holds a consent ID withdrawn are erased; their other rows there rest on a consent still given, and are left.",
+			t, st.scopeIDs[t].Column))
+	}
 	return plan, hex.EncodeToString(sum[:]), st, ds, nil
 }
 
@@ -1280,6 +1362,33 @@ func size(n int64) string {
 func erasurePlan(name string, values []branch.ErasureValue, events map[string]string, actor string,
 	seed branch.ErasureSeed, vaultRefs []string) (branch.ErasurePlan, string, branch.ErasureSeed, error) {
 	return planWith(name, values, events, actor, seed, vaultRefs, buildOpts{})
+}
+
+// erasurePlanIn is a plan erasing only the tables in scope (A3).
+func erasurePlanIn(name string, values []branch.ErasureValue, events map[string]string, actor string,
+	seed branch.ErasureSeed, vaultRefs []string, scope branch.ErasureScope) (branch.ErasurePlan, string, branch.ErasureSeed, error) {
+	return planWith(name, values, events, actor, seed, vaultRefs, buildOpts{scope: scope})
+}
+
+func scopeSet(scope []string) map[string]bool {
+	if len(scope) == 0 {
+		return nil
+	}
+	m := map[string]bool{}
+	for _, t := range scope {
+		m[t] = true
+	}
+	return m
+}
+
+// derivedFromAny is what of k was built from a table in scope (4.4).
+func (s *state) derivedFromAny(k tkey) []string {
+	var out []string
+	for t := range s.scope {
+		out = append(out, s.derivedFrom(k, t)...)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // planWith is a plan, read-only, with a retention run's options or none.
@@ -1412,7 +1521,7 @@ func erasureApply(name string, a branch.ErasureApply) (branch.ErasurePlan, strin
 		"set_config('bb.actor', $1, true)", fmt.Sprintf("erasure request #%d", a.ID)); err != nil {
 		return branch.ErasurePlan{}, "", res, err
 	}
-	plan, fp, st, ds, err := build(ctx, tx, name, ms, refs, a.Events, a.Actor, true, a.Seed, a.VaultRefs, buildOpts{only: a.Only, retention: a.Retention})
+	plan, fp, st, ds, err := build(ctx, tx, name, ms, refs, a.Events, a.Actor, true, a.Seed, a.VaultRefs, buildOpts{only: a.Only, retention: a.Retention, scope: a.Scope})
 	if err != nil {
 		return plan, fp, res, err
 	}
@@ -1780,9 +1889,20 @@ func searchAgain(ctx context.Context, tx pgx.Tx, st *state, ds map[tkey]*decided
 		if c, ok := t.rel.cols[f.Column]; !ok || c.generated {
 			continue
 		}
+		if st.scope != nil && !st.scope[k.String()] && d.act == branch.ErasureActKeep {
+			continue // left by a consent's withdrawal (A3): not resting on it
+		}
 		q, args := matchQuery(t.rel, f, vals)
+		count := "SELECT count(*) FROM (" + q + ") AS left_over"
+		if ids, ok := st.scopeIDs[k.String()]; ok {
+			// The person's rows under another consent are left (A3): only
+			// those holding a consent ID withdrawn are to be gone.
+			count = "SELECT count(*) FROM (" + q + ") AS left_over (o, c, k) WHERE (o, c) IN (SELECT y.tableoid, y.ctid::text FROM " + t.rel.rel +
+				" y WHERE encode(sha256(convert_to(y." + branch.QuoteIdent(ids.Column) + "::text, 'UTF8')), 'hex') = ANY($" + fmt.Sprint(len(args)+1) + "::text[]))"
+			args = append(args, ids.Hashes)
+		}
 		var n int
-		if err := tx.QueryRow(ctx, "SELECT count(*) FROM ("+q+") AS left_over", args...).Scan(&n); err != nil {
+		if err := tx.QueryRow(ctx, count, args...).Scan(&n); err != nil {
 			return 0, "", readErr(err)
 		}
 		if n > 0 {

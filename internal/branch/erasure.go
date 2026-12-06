@@ -3,6 +3,8 @@
 package branch
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -130,8 +132,18 @@ type ErasurePlan struct {
 	Rows    int            `json:"rows"`    // rows the plan changes, cascades included
 	Blocked bool           `json:"blocked"` // a table has a problem
 	// Searched is how many confirmed places were searched.
-	Searched int      `json:"searched"`
-	Limits   []string `json:"limits"`
+	Searched int `json:"searched"`
+	// Scope, when set, is the only tables (schema.table) the request erases:
+	// a consent's withdrawal erases what rested on that consent (A3), and
+	// every other table holding the person is left. Kept in the plan, so a
+	// plan made again, each branch's and the apply keep it.
+	Scope []string `json:"scope,omitempty"`
+	// ScopeIDs narrows a table in Scope to the rows holding one of the
+	// consent IDs withdrawn, where its entry names a consent column: the
+	// other rows rest on a consent still given. The IDs are kept as SHA-256
+	// hashes, so the request holds no identifier.
+	ScopeIDs map[string]ConsentIDHashes `json:"scopeIds,omitempty"`
+	Limits   []string                   `json:"limits"`
 	Review   string   `json:"review"` // the sign-off, said every time (decision 12)
 	// Blackbox is what the branch's Blackbox holds of the values (step 3);
 	// nil where the branch cannot say.
@@ -342,7 +354,35 @@ type ErasureApply struct {
 	// tables are left to their own retention.
 	Only      string
 	Retention bool
+	// Scope is the request's (ErasurePlan.Scope and ScopeIDs): only those
+	// tables erased, and in them only the rows holding a consent ID withdrawn.
+	Scope ErasureScope
 }
+
+// ErasureScope is a consent withdrawal's (A3): the only tables erased and,
+// for a table whose entry names a consent column, the hashes of the consent
+// IDs whose rows are. Empty for every other request.
+type ErasureScope struct {
+	Tables []string
+	IDs    map[string]ConsentIDHashes
+}
+
+// ConsentIDHashes is a table's consent column and the SHA-256 hashes (hex)
+// of the consent IDs withdrawn.
+type ConsentIDHashes struct {
+	Column string   `json:"column"`
+	Hashes []string `json:"hashes"`
+}
+
+// HashConsentID is the hash a request keeps of a consent ID: SHA-256 of its
+// UTF-8 bytes, in hex, as Postgres's encode(sha256(convert_to(id, 'UTF8')), 'hex').
+func HashConsentID(id string) string {
+	h := sha256.Sum256([]byte(id))
+	return hex.EncodeToString(h[:])
+}
+
+// scope is the plan's ErasureScope.
+func (p ErasurePlan) scope() ErasureScope { return ErasureScope{Tables: p.Scope, IDs: p.ScopeIDs} }
 
 // ErasureSeed is rows found by their keys rather than by a value: for each
 // table (schema.table), the keys as the engine writes them (a JSON array of
@@ -359,6 +399,9 @@ type ErasureEngine struct {
 	// it would change (the seed a masked branch is planned from). seed, when
 	// not nil, finds rows by key as well as by value.
 	Plan func(branch string, values []ErasureValue, events map[string]string, actor string, seed ErasureSeed, vaultRefs []string) (ErasurePlan, string, ErasureSeed, error)
+	// PlanIn is Plan erasing only the tables in scope (A3); nil in a build
+	// that predates it.
+	PlanIn func(branch string, values []ErasureValue, events map[string]string, actor string, seed ErasureSeed, vaultRefs []string, scope ErasureScope) (ErasurePlan, string, ErasureSeed, error)
 	// Forms are the strings a text is searched for: each value as given and
 	// in its normalised forms (the Blackbox, history, the audit log).
 	Forms func(values []ErasureValue) []string
@@ -529,6 +572,21 @@ func ParseErasureValue(s string) ErasureValue {
 
 // NewErasure makes a request on a branch (main, for now) and its first plan.
 func NewErasure(s *auth.Store, branchName string, values []ErasureValue, events map[string]string, note, actor string) (ErasureView, error) {
+	return newErasure(s, branchName, values, events, note, actor, ErasureScope{})
+}
+
+// planIn plans with the scope a request has, if any.
+func (e *ErasureEngine) planIn(branch string, values []ErasureValue, events map[string]string, actor string, seed ErasureSeed, vaultRefs []string, scope ErasureScope) (ErasurePlan, string, ErasureSeed, error) {
+	if len(scope.Tables) == 0 {
+		return e.Plan(branch, values, events, actor, seed, vaultRefs)
+	}
+	if e.PlanIn == nil {
+		return ErasurePlan{}, "", nil, errors.New("this build cannot erase only some tables; update FoxByte")
+	}
+	return e.PlanIn(branch, values, events, actor, seed, vaultRefs, scope)
+}
+
+func newErasure(s *auth.Store, branchName string, values []ErasureValue, events map[string]string, note, actor string, scope ErasureScope) (ErasureView, error) {
 	eng, err := erasureEngine()
 	if err != nil {
 		return ErasureView{}, err
@@ -553,12 +611,12 @@ func NewErasure(s *auth.Store, branchName string, values []ErasureValue, events 
 		return ErasureView{}, err
 	}
 	vrefs, vaultNote := erasureVaultRefs(s, eng, values, actor)
-	plan, fp, seed, err := eng.Plan(branchName, values, events, actor, nil, vrefs)
+	plan, fp, seed, err := eng.planIn(branchName, values, events, actor, nil, vrefs, scope)
 	if err != nil {
 		return ErasureView{}, err
 	}
 	plan.Copies = previewCopies(s, eng, values, vrefs, vaultNote)
-	branches := planBranches(eng, nil, values, events, actor, seed, vrefs)
+	branches := planBranches(eng, nil, values, events, actor, seed, vrefs, scope)
 	rj, _ := json.Marshal(refs)
 	ej, _ := json.Marshal(events)
 	pj, _ := json.Marshal(plan)
@@ -630,7 +688,7 @@ func ReplanErasure(s *auth.Store, id int64, values []ErasureValue, actor string)
 	case auth.ErasurePlanned:
 	case auth.ErasureApplied:
 		refs, _ := erasureVaultRefs(s, eng, values, actor)
-		branches := planBranches(eng, v.Branches, values, v.Events, actor, resultSeed(v.Result), refs)
+		branches := planBranches(eng, v.Branches, values, v.Events, actor, resultSeed(v.Result), refs, v.Plan.scope())
 		bj, _ := json.Marshal(branches)
 		if _, err := s.SaveErasureBranches(id, string(bj)); err != nil {
 			return v, err
@@ -640,12 +698,12 @@ func ReplanErasure(s *auth.Store, id int64, values []ErasureValue, actor string)
 		return v, fmt.Errorf("%w: request %d is %s", ErrErasureState, id, v.State)
 	}
 	refs, vaultNote := erasureVaultRefs(s, eng, values, actor)
-	plan, fp, seed, err := eng.Plan(v.Branch, values, v.Events, actor, nil, refs)
+	plan, fp, seed, err := eng.planIn(v.Branch, values, v.Events, actor, nil, refs, v.Plan.scope())
 	if err != nil {
 		return v, err
 	}
 	plan.Copies = previewCopies(s, eng, values, refs, vaultNote)
-	branches := planBranches(eng, nil, values, v.Events, actor, seed, refs)
+	branches := planBranches(eng, nil, values, v.Events, actor, seed, refs, v.Plan.scope())
 	pj, _ := json.Marshal(plan)
 	if _, err := s.SaveErasurePlan(id, string(pj), fp, actor); err != nil {
 		return v, err
@@ -687,7 +745,7 @@ func ApplyErasure(s *auth.Store, id int64, values []ErasureValue, actor string) 
 	err = withErasingLock(v.Branch, func() error {
 		var aerr error
 		plan, fp, res, aerr = eng.Apply(v.Branch, ErasureApply{ID: id, UID: v.UID, Values: values, Events: v.Events,
-			Fingerprint: v.Fingerprint, Actor: actor, VaultRefs: refs})
+			Fingerprint: v.Fingerprint, Actor: actor, VaultRefs: refs, Scope: v.Plan.scope()})
 		if aerr != nil {
 			return aerr
 		}

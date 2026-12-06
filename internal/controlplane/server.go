@@ -137,6 +137,7 @@ func Serve(addr string) error {
 	registerPrivacy(api, store)        // /api/privacy*, /api/branches/{name}/privacy/* (the laws, the GDPR record, access; point 16)
 	registerBreaches(api, store)       // /api/privacy/breaches*, /api/privacy/security (the breach register; point 16.5)
 	registerRights(api, store)         // /api/privacy/rights*, /api/privacy/intake-keys* (the rights-request register, admins; review A2)
+	registerConsent(api, store)        // /api/privacy/consent/* (a consent's withdrawal and its proof, admins; review A3)
 	registerRetention(api, store)      // /api/dpdp/retention* (retention acted on, admins; acting is Enterprise; point 11.3)
 	registerSafeguards(api, store)     // /api/dpdp/evidence, /api/dpdp/declarations (Rule 6 safeguards evidence, admins; Enterprise; point 11.4)
 	registerVault(api)                 // /api/vault* (admins; Enterprise; point 13)
