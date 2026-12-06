@@ -136,15 +136,21 @@ func registerPrivacy(mux *http.ServeMux, store *auth.Store) {
 			return
 		}
 		var b struct {
-			Values []branch.ErasureValue `json:"values"`
-			Format string                `json:"format"`
-			Note   string                `json:"note"`
+			Values  []branch.ErasureValue `json:"values"`
+			Format  string                `json:"format"`
+			Note    string                `json:"note"`
+			Request int64                 `json:"request"`
 		}
 		if json.NewDecoder(r.Body).Decode(&b) != nil {
 			writeErr(w, 400, fmt.Errorf(`{"values": [{"category", "value"}], "format": "json|csv", "note"}`))
 			return
 		}
-		x, err := branch.Access(name, b.Values, by)
+		var x branch.AccessExport
+		_, err := branch.ForRights(store, b.Request, "access", b.Values, by, func() (string, string, error) {
+			var err error
+			x, err = branch.Access(name, b.Values, by)
+			return "", fmt.Sprintf("%d row(s) in %d table(s) on %s handed over", x.Rows, len(x.Tables), name), err
+		})
 		if err != nil {
 			fail(w, err)
 			return
@@ -212,15 +218,21 @@ func registerPrivacyRights(mux *http.ServeMux, store *auth.Store, admin func(htt
 			return
 		}
 		var b struct {
-			Values []branch.ErasureValue `json:"values"`
-			Ground string                `json:"ground"`
-			Note   string                `json:"note"`
+			Values  []branch.ErasureValue `json:"values"`
+			Ground  string                `json:"ground"`
+			Note    string                `json:"note"`
+			Request int64                 `json:"request"`
 		}
 		if json.NewDecoder(r.Body).Decode(&b) != nil {
 			writeErr(w, 400, fmt.Errorf(`{"values": [{"category", "value"}], "ground": "18a|18b|18c|18d", "note"}`))
 			return
 		}
-		v, err := branch.NewRestriction(store, b.Values, b.Ground, b.Note, by)
+		var v branch.PrivacyView
+		_, err := branch.ForRights(store, b.Request, "restrict", b.Values, by, func() (string, string, error) {
+			var err error
+			v, err = branch.NewRestriction(store, b.Values, b.Ground, b.Note, by)
+			return strconv.FormatInt(v.ID, 10), fmt.Sprintf("restriction #%d: %d row(s)", v.ID, v.Rows), err
+		})
 		if err != nil {
 			fail(w, err)
 			return
@@ -290,9 +302,10 @@ func registerPrivacyRights(mux *http.ServeMux, store *auth.Store, admin func(htt
 			return
 		}
 		var b struct {
-			Values []branch.ErasureValue `json:"values"`
-			Sets   []string              `json:"sets"`
-			Note   string                `json:"note"`
+			Values  []branch.ErasureValue `json:"values"`
+			Sets    []string              `json:"sets"`
+			Note    string                `json:"note"`
+			Request int64                 `json:"request"`
 		}
 		if json.NewDecoder(r.Body).Decode(&b) != nil {
 			writeErr(w, 400, fmt.Errorf(`{"values": [{"category", "value"}], "sets": ["schema.table.column=value"], "note"}`))
@@ -307,7 +320,12 @@ func registerPrivacyRights(mux *http.ServeMux, store *auth.Store, admin func(htt
 			}
 			sets = append(sets, set)
 		}
-		v, err := branch.Rectify(store, b.Values, sets, b.Note, by)
+		var v branch.PrivacyView
+		_, err := branch.ForRights(store, b.Request, "rectify", b.Values, by, func() (string, string, error) {
+			var err error
+			v, err = branch.Rectify(store, b.Values, sets, b.Note, by)
+			return strconv.FormatInt(v.ID, 10), fmt.Sprintf("correction #%d: %d row(s), %s", v.ID, v.Rows, strings.Join(v.Places, ", ")), err
+		})
 		if err != nil {
 			fail(w, err)
 			return

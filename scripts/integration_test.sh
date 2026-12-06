@@ -17,7 +17,8 @@ S="${FOX_BIN:-/tmp/fox}"
 # A step-up stands this long here, not five minutes, so §11bg can see one
 # asked again (point 15). Only accounts with a second factor ask for one.
 export FOX_MFA_STEPUP=20s
-# The breach warnings' sweep looks every five minutes; §11bl waits for it.
+# The breach warnings' sweep looks every five minutes; §11bl waits for it,
+# and §11br for the rights register's, which runs on the same schedule.
 export FOX_BREACH_SWEEP=5s
 # The Gateway authenticates with an API key, passed via PGPASSWORD where used.
 GATEWAY="postgresql://dbadmin@127.0.0.1:6432"
@@ -6759,6 +6760,134 @@ assert_eq "…with it, nothing is left on the source, nor in the store" \
 for b in cdinc cdapi; do $S branch delete "$b" >/dev/null 2>&1; done
 sudo docker rm -fv cdsrc >/dev/null 2>&1
 rm -f /tmp/cdinc.json /tmp/cdinc2.json /tmp/cdbad.json
+
+echo "### 11br. the rights-request register: each request's deadline and whose it is, verified before FoxByte acts, an intake key that files and nothing else (review A2)"
+# Synthetic people only. rr_people holds asha and ravi; a webhook on this
+# machine receives the register's warnings, which the control plane's sweep
+# sends on the breach sweep's schedule (FOX_BREACH_SWEEP=5s for this suite).
+RRD=/tmp/rr-hook; RRP=18092
+RROFF() {
+  $S privacy request notify off >/dev/null 2>&1
+  [ -n "${RRPID:-}" ] && kill "$RRPID" 2>/dev/null; RRPID=""
+  for id in $($S privacy request list --open --json 2>/dev/null | hjson "print(' '.join(str(r['id']) for r in d['requests']))" 2>/dev/null); do
+    $S privacy request close "$id" --outcome withdrawn --note "§11br cleanup" >/dev/null 2>&1
+  done
+  for id in $($S privacy request intake list 2>/dev/null | awk 'NR>1 {print $1}'); do $S privacy request intake revoke "$id" >/dev/null 2>&1; done
+  $S privacy request period 90 >/dev/null 2>&1
+  pg pg-main "SET bb.allow_destructive=on; DROP TABLE IF EXISTS rr_people" >/dev/null
+  $S privacy laws dpdp --reason "§11br cleanup" >/dev/null 2>&1
+  rm -rf "${RRD:?}"
+}
+RROFF
+mkdir -p "$RRD"
+cat > "$RRD/hook.py" <<'PY'
+import http.server, os, sys
+d = sys.argv[1]
+class H(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        b = self.rfile.read(int(self.headers.get('Content-Length', 0)))
+        n = len([f for f in os.listdir(d) if f.endswith('.json')]) + 1
+        open(os.path.join(d, '%d.json' % n), 'wb').write(b)
+        open(os.path.join(d, '%d.sig' % n), 'w').write(self.headers.get('X-FoxByte-Signature', ''))
+        self.send_response(200); self.end_headers()
+    def log_message(self, *a): pass
+http.server.HTTPServer(('127.0.0.1', int(sys.argv[2])), H).serve_forever()
+PY
+python3 "$RRD/hook.py" "$RRD" "$RRP" >/dev/null 2>&1 & RRPID=$!
+pg pg-main "CREATE TABLE rr_people (id int PRIMARY KEY, email text, phone text, city text)" >/dev/null
+pg pg-main "INSERT INTO rr_people VALUES (1, 'asha.rr@example.com', '+91 98765 43210', 'Delhi'), (2, 'ravi.rr@example.org', '9876543211', 'Goa')" >/dev/null
+$S pii scan --branch main >/dev/null 2>&1
+for id in $($S pii --branch main --json | hjson "print(' '.join(str(f['id']) for f in d['findings'] if f['table']=='rr_people' and f['state']=='suggested'))"); do
+  $S pii mark "$id" confirm --branch main >/dev/null 2>&1
+done
+rrid() { grep -o '^#[0-9]*' <<<"$1" | head -1 | tr -d '#'; }
+
+# The clocks, and whose they are.
+OUT="$($S privacy request file --kind grievance --identifier 'mobile:+91 98765 43210' --ref TKT-11br 2>&1)"; RG="$(rrid "$OUT")"
+assert_eq "a grievance runs on the law's ninety days (Rule 14(3)); only the number's last four are kept; it is not verified" \
+  "$(grep -c 'person: mobile …3210; your reference TKT-11br' <<<"$OUT")|$(grep -cE '^  due .*: due, (89|90) days left' <<<"$OUT")|$(grep -c 'not exceeding ninety days (Rule 14(3))' <<<"$OUT")|$(grep -c 'not verified: nothing runs for it' <<<"$OUT")|$($S privacy request show "$RG" --json | grep -c '98765')" \
+  "1|1|1|1|0"
+OUT="$($S privacy request file --kind access --identifier email:asha.rr@example.com 2>&1)"
+assert_eq "access has no period in the Rules: FoxByte's default, said so; a kind the law does not give, or an identifier without its kind, is refused" \
+  "$(grep -c "FoxByte's default; no rule sets a period for this kind" <<<"$OUT")|$($S privacy request file --kind restriction --identifier email:a@b.com 2>&1 | grep -c 'one of access, correction, erasure, grievance, nomination')|$($S privacy request file --kind access --identifier asha 2>&1 | grep -c 'kind:value')" \
+  "1|1|1"
+$S privacy request close "$(rrid "$OUT")" --outcome withdrawn --note "§11br" >/dev/null 2>&1
+assert_eq "an admin may shorten the DPDP period, not past ninety days; new requests take it" \
+  "$($S privacy request period 120 2>&1 | grep -c 'not exceeding ninety days')|$($S privacy request period 30 2>&1 | grep -c 'due in 30 days')|$(OUT="$($S privacy request file --kind access --identifier email:x.rr@example.com 2>&1)"; $S privacy request close "$(rrid "$OUT")" --outcome withdrawn --note "§11br" >/dev/null 2>&1; grep -cE ': due, (29|30) days left' <<<"$OUT")|$($S privacy request show "$RG" | grep -cE ': due, (89|90) days left')" \
+  "1|1|1|1"
+$S privacy request period 90 >/dev/null 2>&1
+
+# Verified before FoxByte acts; the same person; a kind the action serves.
+OUT="$($S privacy request file --kind correction --identifier email:asha.rr@example.com --ref COR-11br 2>&1)"; RC="$(rrid "$OUT")"
+assert_eq "a correction for the request is refused until the person's verification is recorded" \
+  "$($S privacy rectify --value email:asha.rr@example.com --set public.rr_people.city=Pune --request "$RC" 2>&1 | grep -c "request #$RC is not verified")|$(pg pg-main "SELECT city FROM rr_people WHERE id = 1")" \
+  "1|Delhi"
+assert_eq "verified: how, by whom, and who recorded it" \
+  "$($S privacy request verify "$RC" --method bogus 2>&1 | grep -c 'signed-in, code, document, other')|$($S privacy request verify "$RC" --method code --by 'support desk' 2>&1 | grep -c 'by support desk (code)')" \
+  "1|1"
+assert_eq "an action the request's kind does not ask for, or for another person, is refused; nothing changes" \
+  "$(printf 'email:asha.rr@example.com\n' | $S dpdp erase new --request "$RC" 2>&1 | grep -c "is a correction request, and erasure serves erasure")|$($S privacy rectify --value email:ravi.rr@example.org --set public.rr_people.city=Pune --request "$RC" 2>&1 | grep -c 'for the email …a.rr@, and none of the values given is')|$(pg pg-main "SELECT string_agg(city, ',' ORDER BY id) FROM rr_people")" \
+  "1|1|Delhi,Goa"
+OUT="$($S privacy rectify --value email:asha.rr@example.com --set public.rr_people.city=Pune --request "$RC" 2>&1)"
+assert_eq "for the verified person it runs, and the request shows what was done" \
+  "$(pg pg-main "SELECT string_agg(city, ',' ORDER BY id) FROM rr_people")|$($S privacy request show "$RC" | grep -cE ' rectify by .*: [0-9]+ correction #[0-9]+: 1 row')" \
+  "Pune,Goa|1"
+assert_eq "closing needs what the person was told; closed, it takes no more actions" \
+  "$($S privacy request close "$RC" --outcome done 2>&1 | grep -c 'note')|$($S privacy request close "$RC" --outcome done --note 'corrected, told by email' 2>&1 | grep -c 'closed .*: done: corrected, told by email')|$($S privacy rectify --value email:asha.rr@example.com --set public.rr_people.city=Agra --request "$RC" 2>&1 | grep -c 'closed')|$(pg pg-main "SELECT city FROM rr_people WHERE id = 1")" \
+  "1|1|1|Pune"
+
+# Both laws: the request names its law; only the GDPR's month extends.
+$S privacy laws dpdp,gdpr --reason "§11br" >/dev/null 2>&1
+OUT="$($S privacy request file --law gdpr --kind portability --identifier email:asha.rr@example.com 2>&1)"; RP="$(rrid "$OUT")"
+assert_eq "under both laws a request says which; the GDPR's portability runs on its month (Art. 12(3))" \
+  "$($S privacy request file --kind access --identifier email:a@b.com 2>&1 | grep -c '(--law)')|$(grep -c 'one month from receipt (GDPR Art. 12(3))' <<<"$OUT")" \
+  "1|1"
+assert_eq "the month extends once, by up to two months, with the reasons; the DPDP Act's period does not" \
+  "$($S privacy request extend "$RP" --months 3 --reason x 2>&1 | grep -c 'one or two')|$($S privacy request extend "$RP" --months 2 --reason 'five systems to search' 2>&1 | grep -c 'within the first month')|$($S privacy request extend "$RP" --months 1 --reason again 2>&1 | grep -c 'extended already')|$($S privacy request show "$RP" --json | hjson "from datetime import datetime as T; r=T.fromisoformat(d['receivedAt'].replace('Z','+00:00')); u=T.fromisoformat(d['dueAt'].replace('Z','+00:00')); print((u.year*12+u.month)-(r.year*12+r.month))")|$($S privacy request extend "$RG" --months 1 --reason x 2>&1 | grep -c 'no extension')" \
+  "1|1|1|3|1"
+$S privacy request close "$RP" --outcome withdrawn --note "§11br" >/dev/null 2>&1
+$S privacy laws dpdp --reason "§11br" >/dev/null 2>&1
+
+# The customer's application: an intake key, and nothing else.
+assert_eq "an intake key belongs to an admin's account" \
+  "$($S privacy request intake create portal 2>&1 | grep -c 'an admin account')|$($S privacy request intake create portal --account bob@foxbyte.dev 2>&1 | grep -c 'an admin account')" "1|1"
+OUT="$($S privacy request intake create portal --account test@foxbyte.dev 2>&1)"
+IK="$(grep -o 'rqk_[A-Za-z0-9_-]*' <<<"$OUT" | head -1)"
+assert_eq "…made, it is shown once, and says what it opens" \
+  "$([ -n "$IK" ] && echo yes)|$(grep -c 'not the console.s API, not SQL through the Gateway, not the MCP server' <<<"$OUT")|$($S privacy request intake list | grep -c 'portal')" "yes|1|1"
+RIN="$(as "$IK" -X POST -H 'Content-Type: application/json' -d '{"kind":"erasure","ref":"APP-11br","identifierKind":"email","identifier":"ravi.rr@example.org","verified":{"method":"signed-in","by":"the portal"}}' https://localhost:8080/api/intake/rights)"
+assert_eq "it files a request, verified by its own sign-in, and reads back only what it filed, without what was done" \
+  "$(hjson "print(d['ref'], d['identifierLast4'], d['verified'], d['state'], 'links' in d)" <<<"$RIN")|$(as "$IK" https://localhost:8080/api/intake/rights | hjson "print([r['ref'] for r in d['requests']])")|$(code "$IK" "https://localhost:8080/api/intake/rights/$RG")" \
+  "APP-11br i.rr@ True open False|['APP-11br']|404"
+assert_eq "it opens nothing else: the console's API, the register, an account key at its door, the Gateway" \
+  "$(code "$IK" https://localhost:8080/api/status)|$(code "$IK" https://localhost:8080/api/privacy/rights)|$(code "$KEY" https://localhost:8080/api/intake/rights)|$(PGPASSWORD="$IK" psql "postgresql://dbadmin@127.0.0.1:6432/main?sslmode=require" -tAc 'SELECT 1' 2>&1 | grep -c 'intake key')" \
+  "401|401|401|1"
+assert_eq "an admin sees it in the register, filed by the key; the refusals are in the security log" \
+  "$(as "$KEY" https://localhost:8080/api/privacy/rights | hjson "print([(r['filedBy'], r['verifiedBy']) for r in d['requests'] if r['ref']=='APP-11br'])")|$($S audit --limit 40 2>/dev/null | grep -c 'rights.intake_refused')" \
+  "[('intake:portal', 'the portal')]|1"
+$S privacy request close "$(hjson "print(d['id'])" <<<"$RIN")" --outcome withdrawn --note "§11br" >/dev/null 2>&1
+assert_eq "revoked, it opens nothing" \
+  "$($S privacy request intake revoke "$($S privacy request intake list | awk '/portal/ {print $1}')" 2>&1 | grep -c 'revoked')|$(code "$IK" https://localhost:8080/api/intake/rights)" "1|401"
+
+# The warnings: fox check, and a signed webhook.
+$S privacy request close "$RG" --outcome refused --note "§11br: not a customer of ours" >/dev/null 2>&1
+assert_eq "the warnings' address is https, or http to this machine; its key is said once" \
+  "$($S privacy request notify http://hooks.example/r 2>&1 | grep -c 'HTTPS')|$($S privacy request notify "http://127.0.0.1:$RRP/r" 2>&1 | grep -cE 'keyed with [0-9a-f]{64}')" "1|1"
+RRKEY="$(sudo python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["secret"])' "$HOME/$BRAND_STATE_DIR/rights.json")"
+OUT="$($S privacy request file --kind access --identifier email:asha.rr@example.com --ref SOON-11br --received "$(date -u -d '-85 days' +%Y-%m-%dT%H:%M:%SZ)" 2>&1)"; RS="$(rrid "$OUT")"
+OUT="$($S privacy request file --kind grievance --identifier email:ravi.rr@example.org --ref LATE-11br --received "$(date -u -d '-100 days' +%Y-%m-%dT%H:%M:%SZ)" 2>&1)"; RL="$(rrid "$OUT")"
+assert_eq "fox check fails on the late request, and names the one due soon" \
+  "$($S check 2>&1 | grep -cE "rights requests.*past the deadline: #$RL grievance \(the DPDP Act\), late by")" "1"
+for _ in $(seq 1 40); do [ "$(ls "$RRD"/*.json 2>/dev/null | wc -l)" -ge 3 ] && break; sleep 1; done
+assert_eq "the control plane warns the webhook: seven days before each deadline and when one passes, each once, signed" \
+  "$(python3 -c 'import json,glob,sys; print(sorted(json.load(open(f))["ref"]+":"+json.load(open(f))["kind"] for f in glob.glob(sys.argv[1]+"/*.json")))' "$RRD")|$(python3 -c 'import hmac,hashlib,sys; b=open(sys.argv[1]+"/1.json","rb").read(); print(open(sys.argv[1]+"/1.sig").read().strip() == "sha256=" + hmac.new(sys.argv[2].encode(), b, hashlib.sha256).hexdigest())' "$RRD" "$RRKEY")" \
+  "['LATE-11br:7d', 'LATE-11br:late', 'SOON-11br:7d']|True"
+assert_eq "done needs the person verified; closed late, it says so; with neither open, fox check is quiet about them" \
+  "$($S privacy request close "$RL" --outcome refused --note 'answered' 2>&1 | grep -c 'closed late')|$($S privacy request close "$RS" --outcome done --note 'answered' 2>&1 | grep -c 'not verified')|$($S privacy request close "$RS" --outcome refused --note 'answered' 2>&1 | grep -c 'closed .*: refused')|$($S check 2>&1 | grep 'rights requests' | grep -c 'none open')" \
+  "1|1|1|1"
+assert_eq "the security log has the register's steps and warnings, with no value" \
+  "$($S audit --limit 120 2>/dev/null | grep -cE 'rights\.(filed|verified|acted|extended|warned|closed|intake_key)' | awk '{print ($1 >= 12)}')|$($S audit --limit 120 2>/dev/null | grep 'rights\.' | grep -c 'asha.rr@\|ravi.rr@\|98765')" "1|0"
+RROFF
 
 echo "### 12. fox uninstall (B1)"
 # Removal used to be a list of commands to run by hand. This runs last: it takes

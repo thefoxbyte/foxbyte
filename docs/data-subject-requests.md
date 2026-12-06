@@ -13,6 +13,101 @@ FoxByte holds personal data in two places, and they are handled differently:
    applications put in them. FoxByte does not know who the people in your
    tables are; you do.
 
+## The register of requests
+
+Enterprise (its `dpdp` or `gdpr` feature) keeps a register of the requests
+people make, from when you received each one. Receiving a request, checking who
+the person is and answering them stay with you. The register keeps four things:
+
+- the deadline, and whose deadline it is;
+- who verified the person, and how;
+- what FoxByte did for the request;
+- how it closed.
+
+Requests filed earlier can still be read without the licence.
+
+```
+fox privacy request file --kind grievance --identifier 'mobile:+91 98765 43210' --ref TKT-1042
+fox privacy request verify 7 --method code --by "support desk"
+fox privacy rectify --value email:asha@example.in --set 'public.customers.city=Pune' --request 7
+fox privacy request close 7 --outcome done --note "corrected; told by email"
+```
+
+The console has the same on **Compliance → Rights requests**.
+
+**The deadline.** Each request shows its deadline and the reason for it:
+
+| Law | Kind | Deadline | Whose |
+| --- | --- | --- | --- |
+| DPDP Act | grievance | ninety days, at most (Rule 14(3)) | the law's |
+| DPDP Act | access, correction, erasure, nomination | ninety days | FoxByte's default: no rule sets one |
+| GDPR | access, correction, erasure, restriction, portability, objection | one month from receipt (Art. 12(3)) | the law's |
+
+- **Shorter DPDP periods.** An admin may shorten the DPDP period for new
+  requests (`fox privacy request period 30`). It cannot go past ninety days.
+- **GDPR extensions.** A GDPR request can be extended once, by one or two
+  months, with the reasons: `fox privacy request extend 7 --months 2 --reason "…"`.
+  It must be extended before the month is up. You tell the person, with the
+  reasons, within that first month.
+- **No DPDP extensions.** The DPDP Act has no extension.
+- **Installs that follow both laws.** Each request names its law (`--law`).
+
+**The person.** The register keeps only the identifier's kind and its last four
+characters (`mobile …3210`), never the whole value. For an email it always
+keeps the four characters before the `@` (`asha.rao@example.com` is kept as
+`.rao@`, `asha@example.com` as `asha@`), because an address's own last four are
+nearly always its domain's. The kinds are those
+Rule 14(5) lists, plus a username: email, mobile, customer-id, application,
+enrolment, licence, username, other.
+
+**Verified before FoxByte acts.** An erasure, an access export, a correction or
+a restriction can run for a request: pass `--request <id>` on its own command,
+or `"request": <id>` in its API body. FoxByte refuses it unless:
+
+- the request is open;
+- the request is of a kind the action serves;
+- the person's verification is recorded;
+- the values given match the request's identifier.
+
+The action is then listed on the request. Closing a request as `done` also
+needs the verification. Every close needs a note saying what the person was
+told.
+
+Only email and mobile are checked against the values. A customer ID or another
+identifier FoxByte does not search by is not checked, and the command says so.
+
+**Warnings.** Two kinds:
+
+- **`fox check`.** It fails when a request is past its deadline, and warns when
+  one is due within seven days.
+- **A webhook.** It is told seven days before a deadline and when the deadline
+  passes, once each. The message is signed like the breach warnings
+  (`fox privacy request notify https://…`).
+
+**Your own application can file requests.** An admin makes an intake key, which
+goes with the admin's account:
+
+```
+fox privacy request intake create support-portal --account dpo@example.com
+```
+
+The key (`rqk_…`) opens `POST /api/intake/rights`, which files a request with
+the same body as the console, and `GET /api/intake/rights[/{id}]`, which reads
+back the state and deadline of the requests that key filed. Nothing else is
+open to it:
+
+- it cannot read the requests other people filed;
+- it does not see what was done for a request;
+- it cannot use the console's API;
+- it cannot run SQL through the Gateway;
+- it cannot use the MCP server.
+
+An application that verified the person by their own sign-in can say so when it
+files: `"verified": {"method": "signed-in", "by": "the portal"}`.
+
+FoxByte's reading of these deadlines has not been reviewed by a privacy lawyer.
+It is not legal advice.
+
 ## Accounts
 
 ### Access and portability

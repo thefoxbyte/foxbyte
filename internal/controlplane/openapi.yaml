@@ -4807,6 +4807,210 @@ paths:
         "403": { description: "Not an admin, or not licensed (the gdpr or dpdp feature)." }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
+  /api/privacy/rights:
+    get:
+      tags: [dpdp]
+      summary: "The rights-request register (review A2): every request with its clock, the kinds each law the install follows has, the identifier kinds, the verification methods, the outcomes, and the settings."
+      responses:
+        "200":
+          description: "{requests, kinds, identifiers, methods, outcomes, settings}."
+          content: { application/json: { schema: { type: object } } }
+        "403": { description: "Not an admin, or not licensed (the gdpr or dpdp feature)." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [dpdp]
+      summary: "File a person's request as the customer received it. The DPDP Act's requests are due in 90 days (a grievance's by Rule 14(3); the rest FoxByte's default, which an admin may shorten); the GDPR's in one month (Art. 12(3))."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, description: "{law, kind, ref, identifierKind, identifier (only its last four characters are kept), receivedAt (RFC 3339), note, verified: {method, by, note, at}}" } } }
+      responses:
+        "201":
+          description: "The request, with its clock."
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: "Not one that can be done: a kind the law does not have, an identifier kind not listed, a time not RFC 3339, a closed request." }
+        "403": { description: "Not an admin, or not licensed (the gdpr or dpdp feature)." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/privacy/rights/{id}:
+    get:
+      tags: [dpdp]
+      summary: "One request: its clock, verification, the actions taken for it, its outcome."
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: "The request."
+          content: { application/json: { schema: { type: object } } }
+        "404": { description: "No such request." }
+        "403": { description: "Not an admin, or not licensed (the gdpr or dpdp feature)." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/privacy/rights/{id}/verify:
+    post:
+      tags: [dpdp]
+      summary: "Record how the person was verified (signed-in, code, document, other with a note). Until then nothing runs for the request."
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, description: "{method, by, note, at}" } } }
+      responses:
+        "200":
+          description: "The request."
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: "Not one that can be done: a kind the law does not have, an identifier kind not listed, a time not RFC 3339, a closed request." }
+        "404": { description: "No such request." }
+        "403": { description: "Not an admin, or not licensed (the gdpr or dpdp feature)." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/privacy/rights/{id}/extend:
+    post:
+      tags: [dpdp]
+      summary: "Extend a GDPR request by one or two further months, once, before its month is up (Art. 12(3)). The DPDP Act has no extension."
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, description: "{months: 1 or 2, reason}" } } }
+      responses:
+        "200":
+          description: "The request."
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: "Not one that can be done: a kind the law does not have, an identifier kind not listed, a time not RFC 3339, a closed request." }
+        "404": { description: "No such request." }
+        "403": { description: "Not an admin, or not licensed (the gdpr or dpdp feature)." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/privacy/rights/{id}/close:
+    post:
+      tags: [dpdp]
+      summary: "Close a request with its outcome (done, refused, withdrawn) and what was answered; done needs the person verified."
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, description: "{outcome, note}" } } }
+      responses:
+        "200":
+          description: "The request."
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: "Not one that can be done: a kind the law does not have, an identifier kind not listed, a time not RFC 3339, a closed request." }
+        "404": { description: "No such request." }
+        "403": { description: "Not an admin, or not licensed (the gdpr or dpdp feature)." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/privacy/rights/period:
+    put:
+      tags: [dpdp]
+      summary: "The DPDP Act's period for new requests, in days (1 to 90)."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, description: "{days}" } } }
+      responses:
+        "200":
+          description: "The settings."
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: "Not one that can be done: a kind the law does not have, an identifier kind not listed, a time not RFC 3339, a closed request." }
+        "403": { description: "Not an admin, or not licensed (the gdpr or dpdp feature)." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/privacy/rights/notify:
+    put:
+      tags: [dpdp]
+      summary: "Where the warnings go (7 days before a deadline and when it passes, each once, signed in X-FoxByte-Signature); answers the key, once."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, description: "{url}" } } }
+      responses:
+        "200":
+          description: "{url, secret}."
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: "Not one that can be done: a kind the law does not have, an identifier kind not listed, a time not RFC 3339, a closed request." }
+        "403": { description: "Not an admin, or not licensed (the gdpr or dpdp feature)." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    delete:
+      tags: [dpdp]
+      summary: "Stop the warnings to the webhook; the console and fox check still show them."
+      responses:
+        "200":
+          description: "{off: true}."
+          content: { application/json: { schema: { type: object } } }
+        "403": { description: "Not an admin, or not licensed (the gdpr or dpdp feature)." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/privacy/intake-keys:
+    get:
+      tags: [dpdp]
+      summary: "The intake keys (rqk_), without their secrets."
+      responses:
+        "200":
+          description: "{keys}."
+          content: { application/json: { schema: { type: object } } }
+        "403": { description: "Not an admin, or not licensed (the gdpr or dpdp feature)." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [dpdp]
+      summary: "Make an intake key for the customer's application: it files rights requests and reads the status of those it filed, and nothing else. The secret is shown once."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, description: "{name}" } } }
+      responses:
+        "201":
+          description: "{key, secret}."
+          content: { application/json: { schema: { type: object } } }
+        "403": { description: "Not an admin, or not licensed (the gdpr or dpdp feature)." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/privacy/intake-keys/{id}:
+    delete:
+      tags: [dpdp]
+      summary: "Revoke an intake key."
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: "{revoked: true}."
+          content: { application/json: { schema: { type: object } } }
+        "404": { description: "No such intake key." }
+        "403": { description: "Not an admin, or not licensed (the gdpr or dpdp feature)." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/intake/rights:
+    post:
+      tags: [dpdp]
+      summary: "The customer's application files a person's rights request, with an intake key (Authorization: Bearer rqk_…) and no other credential."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, description: "{law, kind, ref, identifierKind, identifier (only its last four characters are kept), receivedAt (RFC 3339), note, verified: {method, by, note, at}}" } } }
+      responses:
+        "201":
+          description: "{id, law, kind, ref, identifierKind, identifierLast4, receivedAt, dueAt, verified, state, clock, outcome}."
+          content: { application/json: { schema: { type: object } } }
+        "400": { description: "Not one that can be done: a kind the law does not have, an identifier kind not listed, a time not RFC 3339, a closed request." }
+        "403": { description: "Not licensed (the gdpr or dpdp feature)." }
+        "401": { description: "Not an intake key." }
+    get:
+      tags: [dpdp]
+      summary: "The requests this intake key filed, with their state and clock."
+      responses:
+        "200":
+          description: "{requests}."
+          content: { application/json: { schema: { type: object } } }
+        "401": { description: "Not an intake key." }
+
+  /api/intake/rights/{id}:
+    get:
+      tags: [dpdp]
+      summary: "One request this intake key filed."
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: "The request's state and clock."
+          content: { application/json: { schema: { type: object } } }
+        "404": { description: "No such request filed by this key." }
+        "401": { description: "Not an intake key." }
+
   /api/privacy/security:
     get:
       tags: [dpdp]

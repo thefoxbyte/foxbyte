@@ -41,7 +41,7 @@ func erasureCmd(args []string) {
 	// The host's exports folder, as a host listed it for the VM (F4 step 5):
 	// kept for every request to read, and taken out of the arguments.
 	args = takeHostExports(args)
-	ps := positionals(args, "--decided", "--note", "--event", "--table", "--branch", "--reason", "--ground")
+	ps := positionals(args, "--decided", "--note", "--event", "--table", "--branch", "--reason", "--ground", "--request")
 	onBranch := optValue(args, "--branch")
 	if onBranch == "main" {
 		onBranch = ""
@@ -76,8 +76,14 @@ func erasureCmd(args []string) {
 		values := readErasureValues("The values the person is known by")
 		s := openStore()
 		defer s.Close()
-		v, err := branch.NewErasureWithGround(s, values, events, optValue(args, "--note"), optValue(args, "--ground"), cliActor())
+		var v branch.ErasureView
+		note, err := branch.ForRights(s, rightsFlag(args), "erasure", values, cliActor(), func() (string, string, error) {
+			var err error
+			v, err = branch.NewErasureWithGround(s, values, events, optValue(args, "--note"), optValue(args, "--ground"), cliActor())
+			return strconv.FormatInt(v.ID, 10), fmt.Sprintf("erasure request #%d planned: %s", v.ID, v.Plan.Summary()), err
+		})
 		must(err)
+		rightsNote(note)
 		s.Audit(auth.EvErasurePlanned, cliActor(), v.Branch, "", fmt.Sprintf("request #%d: %s", v.ID, v.Plan.Summary()))
 		printErasureOr(args, v)
 		if !hasFlag(args, "--json") {
@@ -250,7 +256,7 @@ func erasureCmd(args []string) {
 		printEvidence(os.Stdout, ev)
 	default:
 		fmt.Fprintf(os.Stderr, `usage:
-  %[1]s dpdp erase new [--note "…"] [--event account_closed=YYYY-MM-DD] [--ground 17a…17f]   make a request, and show its plan
+  %[1]s dpdp erase new [--note "…"] [--event account_closed=YYYY-MM-DD] [--ground 17a…17f] [--request <id>]   make a request, and show its plan
         (--ground: the GDPR's Article 17(1) ground, asked of an install that follows it)
   %[1]s dpdp erase plan <request>                                      plan it again
   %[1]s dpdp erase apply <request> [--yes]                             apply it to main and every branch

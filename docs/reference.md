@@ -791,6 +791,13 @@ fox privacy breach [list] | show <id> | update <id> --authority-told now | close
 fox privacy breach reads <id>             # who read its tables (the audit log)
 fox privacy breach draft <id> [--for dpdp-board]   # the notices each law asks for, drafted from the entry; nothing is sent
 fox privacy breach notify https://…       # warnings at 24 hours left and at the deadline, signed
+fox privacy request file --kind grievance --identifier mobile:+91… [--law gdpr] [--ref "…"] [--verified code]   # the rights-request register (A2)
+fox privacy request [list] [--open] | show <id> | kinds | verify <id> --method code | close <id> --outcome done --note "…"
+fox privacy request extend <id> --months 2 --reason "…"   # the GDPR's month only (Art. 12(3)); the DPDP Act has no extension
+fox privacy request period 60             # the DPDP Act's period for new requests, at most 90 (Rule 14(3))
+fox privacy request notify https://…      # warnings seven days before a deadline and when it passes, signed
+fox privacy request intake create <name> --account <admin>   # an rqk_ key: files requests at /api/intake/rights, nothing else
+fox dpdp erase new --request <id>          # also privacy access, restrict, rectify: refused unless the request is verified and the same person's
 fox privacy security                      # the GDPR's Article 32 view of the safeguards evidence
 ```
 

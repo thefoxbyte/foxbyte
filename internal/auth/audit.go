@@ -309,6 +309,19 @@ const (
 	EvBreachEdit  = "breach.updated"
 	EvBreachWarn  = "breach.warned"
 	EvBreachClose = "breach.closed"
+	// The rights-request register (review follow-up A2): a request filed (by
+	// an admin or an intake key), the person's verification recorded, an
+	// action taken for it, its deadline extended (GDPR Art. 12(3)), a warning
+	// sent, closed with its outcome; an intake key made or revoked. The
+	// identifier's kind and last four characters, never a value.
+	EvRightsFile    = "rights.filed"
+	EvRightsVerify  = "rights.verified"
+	EvRightsLink    = "rights.acted"
+	EvRightsExtend  = "rights.extended"
+	EvRightsWarn    = "rights.warned"
+	EvRightsClose   = "rights.closed"
+	EvIntakeKey     = "rights.intake_key"
+	EvIntakeRefused = "rights.intake_refused"
 	// Access review campaigns (point 4.9): started, a line decided (and what
 	// revoking it did), signed off with its digest; an account disabled by
 	// one, or enabled again.

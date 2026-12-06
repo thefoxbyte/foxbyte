@@ -441,6 +441,14 @@ func handleAdmitted(client net.Conn, t *ticket) {
 			sendError(client, "28P01", "this is a realtime key: it subscribes to the change feed and cannot run SQL — use a key_ key as the password")
 			return
 		}
+		// An intake key files a person's rights request and nothing else
+		// (auth/intakekey.go): it has no scope, so without this it would open
+		// SQL as the admin who made it.
+		if kind == auth.KindIntake {
+			authStore.GatewayRefused(auth.EvGatewayRefused, u.Email, params["database"], remoteHost(client), "intake key at the gateway")
+			sendError(client, "28P01", "this is an intake key: it files rights requests and cannot run SQL — use a key_ key as the password")
+			return
+		}
 		// Counted only once the key is known to be real, so nobody can use up
 		// a key's allowance without holding the key.
 		if !t.admitKey(key) {

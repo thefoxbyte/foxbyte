@@ -70,6 +70,8 @@ func registerErasure(mux *http.ServeMux, store *auth.Store) {
 		Branch string                `json:"branch"`
 		// Ground is the GDPR's Article 17(1) ground (point 16.4).
 		Ground string `json:"ground"`
+		// Request is a rights request this erasure is for (review A2); 0 for none.
+		Request int64 `json:"request"`
 	}
 	body := func(w http.ResponseWriter, r *http.Request) (valuesBody, bool) {
 		var b valuesBody
@@ -184,7 +186,12 @@ func registerErasure(mux *http.ServeMux, store *auth.Store) {
 			return
 		}
 		u, _ := auth.UserFrom(r.Context())
-		v, err := branch.NewErasureWithGround(store, b.Values, b.Events, b.Note, b.Ground, u.Email)
+		var v branch.ErasureView
+		_, err := branch.ForRights(store, b.Request, "erasure", b.Values, u.Email, func() (string, string, error) {
+			var err error
+			v, err = branch.NewErasureWithGround(store, b.Values, b.Events, b.Note, b.Ground, u.Email)
+			return strconv.FormatInt(v.ID, 10), fmt.Sprintf("erasure request #%d planned: %s", v.ID, v.Plan.Summary()), err
+		})
 		if err != nil {
 			fail(w, err)
 			return

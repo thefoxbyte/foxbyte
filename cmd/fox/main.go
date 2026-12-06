@@ -189,6 +189,11 @@ Stack:
                        The breach register: each law's clocks (GDPR Art. 33-34, DPDP Rule 7), who
                        read the places (the audit log), the notices drafted (sent by you), warnings
                        to a signed webhook
+  privacy request file|list|show|kinds|verify|extend|close|period|notify|intake …
+                       The rights-request register: each request's deadline (DPDP Rule 14(3),
+                       GDPR Art. 12(3)), who verified the person and how, the actions run for it
+                       (--request <id> on erase, access, rectify, restrict), its outcome; intake
+                       keys for your application (Enterprise)
   privacy security     The GDPR's Article 32 view of the safeguards evidence
   app [list|show <name>] [--json]
                        The applications that may say which of their users a transaction

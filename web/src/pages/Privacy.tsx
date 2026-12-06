@@ -62,6 +62,7 @@ export default function Privacy() {
   const [branch, setBranch] = useState('main')
   const [values, setValues] = useState('')
   const [note, setNote] = useState('')
+  const [rq, setRq] = useState('') // a rights request's number (review A2)
   const [got, setGot] = useState<AccessExport | null>(null)
   const [err, setErr] = useState('')
   const [msg, setMsg] = useState('')
@@ -97,7 +98,7 @@ export default function Privacy() {
       return m ? { category: m[1], value: m[2].trim() } : { category: '', value: l }
     })
     setBusy(true); setErr(''); setMsg(''); setGot(null)
-    try { setGot(await accessRequest(branch, vals, note.trim())); setValues('') } catch (x) { setErr((x as Error).message) } finally { setBusy(false) }
+    try { setGot(rq ? await accessRequest(branch, vals, note.trim(), Number(rq)) : await accessRequest(branch, vals, note.trim())); setValues('') } catch (x) { setErr((x as Error).message) } finally { setBusy(false) }
   }
   const options = branches.length ? branches : ([{ name: 'main' }] as Branch[])
 
@@ -176,6 +177,7 @@ export default function Privacy() {
                 {options.map(b => <option key={b.name} value={b.name}>{b.name}</option>)}
               </select></label>
               <label className="field" style={{ flex: 1, minWidth: 200 }}>Note (optional)<input aria-label="Access note" placeholder="ticket 4711" value={note} onChange={e => setNote(e.target.value)} /></label>
+              <label className="field">For rights request # (optional)<input aria-label="Rights request for the access" inputMode="numeric" value={rq} onChange={e => setRq(e.target.value.replace(/\D/g, ''))} placeholder="the register's number" /></label>
             </div>
             <label className="field">The values the person is known by, one a line (category:value, or the value)
               <textarea aria-label="Values" rows={3} placeholder={'email:asha@example.in\nphone:+91 98765 43210'} value={values} onChange={e => setValues(e.target.value)} />

@@ -51,6 +51,7 @@ export const APP_NAV: NavSection[] = [
       { to: '/dpdp-inventory', label: 'DPDP inventory', icon: I.IconPersonalData },
       { to: '/privacy', label: 'Privacy', icon: I.IconPersonalData },
       { to: '/breaches', label: 'Breaches', icon: I.IconPolicies },
+      { to: '/rights-requests', label: 'Rights requests', icon: I.IconPersonalData },
       { to: '/erasure-requests', label: 'Erasure requests', icon: I.IconPersonalData },
       { to: '/retention', label: 'Retention', icon: I.IconPersonalData },
       { to: '/safeguards', label: 'Safeguards evidence', icon: I.IconPolicies },

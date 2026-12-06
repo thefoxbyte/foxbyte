@@ -96,6 +96,7 @@ func checks() []check {
 		one("personal data", checkPersonalData),
 		one("DPDP inventory", checkDPDP),
 		{"breaches", checkBreaches},
+		{"rights requests", checkRights},
 		{"access review", checkCampaigns},
 		one("Branch age", checkBranchAge),
 		group("audit log", checkAuditLogLines),
@@ -1171,4 +1172,50 @@ func checkCampaigns() []checkLine {
 			fmt.Sprintf("%s access campaign show %d", brand.CLI, c.ID)))
 	}
 	return out
+}
+
+// checkRights says how the open rights requests stand (review A2): one past
+// its deadline is a failure; one due within seven days, a warning.
+func checkRights() []checkLine {
+	st := openStore()
+	defer st.Close()
+	vs, err := branch.RightsRequests(st, "")
+	if err != nil {
+		return []checkLine{warn("rights requests", "could not be read: "+err.Error(), "")}
+	}
+	var late, soon []string
+	open, unverified := 0, 0
+	var next *branch.RightsView
+	for i, v := range vs {
+		if v.State != "open" {
+			continue
+		}
+		open++
+		if v.VerifiedAt == nil {
+			unverified++
+		}
+		switch v.Clock.State {
+		case "late":
+			late = append(late, fmt.Sprintf("#%d %s (%s), %s", v.ID, v.Kind, v.LawName, v.Clock.Left))
+		case "soon":
+			soon = append(soon, fmt.Sprintf("#%d %s (%s), %s", v.ID, v.Kind, v.LawName, v.Clock.Left))
+		}
+		if next == nil || v.DueAt.Before(next.DueAt) {
+			next = &vs[i]
+		}
+	}
+	fix := brand.CLI + " privacy request list --open"
+	tail := ""
+	if unverified > 0 {
+		tail = fmt.Sprintf("; %d not verified yet", unverified)
+	}
+	switch {
+	case len(late) > 0:
+		return []checkLine{fail("rights requests", "past the deadline: "+strings.Join(late, "; ")+tail, fix)}
+	case len(soon) > 0:
+		return []checkLine{warn("rights requests", "due within 7 days: "+strings.Join(soon, "; ")+tail, fix)}
+	case open > 0:
+		return []checkLine{ok("rights requests", fmt.Sprintf("%d open, the next due %s (#%d, %s)%s", open, next.DueAt.Format("2006-01-02"), next.ID, next.Clock.Left, tail))}
+	}
+	return []checkLine{ok("rights requests", "none open")}
 }
