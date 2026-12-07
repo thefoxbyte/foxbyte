@@ -118,6 +118,9 @@ func VerifyVaultRestore(st *auth.Store, by string, logf func(string, ...any)) (V
 	if err := requireVaultDB(); err != nil {
 		return c, err
 	}
+	if err := vaultEnsureArchive(); err != nil { // the folder it pulls from
+		return c, err
+	}
 	cfg, err := LoadVaultConfig()
 	if err != nil {
 		return c, err
@@ -261,7 +264,7 @@ func vaultCheckPull(t Target, cfg *VaultConfig) error {
 	src := strings.TrimPrefix(VaultBackupRoot(t), "s3://")
 	if out, err := captureCombined("docker", "run", "--rm", "--label", managedLabel, "--network", network,
 		"--env-file", vaultMCEnvFile(), "-v", vaultCheckScratch+":/scratch",
-		"--entrypoint", "sh", mcImage(), "-c", "mkdir -p /scratch/wal-g && mc mirror --quiet t/"+src+" /scratch/wal-g"); err != nil {
+		"--entrypoint", "sh", mcImage(), "-c", "mkdir -p /scratch/wal-g && "+vaultMirrorScript(src, "t/"+src, "/scratch/wal-g", false)); err != nil {
 		return fmt.Errorf("%w: %s", err, lastLines(out, 2))
 	}
 	if out, err := captureCombined("docker", "run", "--rm", "--label", managedLabel, "--network", "none",

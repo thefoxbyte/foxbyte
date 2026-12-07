@@ -2,9 +2,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  deleteVaultOrphans, getVault, getVaultGrants, getVaultKinds, getVaultLog, getVaultMine, getVaultOrphans, grantVault, revokeVaultGrant,
-  vaultDelete, vaultDetokenise, vaultFind, vaultRotate, vaultTokenise, vaultUpdate,
-  type VaultGrant, type VaultKind, type VaultLogEntry, type VaultMine, type VaultOrphan, type VaultState,
+  deleteVaultOrphans, getVault, getVaultBackups, getVaultGrants, getVaultKinds, getVaultLog, getVaultMine, getVaultOrphans, getVaultRestore,
+  grantVault, revokeVaultGrant, vaultDelete, vaultDetokenise, vaultFind, vaultRotate, vaultTokenise, vaultUpdate, verifyVaultRestore,
+  type VaultBackups, type VaultGrant, type VaultKind, type VaultLogEntry, type VaultMine, type VaultOrphan, type VaultRestoreCheck, type VaultRestoreState, type VaultState,
 } from '../api'
 import { useConfirm } from '../confirm'
 import { useFeatures, why } from '../features'
@@ -255,6 +255,8 @@ export default function Vault() {
       {mine?.set_up && readKinds.length > 0 && <ReadBack kinds={readKinds} onDone={load} onErr={setErr} />}
       {admin && st?.set_up && kinds.length > 0 && <Change kinds={kinds.map(k => k.name)} onDone={load} onErr={setErr} />}
 
+      {admin && st?.set_up && <Backups />}
+
       {admin && st?.set_up && (
         <>
           <h2 style={{ marginTop: 18 }}>Access log</h2>
@@ -283,6 +285,155 @@ export default function Vault() {
         </>
       )}
     </div>
+  )
+}
+
+// ago says how long ago a time was, coarsely: "40s", "12m", "3h", "2d".
+export function ago(at: string | undefined, now = Date.now()): string {
+  if (!at) return ''
+  const s = Math.max(0, Math.round((now - new Date(at).getTime()) / 1000))
+  if (s < 90) return `${s}s`
+  if (s < 90 * 60) return `${Math.round(s / 60)}m`
+  if (s < 36 * 3600) return `${Math.round(s / 3600)}h`
+  return `${Math.round(s / 86400)}d`
+}
+
+// What each rehearsal step failing means (the CLI's words, vaultrestore.go).
+const STEP_WORDS: Record<string, string> = {
+  probe: 'storing the probe value', archived: 'archiving its WAL', copied: 'copying the archive to the bucket',
+  pulled: 'reading the archive back', restored: 'restoring it', opened: 'opening it with the keys', matched: 'reading the probe back',
+}
+
+// A rehearsal starts containers of its own, and a browser on the same
+// machine as the engine (Chromium, on Linux) drops whatever request it has in
+// flight when they change the host's network: Verify now's own, often. The
+// rehearsal goes on all the same and records how it went, so that record is
+// read back until it is a newer one than the page had before the click.
+export const rehearsalPoll = { pause: 3000, tries: 120 } // up to 6 minutes
+
+export async function awaitRehearsal(before: string | undefined, read = getVaultRestore): Promise<VaultRestoreCheck | undefined> {
+  for (let i = 0; i < rehearsalPoll.tries; i++) {
+    await new Promise(res => setTimeout(res, rehearsalPoll.pause))
+    try {
+      const s = await read()
+      if (s.last && s.last.at !== before) return s.last
+    } catch { /* dropped too, or not answered yet: read again */ }
+  }
+  return undefined
+}
+
+// Backups and standby (review B1): the vault database backed up off the
+// machine, its restore rehearsed with the keys, its standby, and the keys'
+// own copy. Taking a backup, the standby and failovers stay the operator's,
+// at the command line; a rehearsal can be asked for here.
+function Backups() {
+  const [b, setB] = useState<VaultBackups | null>(null)
+  const [r, setR] = useState<VaultRestoreState | null>(null)
+  const [err, setErr] = useState('')
+  const [note, setNote] = useState('')
+  const [verifying, setVerifying] = useState(false)
+  const load = useCallback(async () => {
+    try {
+      const [bb, rr] = await Promise.all([getVaultBackups(), getVaultRestore()])
+      setB(bb); setR(rr)
+    } catch (e) { setErr((e as Error).message) }
+  }, [])
+  useEffect(() => { load() }, [load])
+  const verify = async () => {
+    setErr(''); setNote(''); setVerifying(true)
+    try {
+      const before = (r ?? await getVaultRestore().catch(() => null))?.last?.at
+      let c: VaultRestoreCheck | undefined
+      try {
+        c = await verifyVaultRestore()
+      } catch (e) {
+        if (!(e instanceof TypeError)) throw e // the engine's answer, not a dropped request
+        c = await awaitRehearsal(before)
+        if (!c) throw new Error('The connection dropped while the restore was rehearsed, and no result came within 6 minutes: Refresh reads it once it is recorded.')
+      }
+      setNote(c.ok
+        ? `The vault restores: base backup ${c.base_backup} restored from the bucket, opened with ${c.keys}, the probe read back (${c.seconds}s).`
+        : `The rehearsal failed at ${STEP_WORDS[c.step] ?? c.step}: ${c.error ?? ''}`)
+      await load()
+    } catch (e) { setErr((e as Error).message) }
+    finally { setVerifying(false) }
+  }
+  const st = b?.status
+  const sb = b?.standby
+  const tok = b?.token
+  const last = r?.last
+  return (
+    <>
+      <h2 style={{ marginTop: 18 }}>Backups and standby</h2>
+      <p className="muted" style={{ marginTop: -4, fontSize: 13 }}>
+        A backup of the vault is ciphertext: it restores only with the keys it was made under, so the restore is rehearsed with them.
+      </p>
+      {err && <div className="err" data-testid="vault-backups-err">{err}</div>}
+      {note && <p data-testid="vault-verify-note" style={{ color: last && !last.ok ? WARN : undefined }}>{note}</p>}
+      {st && (
+        <div className="panel" data-testid="vault-backups">
+          <p style={{ margin: 0 }}>
+            <b>Backed up: {st.backed_up ? 'yes' : <span style={{ color: WARN }}>no</span>}</b>
+            {' · '}to <code>{st.root}</code>{st.own_target ? ' (the vault\'s own target)' : ' (main\'s target)'}{st.encrypted ? ', encrypted' : ''}
+          </p>
+          <p style={{ margin: '6px 0 0', fontSize: 13 }}>
+            {st.newest ? <>Newest base backup <code>{st.newest.name}</code>, {ago(st.newest.finished)} ago</> : 'No base backup yet'}
+            {st.last_mirror && <> · WAL copied to the bucket {ago(st.last_mirror)} ago</>}
+            {' · '}{(b?.backups ?? []).length} in the bucket
+          </p>
+          {(st.problems ?? []).length > 0 && (
+            <ul style={{ margin: '6px 0 0', color: WARN, fontSize: 13 }}>{(st.problems ?? []).map(p => <li key={p}>{p}</li>)}</ul>
+          )}
+          {b?.backups_error && <p style={{ margin: '6px 0 0', color: WARN, fontSize: 13 }}>The bucket could not be listed: {b.backups_error}</p>}
+        </div>
+      )}
+      {r && (
+        <div className="panel" style={{ marginTop: 10 }} data-testid="vault-restore">
+          <p style={{ margin: 0 }}>
+            <b>Restore: {r.proven ? 'proven' : <span style={{ color: WARN }}>not proven</span>}</b>
+            {last && (last.ok
+              ? <> · base backup <code>{last.base_backup}</code> restored {ago(last.at)} ago, opened with {last.keys}, in {last.seconds}s</>
+              : <> · the last rehearsal, {ago(last.at)} ago, <span style={{ color: WARN }}>failed at {STEP_WORDS[last.step] ?? last.step}</span>{last.error && <>: {last.error}</>}</>)}
+          </p>
+          {r.advice && <p className="muted" style={{ margin: '6px 0 0', fontSize: 13 }}>{r.advice}</p>}
+          <div className="row" style={{ marginTop: 8 }}>
+            <button className="ghost" onClick={verify} disabled={verifying} data-testid="vault-verify">
+              {verifying ? 'Rehearsing the restore…' : 'Verify now'}
+            </button>
+            {verifying && <span className="muted" style={{ fontSize: 13 }}>Restoring a copy from the bucket: seconds to minutes.</span>}
+          </div>
+        </div>
+      )}
+      {sb && (
+        <div className="panel" style={{ marginTop: 10 }} data-testid="vault-standby">
+          {!sb.configured
+            ? <p style={{ margin: 0 }}><b>Standby: <span style={{ color: WARN }}>none</span></b> · <code>fox vault standby enable</code>, or <code>fox ha enable</code> with main&rsquo;s</p>
+            : sb.mode === 'shipping'
+              ? <p style={{ margin: 0 }}><b>This machine&rsquo;s vault is a standby</b>, replaying the primary&rsquo;s archive from <code>{sb.addr}</code>
+                {sb.segments_behind !== undefined && sb.segments_behind >= 0 && <>, {sb.segments_behind} segment(s) behind</>}</p>
+              : <p style={{ margin: 0 }}>
+                <b>Standby at {sb.addr}: {sb.healthy ? 'streaming' : <span style={{ color: WARN }}>{sb.running ? 'not streaming' : 'not running'}</span>}</b>
+                {sb.lag_bytes >= 0 && <> · {sb.lag_bytes} bytes behind</>}
+              </p>}
+          {sb.configured && !sb.healthy && sb.problem && <p style={{ margin: '6px 0 0', color: WARN, fontSize: 13 }}>{sb.problem}</p>}
+          {sb.last_failover && (
+            <p className="muted" style={{ margin: '6px 0 0', fontSize: 13 }}>
+              Last failover {new Date(sb.last_failover.at).toLocaleString()}, from {sb.last_failover.from} to {sb.last_failover.to}
+            </p>
+          )}
+        </div>
+      )}
+      {tok?.software && (
+        <div className="panel" style={{ marginTop: 10 }} data-testid="vault-token-export">
+          <p style={{ margin: 0 }}>
+            <b>The keys&rsquo; copy: {tok.exported && tok.current
+              ? <>exported {tok.exported_at && new Date(tok.exported_at).toLocaleDateString()}, as the token is now</>
+              : <span style={{ color: WARN }}>{tok.exported ? 'out of date' : 'none'}</span>}</b>
+          </p>
+          {tok.advice && <p className="muted" style={{ margin: '6px 0 0', fontSize: 13 }}>{tok.advice}</p>}
+        </div>
+      )}
+    </>
   )
 }
 

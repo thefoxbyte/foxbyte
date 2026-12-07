@@ -1,8 +1,16 @@
 # The vault made production-ready: backups, a restore rehearsed, a standby (review follow-up B1)
 
-Status: proposed (7 December 2026). The build follows once this is agreed, on
-one branch with one PR, with the full suites run before it. Everything here is
-Enterprise, behind the `vault` feature, like the vault itself.
+Status: built (7 December 2026), on `feat/vault-backup`, as designed here
+except where marked "as built". Proposed and agreed the same day. Everything
+here is Enterprise, behind the `vault` feature, like the vault itself. Found
+while building: the archive goes to a folder per vault database, named by its
+system identifier, because a vault set up again with the same target mixed
+its archive with the earlier one's and a rehearsal restored the old database;
+`mc mirror` exits 0 with the bucket down, so every copy is checked (the
+bucket looked at first, `mc diff` after); and a container made every minute
+for the copy made a browser on the same machine (Chromium, on Linux) drop
+its requests in flight, so the uploader stays up and each copy is a
+`docker exec` in it.
 
 ## 1. What is asked
 
@@ -73,9 +81,18 @@ reach the bucket ever joins that network.
   (`WALG_FILE_PREFIX`), encrypted with libsodium under main's backup key when
   main's target is encrypted.
 - **Outside the network:** a short-lived **uploader** container on `dbnet`
-  - mounts the staging volume read-only;
+  (as built: one long-lived uploader, `fox-vault-uploader`, idle between
+  copies, each copy a `docker exec` in it. A container made and removed
+  every minute changes the host's network interfaces each time, and
+  Chromium on the same Linux machine drops every request in flight when
+  they change: the console's own tests met it. The keys go in with each
+  copy, so the container itself holds none.)
+  - mounts the staging volume read-only (writable only on a second-machine
+    standby, whose uploader fills it from the bucket);
   - holds the bucket's keys, which never enter `fox-vault-db`;
-  - mirrors the staging volume to `<target root>/vault/`.
+  - mirrors the staging volume to `<target root>/vault/<system identifier>/`
+    (as built: one folder per vault database, so a vault set up again with
+    the same target never mixes its archive with the earlier one's).
 - **Who holds what:**
   - The vault database holds no bucket credentials.
   - The uploader cannot reach the vault database.

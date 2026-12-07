@@ -729,6 +729,17 @@ fox vault evidence --kind aadhaar  # UIDAI's rules, one by one: checked, built i
 fox vault evidence --kind aadhaar --json --entries > evidence.json   # for the auditor
 fox vault declare --kind aadhaar   # what you declare (the HSM's certificate, hosting…); then:
 fox vault declare --kind aadhaar hsm-certificate "Thales Luna 7, CMVP #4321"
+fox vault backup [status]          # backed up off the machine? the newest base backup, WAL copied, what is wrong
+fox vault backup now | list        # a base backup now; the base backups in the bucket
+fox vault backup verify [--last]   # restore into a throwaway copy, read a probe back with the keys
+fox vault backup target set s3://bucket/prefix --endpoint … --access-key …   # a target of its own (else main's)
+fox vault token export --out vault-token.fvt   # the software token, sealed under a passphrase (stdin)
+fox vault token import vault-token.fvt [--replace]   # and: fox vault token status
+fox vault standby enable           # a standby on this machine, streaming (fox ha enable makes it too)
+fox vault standby status | disable
+fox vault standby token            # on the primary: for a standby on a second machine, fed from the bucket
+fox vault standby join <token>     # on that machine; then fox vault token import (or its HSM)
+fox vault failover --yes           # the standby promoted in the database's place (fox ha failover does it too)
 ```
 
 Values are encrypted inside an HSM and never leave it in the clear; a reference
@@ -749,6 +760,21 @@ what you declare; a declaration is shown as yours, never as checked, and it
 runs no scan: each branch is read from its latest Aadhaar exposure report.
 Finding one person's data for an access or erasure request is
 [`fox subject find`](data-subject-requests.md).
+
+The vault database is backed up as main is, to main's target under
+`vault/<its system identifier>/` (a vault set up again gets a folder of its own),
+without its network ever reaching the bucket: wal-g writes to a staging volume
+inside, and an uploader outside (`fox-vault-uploader`, a container that stays
+up and holds no keys) copies it every minute. Up to about two minutes
+of vault writes can be lost with the machine. A backup is ciphertext: a restore
+needs the keys, so `fox vault backup verify` (on `FOX_RESTORE_CHECK_INTERVAL`,
+weekly by default, and on demand) restores the bucket's copy and reads a probe
+back through a vault service holding them. With FoxByte's software token, keep
+the exported token file and its passphrase off the machine and out of the
+bucket: lose both and the backups cannot be read. A standby on a second machine
+needs the bucket (a target elsewhere, not the local object store) and lags by
+about three minutes. An install upgraded with a vault restarts its vault
+database once, on its next start, to take the archive settings.
 
 **The DPDP inventory** (setting it is Enterprise)
 

@@ -23,15 +23,36 @@ vi.mock('../api', async () => {
     vaultDelete: vi.fn(),
     vaultUpdate: vi.fn(),
     getStatus: vi.fn(),
+    getVaultBackups: vi.fn(),
+    getVaultRestore: vi.fn(),
+    verifyVaultRestore: vi.fn(),
   }
 })
 
 import {
   deleteVaultOrphans, getStatus, getVault, getVaultGrants, getVaultKinds, getVaultLog, getVaultMine, getVaultOrphans, grantVault, revokeVaultGrant,
   vaultDelete, vaultDetokenise, vaultFind, vaultRotate, vaultTokenise, vaultUpdate, type Status, type VaultGrant, type VaultKind, type VaultMine, type VaultState,
+  getVaultBackups, getVaultRestore, verifyVaultRestore, type VaultBackups, type VaultRestoreState,
 } from '../api'
 import { ConfirmProvider } from '../confirm'
-import Vault, { masked } from './Vault'
+import Vault, { ago, awaitRehearsal, masked, rehearsalPoll } from './Vault'
+
+const minsAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString()
+const backups = (over: Partial<VaultBackups> = {}): VaultBackups => ({
+  status: {
+    target: 'local object store', own_target: false, root: 's3://wal-archive/vault/7581234567890123456', encrypted: false,
+    newest: { name: 'base_000000010000000000000006', finished: minsAgo(120) }, interval: '24h', retain: 7, last_mirror: minsAgo(1),
+    archiver: { failing: false }, database_running: true, backed_up: true, problems: [], mirror_within: '5m',
+  },
+  backups: [{ name: 'base_000000010000000000000006', finished: minsAgo(120) }],
+  standby: { configured: true, mode: 'local', addr: '172.29.213.4', running: true, streaming: true, lag_bytes: 0, healthy: true },
+  token: { software: true, exported: true, exported_at: '2026-12-07T08:00:00Z', current: true, fingerprint: 'bc2a47a12f89a62c' },
+  ...over,
+})
+const proven: VaultRestoreState = {
+  proven: true,
+  last: { at: minsAgo(30), ok: true, step: 'matched', base_backup: 'base_000000010000000000000006', seconds: 4, keys: 'the software token bc2a47a12f89a62c' },
+}
 
 const status = (features: string[], edition: 'standard' | 'enterprise' = 'enterprise') =>
   ({ edition, features }) as unknown as Status
@@ -84,8 +105,111 @@ describe('Vault page', () => {
     vi.mocked(getVaultLog).mockResolvedValue({ entries: [] })
     vi.mocked(getVaultOrphans).mockReset().mockResolvedValue([])
     vi.mocked(getStatus).mockResolvedValue(status(['vault']))
+    vi.mocked(getVaultBackups).mockReset().mockResolvedValue(backups())
+    vi.mocked(getVaultRestore).mockReset().mockResolvedValue(proven)
+    vi.mocked(verifyVaultRestore).mockReset()
   })
   afterEach(cleanup)
+
+  it('an admin sees the backups, the restore proven, the standby and the keys\' copy', async () => {
+    vi.mocked(getVault).mockResolvedValue(setUp)
+    page()
+    const b = await screen.findByTestId('vault-backups')
+    expect(b.textContent).toContain('Backed up: yes')
+    expect(b.textContent).toContain('s3://wal-archive/vault/7581234567890123456')
+    expect(b.textContent).toContain('base_000000010000000000000006, 2h ago')
+    expect(b.textContent).toContain('WAL copied to the bucket 60s ago')
+    expect(screen.getByTestId('vault-restore').textContent).toMatch(/Restore: proven · base backup base_0+10+6 restored 30m ago, opened with the software token bc2a47a12f89a62c, in 4s/)
+    expect(screen.getByTestId('vault-standby').textContent).toContain('Standby at 172.29.213.4: streaming · 0 bytes behind')
+    expect(screen.getByTestId('vault-token-export').textContent).toContain('as the token is now')
+  })
+
+  it('says what is wrong: no backup, a rehearsal failed at a step, no standby, the keys not exported', async () => {
+    vi.mocked(getVault).mockResolvedValue(setUp)
+    const b = backups()
+    vi.mocked(getVaultBackups).mockResolvedValue({
+      ...b,
+      status: { ...b.status, backed_up: false, newest: undefined, problems: ['no base backup of the vault yet: fox vault backup now'] },
+      backups: [],
+      standby: { configured: false, running: false, streaming: false, lag_bytes: -1, healthy: false, problem: 'the vault has no standby' },
+      token: { software: true, exported: false, current: false, advice: 'fox vault token export FILE' },
+    })
+    vi.mocked(getVaultRestore).mockResolvedValue({
+      proven: false, advice: 'fox vault backup verify',
+      last: { at: minsAgo(5), ok: false, step: 'copied', error: 'the bucket did not answer', seconds: 3, keys: 'the software token x' },
+    })
+    page()
+    const bk = await screen.findByTestId('vault-backups')
+    expect(bk.textContent).toContain('Backed up: no')
+    expect(bk.textContent).toContain('No base backup yet')
+    expect(bk.textContent).toContain('no base backup of the vault yet')
+    expect(screen.getByTestId('vault-restore').textContent).toContain('Restore: not proven · the last rehearsal, 5m ago, failed at copying the archive to the bucket: the bucket did not answer')
+    expect(screen.getByTestId('vault-standby').textContent).toContain('Standby: none')
+    expect(screen.getByTestId('vault-token-export').textContent).toContain('none')
+    expect(screen.getByTestId('vault-token-export').textContent).toContain('fox vault token export FILE')
+  })
+
+  it('Verify now rehearses the restore and says how it went, then reads the state again', async () => {
+    vi.mocked(getVault).mockResolvedValue(setUp)
+    vi.mocked(verifyVaultRestore).mockResolvedValue({ ...proven.last!, at: new Date().toISOString(), seconds: 5 })
+    page()
+    fireEvent.click(await screen.findByTestId('vault-verify'))
+    expect((await screen.findByTestId('vault-verify-note')).textContent).toContain('The vault restores: base backup base_000000010000000000000006 restored from the bucket, opened with the software token bc2a47a12f89a62c, the probe read back (5s).')
+    expect(verifyVaultRestore).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(getVaultRestore).toHaveBeenCalledTimes(2))
+  })
+
+  it('Verify now\'s request dropped by the browser: the rehearsal\'s own record is read back once it is newer', async () => {
+    vi.mocked(getVault).mockResolvedValue(setUp)
+    rehearsalPoll.pause = 1
+    const newer = { ...proven.last!, at: new Date().toISOString(), seconds: 7 }
+    vi.mocked(verifyVaultRestore).mockRejectedValue(new TypeError('Failed to fetch'))
+    // The page's first read; then the old record while it runs, a read
+    // dropped too, and the new one.
+    vi.mocked(getVaultRestore).mockResolvedValueOnce(proven).mockResolvedValueOnce(proven)
+      .mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue({ proven: true, last: newer })
+    page()
+    fireEvent.click(await screen.findByTestId('vault-verify'))
+    expect((await screen.findByTestId('vault-verify-note')).textContent).toContain('the probe read back (7s).')
+    expect(screen.queryByTestId('vault-backups-err')).toBeNull()
+    expect(verifyVaultRestore).toHaveBeenCalledTimes(1)
+    rehearsalPoll.pause = 3000
+  })
+
+  it('awaitRehearsal gives up, saying nothing came, when no newer record does', async () => {
+    rehearsalPoll.pause = 1
+    rehearsalPoll.tries = 3
+    const read = vi.fn().mockResolvedValue(proven)
+    expect(await awaitRehearsal(proven.last!.at, read)).toBeUndefined()
+    expect(read).toHaveBeenCalledTimes(3)
+    expect(await awaitRehearsal(undefined, read)).toEqual(proven.last)
+    Object.assign(rehearsalPoll, { pause: 3000, tries: 120 })
+  })
+
+  it('a rehearsal already running is said, not hidden', async () => {
+    vi.mocked(getVault).mockResolvedValue(setUp)
+    vi.mocked(verifyVaultRestore).mockRejectedValue(new Error('a rehearsal of the vault\'s restore is running already'))
+    page()
+    fireEvent.click(await screen.findByTestId('vault-verify'))
+    expect((await screen.findByTestId('vault-backups-err')).textContent).toContain('running already')
+  })
+
+  it('a machine whose vault is a standby fed from the bucket says so', async () => {
+    vi.mocked(getVault).mockResolvedValue(setUp)
+    vi.mocked(getVaultBackups).mockResolvedValue(backups({
+      standby: { configured: true, mode: 'shipping', addr: 's3://dr/vault/7581234567890123456', running: true, streaming: true, lag_bytes: -1, segments_behind: 0, healthy: true },
+    }))
+    page()
+    expect((await screen.findByTestId('vault-standby')).textContent).toContain("This machine’s vault is a standby, replaying the primary’s archive from s3://dr/vault/7581234567890123456, 0 segment(s) behind")
+  })
+
+  it('an account that is not an admin sees nothing of the backups', async () => {
+    vi.mocked(getVaultMine).mockResolvedValue(mine({ admin: false }))
+    page()
+    await screen.findByTestId('vault-mine')
+    expect(screen.queryByTestId('vault-backups')).toBeNull()
+    expect(getVaultBackups).not.toHaveBeenCalled()
+  })
 
   it('is locked without the feature, and never asks the engine', async () => {
     vi.mocked(getStatus).mockResolvedValue(status([], 'standard'))
@@ -332,6 +456,12 @@ describe('Vault page', () => {
     vi.mocked(getVault).mockResolvedValue(setUp)
     page()
     expect(await screen.findByText(/None: every branch a migration ran on is still there/)).toBeTruthy()
+  })
+
+  it('says how long ago, coarsely', () => {
+    const now = Date.parse('2026-12-07T12:00:00Z')
+    expect([ago('2026-12-07T11:59:20Z', now), ago('2026-12-07T11:48:00Z', now), ago('2026-12-07T09:00:00Z', now), ago('2026-12-04T12:00:00Z', now), ago(undefined, now)])
+      .toEqual(['40s', '12m', '3h', '3d', ''])
   })
 
   it('masks a value read back by its kind', () => {

@@ -50,6 +50,7 @@ type vaultStandbyToken struct {
 	PGMajor   string    `json:"pg_major"`
 	Token     string    `json:"token"` // the PKCS#11 token's label
 	HSM       bool      `json:"hsm"`
+	Archive   string    `json:"archive"` // the primary's folder under <root>/vault (VaultConfig.Archive)
 }
 
 func vaultBackupKeyPath() string { return vaultPath("backup.key") }
@@ -77,9 +78,15 @@ func VaultStandbyToken() (token, warning string, err error) {
 	if c.Standby != nil && c.Standby.Mode == "shipping" {
 		return "", "", ErrVaultIsStandby
 	}
+	if err := vaultEnsureArchive(); err != nil {
+		return "", "", err
+	}
+	if c, err = LoadVaultConfig(); err != nil {
+		return "", "", err
+	}
 	t := vaultTarget()
 	tok := vaultStandbyToken{Format: VaultStandbyTokenFormat, Made: time.Now().UTC(), Target: t,
-		Subnet: c.Subnet, PGMajor: c.PGMajor, Token: c.Token, HSM: c.HSM != nil}
+		Subnet: c.Subnet, PGMajor: c.PGMajor, Token: c.Token, HSM: c.HSM != nil, Archive: c.Archive}
 	if t.Remote() && t.Encrypted {
 		k := ""
 		if b, err := os.ReadFile(vaultBackupKeyPath()); err == nil {
@@ -111,8 +118,11 @@ func readVaultStandbyToken(s string) (vaultStandbyToken, error) {
 	if t.Format != VaultStandbyTokenFormat {
 		return t, fmt.Errorf("%w: a vault standby token of format %q, not %s: from a different release", ErrInvalidRequest, t.Format, VaultStandbyTokenFormat)
 	}
-	if t.DSN == "" || t.PGMajor == "" || t.Subnet == "" || t.Token == "" {
+	if t.DSN == "" || t.PGMajor == "" || t.Subnet == "" || t.Token == "" || t.Archive == "" {
 		return t, fmt.Errorf("%w: the vault standby token is missing a part", ErrInvalidRequest)
+	}
+	if _, err := strconv.ParseUint(t.Archive, 10, 64); err != nil {
+		return t, fmt.Errorf("%w: the vault standby token's archive folder is not a database's system identifier", ErrInvalidRequest)
 	}
 	if t.Target.Encrypted {
 		if err := secrets.CheckBackupKey(t.BackupKey); err != nil {
@@ -140,7 +150,7 @@ func VaultStandbyJoin(token string, o VaultSetupOptions) (*VaultConfig, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &VaultConfig{SetUpAt: time.Now().UTC(), Subnet: tok.Subnet, PGMajor: tok.PGMajor, Token: tok.Token,
+	c := &VaultConfig{SetUpAt: time.Now().UTC(), Subnet: tok.Subnet, PGMajor: tok.PGMajor, Token: tok.Token, Archive: tok.Archive,
 		Standby: &VaultStandby{Mode: "shipping", Since: time.Now().UTC()}}
 	if s := strings.TrimSpace(brand.Getenv("VAULT_SUBNET")); s != "" {
 		c.Subnet = s
@@ -324,9 +334,9 @@ func vaultShippingUp(c *VaultConfig) error {
 func VaultShipPull() error {
 	t := vaultTarget()
 	src := strings.TrimPrefix(VaultBackupRoot(t), "s3://")
-	out, err := captureCombined("docker", "run", "--rm", "--label", managedLabel, "--network", network,
-		"--env-file", vaultMCEnvFile(), "-v", VaultStagingVolume+":/staging",
-		"--entrypoint", "sh", mcImage(), "-c", "mkdir -p /staging/wal-g && mc mirror --overwrite --quiet t/"+src+" /staging/wal-g")
+	// The uploader, its staging volume writable here: what it fills is the
+	// bucket's copy (vaultUploaderExec says why it stays up).
+	out, err := vaultUploaderExec(true, "mkdir -p /staging/wal-g && "+vaultMirrorScript(src, "t/"+src, "/staging/wal-g", true))
 	st := loadVaultBackupState()
 	if err != nil {
 		st.PullErr = lastLines(out, 2)

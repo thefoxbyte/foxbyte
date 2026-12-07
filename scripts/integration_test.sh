@@ -4456,8 +4456,9 @@ REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 VA=https://localhost:8080/api/vault
 # A vault another suite set up on this VM (integration_ui.sh does) is taken
 # away first: this section starts from an install with none.
-sudo docker rm -fv fox-vault fox-vault-db >/dev/null 2>&1
-sudo docker volume rm fox-vault-db >/dev/null 2>&1
+sudo docker rm -fv fox-vault fox-vault-db fox-vault-standby fox-vault-check fox-vault-check-db fox-vault-uploader >/dev/null 2>&1
+sudo docker volume rm fox-vault-db fox-vault-db-2 fox-vault-staging fox-vault-check-scratch >/dev/null 2>&1
+sudo docker network rm fox-vault-check >/dev/null 2>&1
 sudo docker network rm fox-vault fox-vault-hsm >/dev/null 2>&1
 case "$HOME/$BRAND_STATE_DIR/vault" in */"$BRAND_STATE_DIR"/vault) rm -rf "${HOME:?}/$BRAND_STATE_DIR/vault" ;; esac
 printf 'password123\n' | $S user create vault-none@foxbyte.dev >/dev/null 2>&1
@@ -4980,8 +4981,10 @@ assert_eq "the evidence: its format, Aadhaar's 19 rules, the software token" \
   "$(hjson 'print(d["format"], len(d["kinds"][0]["rows"]), d["token"]["software"])' <<<"$EV0")" "vault-evidence/1 19 True"
 assert_eq "…para 8 is not met on the software token, and says why" \
   "$(verdict 8 <<<"$EV0")|$(hjson "print([c['detail'] for r in d['kinds'][0]['rows'] if r['para'] == '8' for c in r['checks']][0])" <<<"$EV0" | grep -c 'the software token, for trials and testing only')" "not met|1"
-assert_eq "…7(f) is not met: FoxByte does not back up the vault database yet" \
-  "$(verdict '7(f)' <<<"$EV0")|$(hjson "print([c['detail'] for r in d['kinds'][0]['rows'] if r['para'] == '7(f)' for c in r['checks']][0])" <<<"$EV0" | grep -c 'does not back up the vault database yet')" "not met|1"
+# 7(f) (review B1, §11bu): three checks on this machine. A vault just set up
+# may have its first base backup by now, but no rehearsal and no standby.
+assert_eq "…7(f) is not met: no restore of the vault rehearsed, and no standby of it" \
+  "$(verdict '7(f)' <<<"$EV0")|$(hjson "c=[c for r in d['kinds'][0]['rows'] if r['para'] == '7(f)' for c in r['checks']]; print(len(c), c[1]['ok'], c[2]['ok'], 'vault backup verify' in c[1]['detail'], 'no standby' in c[2]['detail'])" <<<"$EV0")" "not met|3 False False True True"
 assert_eq "…what FoxByte checks on this machine holds: its own database, an internal network, no port, the log" \
   "$(verdict 2 <<<"$EV0")|$(verdict '7(d)' <<<"$EV0")|$(verdict '7(h)' <<<"$EV0")|$(verdict '7(k)' <<<"$EV0")" "met|met|met|met"
 assert_eq "…and the customer's rules are open until declared" \
@@ -7050,6 +7053,11 @@ SDOFF() {
   sudo rm -rf "${SDD:?}"
 }
 SDOFF
+# Turned off, the status keeps the date it was notified on, and the console's
+# suite (sdf.spec.ts) records one: run before this on the same VM, it left
+# one behind, and the check below that a date is asked for found it there.
+# This section starts from an install never notified, as on a fresh one.
+rm -f "$HOME/$BRAND_STATE_DIR/sdf.json"
 mkdir -p "$SDD"
 cat > "$SDD/hook.py" <<'PY'
 import http.server, os, sys
@@ -7159,6 +7167,149 @@ SDOFF
 assert_eq "cleaned up: the backup target as it was, no India-only table, the SDF status off" \
   "$($S dpdp transfers --json | hjson "print([p for p in d['places'] if p['id']=='backup'][0].get('endpoint', ''), len(d['indiaOnly']))")|$($S dpdp sdf | grep -c '^not a Significant Data Fiduciary')" \
   "the local object store, on this machine 0|1"
+
+echo "### 11bu. the vault made production-ready: backed up off the machine, a restore rehearsed with its keys, a standby here and one fed from the bucket, failovers (review B1)"
+# The vault §11at set up, on FoxByte's software token. The suite's backup
+# target is the local object store, so the vault's archive is under
+# s3://wal-archive/vault/<its database's system identifier>. test@ (KEY) is an admin; vault-kyc (KK) is not.
+# The last part loses the vault on purpose and brings it back from the
+# bucket, as a second machine would: what is left is the promoted copy.
+VD="$HOME/$BRAND_STATE_DIR/vault"; VBT=/tmp/vault-b1; rm -rf "$VBT"; mkdir -p "$VBT"; VPASS='the suite passphrase, long enough'
+VJ() { python3 -c 'import sys,json; d=json.load(sys.stdin); '"$1"; }
+# The server rehearses on its own schedule too (hourly, when the last is older
+# than the interval): a rehearsal asked for while that one runs is refused,
+# so the suite's wait for it rather than fail on it.
+VV() { local o; for _ in $(seq 1 60); do o="$(timeout 900 $S vault backup verify "$@" 2>&1)"; local rc=$?
+  grep -q 'running already' <<<"$o" || { printf '%s\n' "$o"; return $rc; }; sleep 5; done; printf '%s\n' "$o"; return 1; }
+$S vault standby disable >/dev/null 2>&1
+OUT="$($S vault backup now 2>&1)"
+assert_eq "a base backup of the vault, taken and in the bucket, under main's target's vault/" \
+  "$(grep -c "base backup base_[0-9A-F]* is taken and in the bucket" <<<"$OUT")|$($S vault backup status --json | VJ "print(d['backed_up'], d['root'].rsplit('/', 1)[0], d['root'].rsplit('/', 1)[1].isdigit())")|$($S vault backup list --json | VJ "print(len(d['backups']) >= 1)")" \
+  "1|True s3://wal-archive/vault True|True"
+assert_eq "the vault database holds no bucket key, the uploader is not on the vault's network, which holds only the vault's two" \
+  "$(sudo docker inspect -f '{{json .Config.Env}}' fox-vault-db | grep -c 'AWS_\|MC_HOST')|$(grep -c 'AWS_\|MC_HOST' "$VD/walg.env")|$(sudo docker network inspect -f '{{range .Containers}}{{.Name}} {{end}}' fox-vault | tr ' ' '\n' | grep . | sort | tr '\n' ' ')" \
+  "0|0|fox-vault fox-vault-db "
+assert_eq "over the API: an admin reads the backups and takes one; anyone else is refused" \
+  "$(as "$KEY" "$VA/backups" | VJ "print(d['status']['backed_up'], len(d['backups']) >= 1, 'standby' in d)")|$(code "$KEY" -X POST "$VA/backups")|$(code "$KK" "$VA/backups")|$(code "$KK" -X POST "$VA/backups")" \
+  "True True True|201|403|403"
+
+# The software token: sealed under a passphrase, for somewhere else.
+OUT="$(printf '%s\n' "$VPASS" | $S vault token export --out "$VBT/token.fvt" 2>&1)"; RC=$?
+assert_eq "the token exported, sealed; status says it is current; a short passphrase is refused" \
+  "$RC|$(head -c 40 "$VBT/token.fvt" | grep -c 'fox-vault-token/1')|$($S vault token status --json | VJ "print(d['exported'], d['current'])")|$(printf 'short\n' | $S vault token export --out "$VBT/t2.fvt" 2>&1 | grep -c 'at least 12')" \
+  "0|1|True True|1"
+assert_eq "an import with the wrong passphrase is refused; the same token imports as a no-op" \
+  "$(printf 'not the passphrase\n' | $S vault token import "$VBT/token.fvt" 2>&1 | grep -c 'does not open it')|$(printf '%s\n' "$VPASS" | $S vault token import "$VBT/token.fvt" 2>&1 | grep -c 'is in place')" "1|1"
+
+# The restore, rehearsed: from the bucket, opened with the keys.
+rm -f "$VD/restore-check.json"
+assert_eq "before a rehearsal: not proven, and how to" "$($S vault backup verify --last 2>&1 | grep -c 'vault backup verify')" "1"
+OUT="$(VV)"; RC=$?
+assert_eq "the rehearsal: a probe stored, archived, copied, pulled back, restored, opened with the token, read back" \
+  "$RC|$(grep -c 'storing a probe\|archiving the probe\|copying the archive\|reading the archive back\|restoring the newest\|opening the restored copy' <<<"$OUT")|$(grep -c '^The vault restores: base backup base_.* from s3://wal-archive/vault/[0-9]*, replayed, opened with the software token' <<<"$OUT")" \
+  "0|6|1"
+# Each rehearsal deletes the probe it stored: the schedule's own may have run
+# beside this one, so the count is of each probe, not of one.
+assert_eq "…recorded as proven; everything it made is gone; its probe is gone from the vault" \
+  "$($S vault backup verify --last --json | VJ "print(d['proven'], d['last']['step'], d['last']['ok'])")|$(sudo docker ps -aq --filter name=fox-vault-check | wc -l | tr -d ' ')|$(sudo docker network ls -q --filter name=fox-vault-check | wc -l | tr -d ' ')|$(sudo docker volume ls -q --filter name=fox-vault-check | wc -l | tr -d ' ')|$([ -e "$VD/check" ] && echo there || echo gone)|$(L="$($S vault log --limit 60 2>&1 | grep 'fox:restore-check')"; t=$(grep -c tokenise <<<"$L"); d=$(grep -c delete <<<"$L"); [ "$d" -ge 1 ] && [ "$d" = "$t" ] && echo each || echo "$t/$d")" \
+  "True matched True|0|0|0|gone|each"
+assert_eq "the security log has the rehearsal, as who asked" "$($S audit --limit 60 2>/dev/null | grep 'vault.restore_check' | grep -c 'the vault restores')" "1"
+( timeout 900 $S vault backup verify >"$VBT/v1.log" 2>&1 & ); sleep 2
+assert_eq "a second rehearsal while one runs is refused, not queued" "$($S vault backup verify 2>&1 | grep -c 'running already')" "1"
+for _ in $(seq 1 90); do pgrep -f 'vault backup verify' >/dev/null || break; sleep 2; done
+assert_eq "…and the first passed" "$(grep -c '^The vault restores' "$VBT/v1.log")" "1"
+assert_eq "over the API: the last rehearsal, a rehearsal now; anyone else is refused" \
+  "$(as "$KEY" "$VA/backups/verify" | VJ "print(d['proven'])")|$(as "$KEY" -X POST "$VA/backups/verify" | VJ "print(d['ok'], d['step'])")|$(code "$KK" "$VA/backups/verify")|$(code "$KK" -X POST "$VA/backups/verify")" \
+  "True|True matched|403|403"
+# The bucket down: the rehearsal fails at the copy, says so, and leaves nothing.
+sudo docker stop objstore >/dev/null 2>&1
+OUT="$(VV)"; RC=$?
+sudo docker start objstore >/dev/null 2>&1; sleep 5
+assert_eq "with the bucket down the rehearsal fails at the copy, and says what that means" \
+  "$([ "$RC" -ne 0 ] && echo failed)|$(grep -c 'FAILED at "copied"' <<<"$OUT")|$(grep -c 'did not reach the bucket' <<<"$OUT")" "failed|1|1"
+assert_eq "…recorded: not proven, fox check fails the line, the security log has it; nothing left behind" \
+  "$($S vault backup verify --last --json | VJ "print(d['proven'], d['last']['step'])")|$($S check 2>&1 | grep -c '^FAIL  vault restore.*failed at \"copied\"')|$($S audit --limit 60 2>/dev/null | grep 'vault.restore_check' | grep -c 'FAILED at copied')|$(sudo docker ps -aq --filter name=fox-vault-check | wc -l | tr -d ' ')" \
+  "False copied|1|1|0"
+for _ in 1 2 3; do VV >/dev/null && break; sleep 10; done
+assert_eq "the bucket back, a rehearsal passes again" "$($S vault backup verify --last --json | VJ "print(d['proven'])")" "True"
+
+# A standby here: streaming on the vault's network, let in from its address only.
+OUT="$($S vault standby enable 2>&1)"; RC=$?
+assert_eq "the standby streams at the address beside the service, on the vault's network" \
+  "$RC|$($S vault standby status --json | VJ "print(d['mode'], d['addr'], d['streaming'], d['healthy'])")|$(sudo docker network inspect -f '{{range .Containers}}{{.Name}} {{end}}' fox-vault | tr ' ' '\n' | grep . | sort | tr '\n' ' ')|$(sudo docker port fox-vault-standby | wc -l | tr -d ' ')" \
+  "0|local 172.29.213.4 True True|fox-vault fox-vault-db fox-vault-standby |0"
+assert_eq "…the replication role is let in from the standby's address only, before the rule that rejects everyone" \
+  "$(grep -c '^host replication vault_repl 172.29.213.4/32 scram-sha-256$' "$VD/db/pg_hba.conf")|$(grep -n 'replication\|reject' "$VD/db/pg_hba.conf" | cut -d: -f1 | tr '\n' ' ')" \
+  "1|4 5 "
+VR1="$(printf 'b1 suite one\n' | $S vault tokenise --kind text - 2>&1 | tail -1 | awk '{print $1}')"; sleep 2
+assert_eq "…a value written reaches it" "$(sudo docker exec -u postgres fox-vault-standby psql -d vault -tAc "select count(*) from vault.records where ref = '$VR1'")" "1"
+EV1="$($S vault evidence --kind aadhaar --json)"
+assert_eq "7(f)'s three checks hold on this machine: backed up, restore proven, a standby streaming" \
+  "$(hjson "print([c['ok'] for r in d['kinds'][0]['rows'] if r['para'] == '7(f)' for c in r['checks']])" <<<"$EV1")" "[True, True, True]"
+CHK="$($S check 2>&1)"
+assert_eq "fox check: the vault's backup, restore, standby and token export lines hold" \
+  "$(grep -c '^ok    vault backup\|^ok    vault restore\|^ok    vault standby\|^ok    vault token export' <<<"$CHK")" "4"
+
+# fox ha carries the vault: main's standby and the vault's made, failed over
+# together; main failed back, the vault staying on its promoted copy.
+$S vault standby disable >/dev/null 2>&1
+OUT="$($S ha enable 2>&1)"
+assert_eq "fox ha enable makes the vault's standby with main's" \
+  "$(grep -c "The vault's standby is streaming at 172.29.213.4" <<<"$OUT")|$($S vault standby status --json | VJ "print(d['healthy'])")" "1|True"
+OUT="$($S ha failover 2>&1)"; sleep 3
+assert_eq "fox ha failover moves the vault too: the standby promoted in the database's place, the service on it" \
+  "$(grep -c 'The vault failed over with main' <<<"$OUT")|$(grep -o '"db_addr": "[0-9.]*"' "$VD/vault.json")|$($S vault status 2>&1 | grep -c 'Database   running (172.29.213.4)')" \
+  "1|\"db_addr\": \"172.29.213.4\"|1"
+assert_eq "…the values read back from the promoted copy, and new ones go in" \
+  "$($S vault detokenise --kind text --purpose 'B1 suite' "$VR1" 2>&1 | tail -1)|$(printf 'after the failover\n' | $S vault tokenise --kind text - 2>&1 | grep -c '[[:space:]]new$')" "b1 suite one|1"
+$S ha failback >/dev/null 2>&1; sleep 2; $S ha disable >/dev/null 2>&1
+# The vault database may be restarting just after: its newest backup is read
+# from it, so wait for it to answer.
+for _ in $(seq 1 30); do $S vault backup status --json 2>/dev/null | VJ "print('newest' in d)" 2>/dev/null | grep -q True && break; sleep 2; done
+assert_eq "main failed back and its standby gone; the vault stays on its copy, backed up on the new timeline" \
+  "$(cat "$HOME/$BRAND_STATE_DIR/primary" 2>/dev/null)|$($S vault backup status --json | VJ "print(d['backed_up'], d['newest']['name'][5:13])")" "main|True 00000002"
+# The vault alone: a new standby on the other address and volume, failed over.
+$S vault standby enable >/dev/null 2>&1
+assert_eq "a new standby goes on the address and volume the database left" \
+  "$($S vault standby status --json | VJ "print(d['addr'], d['healthy'])")|$(sudo docker inspect -f '{{range .Mounts}}{{.Name}} {{end}}' fox-vault-standby | tr ' ' '\n' | grep -c '^fox-vault-db$')" "172.29.213.2 True|1"
+assert_eq "fox vault failover asks for --yes" "$($S vault failover 2>&1 | grep -c 'Run it with --yes')" "1"
+OUT="$($S vault failover --yes 2>&1)"
+assert_eq "…and with it the vault fails back to the first address, reading the same values" \
+  "$(grep -c 'its database is now the copy at 172.29.213.2' <<<"$OUT")|$($S vault detokenise --kind text --purpose 'B1 suite' "$VR1" 2>&1 | tail -1)|$($S audit --limit 80 2>/dev/null | grep -c 'vault.standby.*failover')" \
+  "1|b1 suite one|2"
+VV >/dev/null
+
+# The vault lost with its machine, brought back from the bucket as a second
+# machine would: a standby joined with the token, the keys imported, promoted.
+VR2="$(printf 'b1 suite two\n' | $S vault tokenise --kind text - 2>&1 | tail -1 | awk '{print $1}')"
+TOK="$($S vault standby token 2>"$VBT/tok.err")"
+assert_eq "the standby token: printed once, said to be a secret, warning that a local object store serves this machine only" \
+  "$([ ${#TOK} -gt 200 ] && echo printed)|$(grep -c 'treat it as a secret' "$VBT/tok.err")|$(grep -c 'can rebuild the vault on this machine only' "$VBT/tok.err")|$($S audit --limit 20 2>/dev/null | grep -c 'standby token issued')" \
+  "printed|1|1|1"
+$S vault backup now >/dev/null 2>&1
+VARCH="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("archive", ""))' "$VD/vault.json")"
+sudo docker rm -fv fox-vault fox-vault-db fox-vault-standby fox-vault-uploader >/dev/null 2>&1
+case "$VD" in */"$BRAND_STATE_DIR"/vault) rm -rf "${VD:?}" ;; esac
+sudo docker volume rm fox-vault-db fox-vault-db-2 fox-vault-staging >/dev/null 2>&1
+assert_eq "the vault gone with its machine" "$($S vault status 2>&1 | grep -c 'not set up')" "1"
+OUT="$($S vault standby join "$TOK" 2>&1)"; RC=$?
+assert_eq "joined from the token: a standby made from the bucket, no service, the keys not here yet" \
+  "$RC|$($S vault standby status --json | VJ "print(d['mode'], d['streaming'], d['healthy'], d['segments_behind'])")|$(sudo docker ps -q --filter 'name=^fox-vault$' | wc -l | tr -d ' ')|$(grep -c 'keys are not here yet' <<<"$OUT")" \
+  "0|shipping True True 0|0|1"
+assert_eq "…replaying the primary's own archive folder, named by its database's system identifier" \
+  "$([ -n "$VARCH" ] && python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["archive"] == sys.argv[2])' "$VD/vault.json" "$VARCH")|$($S vault standby status --json | VJ "print(d['addr'].endswith('/vault/$VARCH'))")" "True|True"
+assert_eq "…the primary's actions are refused there, and fox check says what it is" \
+  "$($S vault backup now 2>&1 | grep -c 'standby fed from the bucket')|$($S vault backup verify 2>&1 | grep -c 'standby fed from the bucket')|$($S check 2>&1 | grep -c '^ok    vault  *a standby of another machine\|^ok    vault standby  *replaying\|^warn  vault keys')" \
+  "1|1|3"
+assert_eq "a failover is refused until the keys are here" "$($S vault failover --yes 2>&1 | grep -c 'vault token import FILE first')" "1"
+printf '%s\n' "$VPASS" | $S vault token import "$VBT/token.fvt" >/dev/null 2>&1
+OUT="$($S vault failover --yes 2>&1)"; RC=$?
+assert_eq "with the keys imported it fails over: promoted, the service started, a base backup sent to the bucket" \
+  "$RC|$(grep -c 'promoting the vault.s standby\|starting the vault service\|taking a base backup and sending it' <<<"$OUT")|$($S vault status 2>&1 | grep -c 'Service    running')" "0|3|1"
+assert_eq "…every value written before the loss reads back, and the restore rehearses from the bucket" \
+  "$($S vault detokenise --kind text --purpose 'B1 suite' "$VR1" "$VR2" 2>&1 | tail -2 | tr '\n' '|')$(VV | grep -c '^The vault restores')" \
+  "b1 suite one|b1 suite two|1"
+rm -rf "$VBT"
 
 echo "### 12. fox uninstall (B1)"
 # Removal used to be a list of commands to run by hand. This runs last: it takes

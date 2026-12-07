@@ -20,7 +20,7 @@ func shipToken(t *testing.T, tok vaultStandbyToken) string {
 
 func goodShipToken() vaultStandbyToken {
 	return vaultStandbyToken{Format: VaultStandbyTokenFormat, DSN: "postgres://vault_svc:pw@172.29.213.2:5432/vault?sslmode=disable",
-		Subnet: "172.29.213.0/29", PGMajor: "17", Token: "fox-vault",
+		Subnet: "172.29.213.0/29", PGMajor: "17", Token: "fox-vault", Archive: "7581234567890123456",
 		Target: Target{Kind: "s3", Endpoint: "https://s3.example.test", Bucket: "dr", AccessKey: "AK", SecretKey: "SK"}}
 }
 
@@ -40,6 +40,8 @@ func TestReadVaultStandbyToken(t *testing.T) {
 		"node's":       base64.RawURLEncoding.EncodeToString([]byte(`{"v":1,"address":"a"}`)),
 		"other format": func() string { x := goodShipToken(); x.Format = "fox-vault-standby/9"; return shipToken(t, x) }(),
 		"no dsn":       func() string { x := goodShipToken(); x.DSN = ""; return shipToken(t, x) }(),
+		"no archive":   func() string { x := goodShipToken(); x.Archive = ""; return shipToken(t, x) }(),
+		"bad archive":  func() string { x := goodShipToken(); x.Archive = "../x"; return shipToken(t, x) }(),
 	} {
 		if _, err := readVaultStandbyToken(bad); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -147,5 +149,27 @@ func TestVaultEncryptionEnvUsesTheCarriedKey(t *testing.T) {
 	tg.Encrypted = false
 	if vaultEncryptionEnv(tg) != "" {
 		t.Fatal("a plain archive was given a key")
+	}
+}
+
+// Each vault database archives into its own folder under <root>/vault: a
+// vault set up again with the same target never writes into, or restores
+// from, an earlier database's archive.
+func TestVaultBackupRootIsPerDatabase(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	tg := Target{Kind: "s3", Endpoint: "https://s3.example.test", Bucket: "dr"}
+	if got := VaultBackupRoot(tg); got != tg.Root()+"/vault" {
+		t.Fatalf("no vault: %q", got)
+	}
+	if err := os.MkdirAll(vaultPath(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	c := standbyTestConfig()
+	c.Archive = "7581234567890123456"
+	if err := saveVaultConfig(c); err != nil {
+		t.Fatal(err)
+	}
+	if got := VaultBackupRoot(tg); got != tg.Root()+"/vault/7581234567890123456" {
+		t.Fatalf("named: %q", got)
 	}
 }

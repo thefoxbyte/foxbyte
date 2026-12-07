@@ -83,6 +83,13 @@ type VaultConfig struct {
 	DBVolume     string               `json:"db_volume,omitempty"`
 	Standby      *VaultStandby        `json:"standby,omitempty"`
 	LastFailover *VaultFailoverRecord `json:"last_failover,omitempty"`
+	// Archive is the folder under <target root>/vault that this vault
+	// database's archive goes to: its system identifier, read at its first
+	// backup. A vault set up again with the same target is a new database,
+	// and wal-g must never mix two databases' files in one archive: the new
+	// one's backups would overwrite the old one's of the same name, and a
+	// restore would follow the old one's timelines.
+	Archive string `json:"archive,omitempty"`
 }
 
 // VaultHSM is a customer's HSM: its client library's directory on this
@@ -283,6 +290,7 @@ func VaultSetup(o VaultSetupOptions) (*VaultConfig, error) {
 	// its second volume and its staged archive (B1): a new vault starts
 	// without them, and never archives beside another's files.
 	removeContainer(vaultStandbyContainer)
+	removeContainer(vaultUploaderContainer) // it holds the staging volume
 	quiet("docker", "volume", "rm", "-f", vaultDBVolume2, VaultStagingVolume)
 	b, _ := json.MarshalIndent(c, "", "  ")
 	if err := os.WriteFile(vaultConfigPath(), b, 0o600); err != nil {

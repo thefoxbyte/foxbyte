@@ -28,29 +28,52 @@ func TestVaultWalgEnvHoldsNoBucketKeys(t *testing.T) {
 }
 
 // The uploader joins the engine's network and never the vault's, reads the
-// staging volume read-only, takes the bucket's keys from a file, and copies
-// to <root>/vault.
+// staging volume read-only (on a primary), stays up idle so that no
+// container is made each minute, takes the bucket's keys from a file with
+// each copy, and copies to <root>/vault.
 func TestVaultUploaderStaysOffTheVaultNetwork(t *testing.T) {
-	tg := Target{Kind: "s3", Bucket: "acme", Prefix: "fox", SecretKey: "s3cr3t-example", AccessKey: "AKIAEXAMPLE"}
-	args := vaultUploaderArgs(tg, "/state/vault/mc.env", "mc:test")
-	joined := strings.Join(args, " ")
-	var nets []string
-	for i, a := range args {
-		if a == "--network" && i+1 < len(args) {
-			nets = append(nets, args[i+1])
+	for _, rw := range []bool{false, true} {
+		args := vaultUploaderRunArgs("mc:test", rw)
+		joined := strings.Join(args, " ")
+		var nets []string
+		for i, a := range args {
+			if a == "--network" && i+1 < len(args) {
+				nets = append(nets, args[i+1])
+			}
+		}
+		if len(nets) != 1 || nets[0] != network {
+			t.Fatalf("the uploader's networks are %v, want only %s (never %s): %s", nets, network, VaultNetwork, joined)
+		}
+		// Read-only on a primary, which only sends; writable only on a
+		// standby fed from the bucket.
+		if ro := strings.Contains(joined, VaultStagingVolume+":/staging:ro"); ro == rw {
+			t.Errorf("rw=%v, the staging volume read-only=%v: %s", rw, ro, joined)
+		}
+		// Made idle, as a named container that stays: never --rm, and no
+		// copy in its own command.
+		if strings.Contains(joined, "--rm") || !strings.Contains(joined, "--name "+vaultUploaderContainer) || strings.Contains(joined, "mc ") {
+			t.Errorf("not a long-lived, idle uploader: %s", joined)
+		}
+		if !strings.Contains(joined, vaultUploaderLabel+"="+vaultUploaderStamp("mc:test", rw)) {
+			t.Errorf("not stamped with what it is made with: %s", joined)
 		}
 	}
-	if len(nets) != 1 || nets[0] != network {
-		t.Fatalf("the uploader's networks are %v, want only %s (never %s): %s", nets, network, VaultNetwork, joined)
+	if vaultUploaderStamp("mc:test", false) == vaultUploaderStamp("mc:test", true) || vaultUploaderStamp("mc:a", false) == vaultUploaderStamp("mc:b", false) {
+		t.Fatal("a different image or mode is not told apart, and would not make it again")
 	}
-	if !strings.Contains(joined, VaultStagingVolume+":/staging:ro") {
-		t.Errorf("the staging volume is not read-only: %s", joined)
+	// Each copy is an exec, the bucket's keys from an env file, never an
+	// argument; to <root>/vault/<id>.
+	tg := Target{Kind: "s3", Bucket: "acme", Prefix: "fox", SecretKey: "s3cr3t-example", AccessKey: "AKIAEXAMPLE"}
+	dest := strings.TrimPrefix(tg.Root(), "s3://") + "/vault"
+	ex := strings.Join(vaultUploaderExecArgs("/state/vault/mc.env", vaultMirrorScript(dest, "/staging/wal-g", "t/"+dest, true)), " ")
+	if !strings.HasPrefix(ex, "exec --env-file /state/vault/mc.env "+vaultUploaderContainer+" sh -c ") {
+		t.Errorf("a copy is not an exec in the uploader with the keys' env file: %s", ex)
 	}
-	if strings.Contains(joined, tg.SecretKey) || strings.Contains(joined, tg.AccessKey) {
-		t.Errorf("a bucket key is an argument: %s", joined)
+	if strings.Contains(ex, tg.SecretKey) || strings.Contains(ex, tg.AccessKey) {
+		t.Errorf("a bucket key is an argument: %s", ex)
 	}
-	if !strings.HasSuffix(joined, "t/acme/fox/vault") {
-		t.Errorf("the uploader copies elsewhere than <root>/vault: %s", joined)
+	if !strings.Contains(ex, "/staging/wal-g t/acme/fox/vault ||") {
+		t.Errorf("the uploader copies elsewhere than <root>/vault: %s", ex)
 	}
 }
 
@@ -145,5 +168,20 @@ func TestVaultBackupProblems(t *testing.T) {
 	s.Newest = &VaultBackup{Finished: now.Add(-47 * time.Hour)}
 	if p := vaultBackupProblems(s, 0, now); len(p) != 0 {
 		t.Errorf("interval off, 47h old: %v", p)
+	}
+}
+
+// mc mirror exits 0 with the bucket down: the copy is checked, both ways.
+func TestVaultMirrorScriptChecks(t *testing.T) {
+	up := vaultMirrorScript("acme/fox/vault/7581234567890123456", "/staging/wal-g", "t/acme/fox/vault/7581234567890123456", true)
+	for _, want := range []string{"mc stat t/acme >/dev/null || exit 3", "mc mirror --overwrite --quiet /staging/wal-g t/acme/fox/vault/7581234567890123456 || exit 4",
+		"mc diff /staging/wal-g t/acme/fox/vault/7581234567890123456", `"<"*|"!"*`, "exit 5"} {
+		if !strings.Contains(up, want) {
+			t.Errorf("the upload is missing %q: %s", want, up)
+		}
+	}
+	down := vaultMirrorScript("acme/vault/1", "t/acme/vault/1", "/scratch/wal-g", false)
+	if strings.Contains(down, "--overwrite") || !strings.Contains(down, "mc diff t/acme/vault/1 /scratch/wal-g") {
+		t.Errorf("the pull: %s", down)
 	}
 }

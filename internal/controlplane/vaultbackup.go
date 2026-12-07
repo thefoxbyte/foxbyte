@@ -43,6 +43,10 @@ func registerVaultBackup(mux *http.ServeMux) {
 			return
 		}
 		out := map[string]any{"status": s, "backups": []*branch.VaultBackup{}, "standby": branch.ReadVaultStandbyStatus()}
+		// The keys' copy (the software token's export): a restore needs them.
+		if ts, err := branch.ReadVaultTokenState(); err == nil {
+			out["token"] = ts
+		}
 		if bs, err := branch.VaultBucketBackups(); err != nil {
 			out["backups_error"] = err.Error()
 		} else {

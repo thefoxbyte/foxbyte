@@ -813,6 +813,33 @@ export type VaultEvidence = {
   log: { entries: number; broken_at: number; head: string; anchor: { recorded?: string; holds: boolean; note: string } }
   kinds: VaultKindEvidence[]; limits: string[]
 }
+// B1: the vault database backed up off the machine, its restore rehearsed with
+// the keys, its standby. Admins.
+export type VaultBackupInfo = { name: string; finished: string; bytes?: number }
+export type VaultBackupStatus = {
+  target: string; own_target: boolean; root: string; encrypted: boolean; newest?: VaultBackupInfo
+  interval: string; retain: number; last_mirror?: string; mirror_error?: string; backup_error?: string
+  archiver: { last_archived_wal?: string; last_archived_at?: string; last_failed_wal?: string; last_failed_at?: string; failing: boolean }
+  database_running: boolean; backed_up: boolean; problems: string[] | null; mirror_within: string
+}
+export type VaultStandbyStatus = {
+  configured: boolean; mode?: string; addr?: string; since?: string; running: boolean; streaming: boolean; lag_bytes: number
+  replayed_at?: string; replay_lsn?: string; segments_behind?: number; last_pull?: string; pull_error?: string
+  last_failover?: { at: string; from: string; to: string; base_backup?: string; mode?: string }
+  problem?: string; healthy: boolean
+}
+export type VaultTokenExport = { software: boolean; exported: boolean; exported_at?: string; current: boolean; fingerprint?: string; advice?: string }
+export type VaultBackups = {
+  status: VaultBackupStatus; backups: VaultBackupInfo[]; backups_error?: string; standby: VaultStandbyStatus; token?: VaultTokenExport
+}
+export type VaultRestoreCheck = {
+  at: string; ok: boolean; step: string; error?: string; base_backup?: string; seconds: number; keys: string; target?: string
+}
+export type VaultRestoreState = { last?: VaultRestoreCheck; proven: boolean; advice?: string }
+export const getVaultBackups = () => req('GET', `${API}/api/vault/backups`) as Promise<VaultBackups>
+export const getVaultRestore = () => req('GET', `${API}/api/vault/backups/verify`) as Promise<VaultRestoreState>
+export const verifyVaultRestore = () => req('POST', `${API}/api/vault/backups/verify`) as Promise<VaultRestoreCheck>
+export const vaultBackupNow = () => req('POST', `${API}/api/vault/backups`) as Promise<VaultBackupInfo>
 export const getVaultEvidence = (kind: string, since = '90d') =>
   req('GET', `${API}/api/vault/evidence?kind=${encodeURIComponent(kind)}&since=${encodeURIComponent(since)}`) as Promise<VaultEvidence>
 export const vaultEvidenceUrl = (kind: string, since = '90d', entries = false) =>

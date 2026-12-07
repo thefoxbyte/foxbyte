@@ -286,7 +286,7 @@ type VaultStandbyStatus struct {
 	ReplayLSN  string    `json:"replay_lsn,omitempty"`
 	// A log-shipping standby's (vaultship.go): segments of the bucket's
 	// archive not yet replayed (-1 unknown), and the downloader's last pull.
-	SegmentsBehind int                  `json:"segments_behind,omitempty"`
+	SegmentsBehind int                  `json:"segments_behind"` // 0 is an answer: caught up
 	LastPull       time.Time            `json:"last_pull,omitempty"`
 	PullErr        string               `json:"pull_error,omitempty"`
 	LastFailover   *VaultFailoverRecord `json:"last_failover,omitempty"`

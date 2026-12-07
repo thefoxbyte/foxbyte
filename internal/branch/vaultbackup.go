@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/thefoxbyte/foxbyte/internal/brand"
@@ -86,8 +87,35 @@ func vaultTarget() Target {
 	return t
 }
 
-// VaultBackupRoot is the vault's archive in a target: <root>/vault.
-func VaultBackupRoot(t Target) string { return t.Root() + "/vault" }
+// VaultBackupRoot is the vault's archive in a target: <root>/vault/<the
+// vault database's system identifier> (VaultConfig.Archive); <root>/vault
+// alone until its first backup has named it.
+func VaultBackupRoot(t Target) string {
+	r := t.Root() + "/vault"
+	if c, err := LoadVaultConfig(); err == nil && c.Archive != "" {
+		return r + "/" + c.Archive
+	}
+	return r
+}
+
+// vaultEnsureArchive names this vault database's archive folder the first
+// time it is needed: before anything is copied to the bucket.
+func vaultEnsureArchive() error {
+	c, err := LoadVaultConfig()
+	if err != nil || c.Archive != "" {
+		return err
+	}
+	out, err := vaultExec("psql", "-XAtc", "SELECT system_identifier FROM pg_control_system()")
+	if err != nil {
+		return fmt.Errorf("reading the vault database's system identifier: %w: %s", err, lastLines(out, 2))
+	}
+	id := strings.TrimSpace(out)
+	if _, err := strconv.ParseUint(id, 10, 64); err != nil {
+		return fmt.Errorf("the vault database's system identifier read as %q", id)
+	}
+	c.Archive = id
+	return saveVaultConfig(c)
+}
 
 // vaultWalgEnvContent is the vault database's wal-g settings: file storage
 // on the staging volume, and the backup key when the target is encrypted.
@@ -324,8 +352,12 @@ func VaultMirror() error {
 	if vaultShipping() {
 		return ErrVaultIsStandby // its staging volume is the bucket's copy, not to be sent back
 	}
+	if err := vaultEnsureArchive(); err != nil {
+		return err
+	}
 	t := vaultTarget()
-	out, err := captureCombined("docker", vaultUploaderArgs(t, vaultMCEnvFile(), mcImage())...)
+	dest := strings.TrimPrefix(VaultBackupRoot(t), "s3://")
+	out, err := vaultUploaderExec(false, vaultMirrorScript(dest, "/staging/wal-g", "t/"+dest, true))
 	st := loadVaultBackupState()
 	if err != nil {
 		st.MirrorErr, st.MirrorErrAt = lastLines(out, 2), time.Now().UTC()
@@ -337,14 +369,101 @@ func VaultMirror() error {
 	return nil
 }
 
-// vaultUploaderArgs is the uploader's docker command: on the engine's own
-// network, never the vault's; the staging volume read-only; the bucket's keys
-// from an env file, never an argument.
-func vaultUploaderArgs(t Target, mcEnv, img string) []string {
-	dest := strings.TrimPrefix(VaultBackupRoot(t), "s3://")
-	return []string{"run", "--rm", "--label", managedLabel, "--network", network,
-		"--env-file", mcEnv, "-v", VaultStagingVolume + ":/staging:ro",
-		"--entrypoint", "sh", img, "-c", "mc mirror --overwrite --quiet /staging/wal-g t/" + dest}
+// The uploader copies the vault's archive between the staging volume and the
+// bucket, every minute. It stays up, idle, and each copy is a `docker exec`
+// in it: a container made and removed every minute changes the host's
+// network interfaces each time, and a browser on the same machine (Chromium,
+// on Linux) drops every request it has in flight when they change. The
+// console's own tests met that, a page's request failing at random.
+//
+// It holds no secret: the bucket's keys go in with each copy, from an env
+// file, so new keys need no new container. Its label names what it was made
+// with (the image, the network, the volume read-only or not); anything else
+// makes it again.
+const (
+	vaultUploaderContainer = "fox-vault-uploader"
+	vaultUploaderLabel     = "dev.dbengine.vault-uploader"
+	// vaultUploaderIdle keeps it up doing nothing, and lets it stop at once.
+	vaultUploaderIdle = `trap 'exit 0' TERM INT; while :; do sleep 3600 & wait $!; done`
+)
+
+var vaultUploaderMu sync.Mutex // the schedule and a backup asked for may both copy
+
+// vaultUploaderStamp is what the uploader is made with, for its label.
+func vaultUploaderStamp(img string, rw bool) string {
+	mode := "ro"
+	if rw {
+		mode = "rw"
+	}
+	return img + "|" + network + "|" + mode
+}
+
+// vaultUploaderRunArgs makes the uploader: on the engine's own network, never
+// the vault's; the staging volume read-only on a primary, which only sends
+// it, and writable only on a standby fed from the bucket, which fills it.
+func vaultUploaderRunArgs(img string, rw bool) []string {
+	mount := VaultStagingVolume + ":/staging"
+	if !rw {
+		mount += ":ro"
+	}
+	return []string{"run", "-d", "--name", vaultUploaderContainer, "--label", managedLabel,
+		"--label", vaultUploaderLabel + "=" + vaultUploaderStamp(img, rw), "--network", network,
+		"-v", mount, "--entrypoint", "sh", img, "-c", vaultUploaderIdle}
+}
+
+// ensureVaultUploader has the uploader running as rw asks, making it again
+// when it was made otherwise.
+func ensureVaultUploader(rw bool) error {
+	img := mcImage()
+	want := vaultUploaderStamp(img, rw)
+	if out, err := capture("docker", "inspect", "-f", "{{.State.Running}} {{index .Config.Labels \""+vaultUploaderLabel+"\"}}", vaultUploaderContainer); err == nil {
+		running, stamp, _ := strings.Cut(strings.TrimSpace(out), " ")
+		if stamp == want {
+			if running == "true" {
+				return nil
+			}
+			if _, err := captureCombined("docker", "start", vaultUploaderContainer); err == nil {
+				return nil
+			}
+		}
+		removeContainer(vaultUploaderContainer)
+	}
+	if out, err := captureCombined("docker", vaultUploaderRunArgs(img, rw)...); err != nil {
+		return fmt.Errorf("starting the vault's uploader: %w: %s", err, lastLines(out, 2))
+	}
+	return nil
+}
+
+// vaultUploaderExec runs a copy in the uploader, the bucket's keys given to
+// that copy alone.
+func vaultUploaderExec(rw bool, script string) (string, error) {
+	vaultUploaderMu.Lock()
+	defer vaultUploaderMu.Unlock()
+	if err := ensureVaultUploader(rw); err != nil {
+		return "", err
+	}
+	return captureCombined("docker", vaultUploaderExecArgs(vaultMCEnvFile(), script)...)
+}
+
+func vaultUploaderExecArgs(mcEnv, script string) []string {
+	return []string{"exec", "--env-file", mcEnv, vaultUploaderContainer, "sh", "-c", script}
+}
+
+// vaultMirrorScript is an mc mirror that fails when it did not copy. mc
+// mirror exits 0 with the bucket unreachable, having copied nothing: so the
+// bucket is looked at first, and afterwards mc diff must find nothing of
+// from missing from to, or different there. remote is the bucket's side,
+// bucket[/prefix]/vault/<id>.
+func vaultMirrorScript(remote, from, to string, overwrite bool) string {
+	o := ""
+	if overwrite {
+		o = "--overwrite "
+	}
+	bucket := strings.SplitN(remote, "/", 2)[0]
+	return "mc stat t/" + bucket + " >/dev/null || exit 3; " +
+		"mc mirror " + o + "--quiet " + from + " " + to + " || exit 4; " +
+		"mc diff " + from + " " + to + ` | { n=0; while IFS= read -r l; do case "$l" in "<"*|"!"*) n=$((n+1)) ;; esac; done; ` +
+		`[ "$n" = 0 ] || { echo "$n file(s) not copied"; exit 5; }; }`
 }
 
 // vaultPrune keeps the newest full backups: two in the staging volume, the
@@ -439,7 +558,7 @@ func parseVaultArchiver(out string) VaultArchiver {
 type VaultBackupStatus struct {
 	Target       string        `json:"target"`     // described, without the secret
 	OwnTarget    bool          `json:"own_target"` // the vault's own, not main's
-	Root         string        `json:"root"`       // s3://bucket[/prefix]/vault
+	Root         string        `json:"root"`       // s3://bucket[/prefix]/vault/<system identifier>
 	Encrypted    bool          `json:"encrypted"`
 	Newest       *VaultBackup  `json:"newest,omitempty"` // in the staging volume
 	Interval     string        `json:"interval"`         // FOX_BACKUP_INTERVAL, "off" when off

@@ -182,6 +182,9 @@ printf '%s\n' "$PASSWORD" | "$S" user create e2e-masked@foxbyte.dev >/dev/null 2
 # Its image is built from this checkout when it cannot be pulled; a vault set
 # up by an earlier run is kept, and setup says so.
 FOX_VAULT_IMAGE_CONTEXT="$ROOT" "$S" vault setup --yes >/dev/null 2>&1 || "$S" vault status >/dev/null 2>&1 || echo "warning: the vault could not be set up; vault.spec.ts will fail"
+# vaultbackup.spec.ts rehearses a restore from the bucket: a base backup of
+# the vault there first (review B1).
+"$S" vault backup now >/dev/null 2>&1 || echo "warning: no base backup of the vault; vaultbackup.spec.ts will fail"
 
 # Incremental pipelines (points 2.2, 2.4): pipelines-incremental.spec.ts reads
 # a Postgres of its own, started here for the same reason as the others: a
