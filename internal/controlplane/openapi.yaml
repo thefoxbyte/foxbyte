@@ -3606,7 +3606,7 @@ paths:
         interval, and what is wrong if not. And the base backups in the bucket. The bucket's keys never reach the
         vault's sealed network.
       responses:
-        "200": { description: '{"status": {"backed_up", "root", "newest", "last_mirror", "archiver", "problems", …}, "backups": [{"name", "finished", "bytes"}], "backups_error"?}', content: { application/json: { schema: { type: object } } } }
+        "200": { description: '{"status": {"backed_up", "root", "newest", "last_mirror", "archiver", "problems", …}, "backups": [{"name", "finished", "bytes"}], "backups_error"?, "standby": {"configured", "addr", "streaming", "lag_bytes", "healthy", "problem"?, "last_failover"?}}', content: { application/json: { schema: { type: object } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { description: Not an admin, or a licence without the vault }
         "409": { description: The vault is not set up }

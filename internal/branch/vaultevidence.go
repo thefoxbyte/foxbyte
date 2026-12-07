@@ -295,6 +295,7 @@ type vaultMachine struct {
 	backup    VaultBackupStatus
 	backupErr error
 	restore   VaultRestoreState
+	standby   VaultStandbyStatus
 }
 
 func readVaultMachine() vaultMachine {
@@ -320,12 +321,14 @@ func readVaultMachine() vaultMachine {
 	if m.set {
 		m.backup, m.backupErr = ReadVaultBackupStatus()
 		m.restore = ReadVaultRestoreState()
+		m.standby = ReadVaultStandbyStatus()
 	}
 	return m
 }
 
 // vaultDRChecks are 7(f)'s checks on this machine (review B1): the vault
-// database backed up off it, and a restore of it rehearsed with the keys.
+// database backed up off it, a restore of it rehearsed with the keys, and a
+// standby streaming.
 func vaultDRChecks(m vaultMachine) []VaultCheck {
 	backed := "not backed up"
 	switch {
@@ -341,9 +344,14 @@ func vaultDRChecks(m vaultMachine) []VaultCheck {
 		c := m.restore.Last
 		restored = fmt.Sprintf("rehearsed %s: base backup %s read back from %s, opened with %s", c.At.UTC().Format("2006-01-02 15:04 MST"), c.Backup, c.Target, c.Keys)
 	}
+	standby := m.standby.Problem
+	if m.standby.Healthy {
+		standby = fmt.Sprintf("at %s, %d bytes of WAL behind", m.standby.Addr, m.standby.LagBytes)
+	}
 	return []VaultCheck{
 		check("the vault database is backed up off this machine, its WAL archived continuously", m.backupErr == nil && m.backup.BackedUp, BasisChecked, backed),
 		check("a restore of it from the bucket, opened with the keys, was rehearsed and passed", m.restore.Proven, BasisChecked, restored),
+		check("a standby of it is streaming, on the vault's own network", m.standby.Healthy, BasisChecked, standby),
 	}
 }
 

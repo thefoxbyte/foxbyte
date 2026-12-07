@@ -101,8 +101,12 @@ func vaultTokenFiles() ([]string, error) {
 	return out, nil
 }
 
-// vaultTokenFingerprint names the token's files as they are now: a key made,
-// rotated or destroyed changes it.
+// vaultTokenFingerprint names the token's keys as they are now: a key made,
+// rotated or destroyed changes it. Only the key objects count: SoftHSM
+// rewrites token.object (the token's own record: its flags as well as its
+// wrapped key) and its generation counter whenever the service starts, which
+// would make an export look stale after every restart; the lock files are
+// empty.
 func vaultTokenFingerprint() (string, error) {
 	files, err := vaultTokenFiles()
 	if err != nil {
@@ -111,7 +115,7 @@ func vaultTokenFingerprint() (string, error) {
 	h := sha256.New()
 	n := 0
 	for _, f := range files {
-		if !strings.HasPrefix(f, "tokens/") {
+		if !strings.HasPrefix(f, "tokens/") || !vaultTokenKeyFile(f) {
 			continue
 		}
 		b, err := os.ReadFile(vaultPath(filepath.FromSlash(f)))
@@ -126,6 +130,13 @@ func vaultTokenFingerprint() (string, error) {
 		return "", fmt.Errorf("%w: the software token has no files in %s", ErrInvalidRequest, vaultPath("tokens"))
 	}
 	return hex.EncodeToString(h.Sum(nil))[:16], nil
+}
+
+// vaultTokenKeyFile is a key object: <id>.object, not the token's own
+// token.object, its generation counter or a lock.
+func vaultTokenKeyFile(f string) bool {
+	base := path.Base(f)
+	return strings.HasSuffix(base, ".object") && base != "token.object"
 }
 
 func requireSoftToken() (*VaultConfig, error) {

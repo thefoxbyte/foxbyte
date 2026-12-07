@@ -135,6 +135,30 @@ func TestVaultTokenSealRefusals(t *testing.T) {
 	}
 }
 
+// SoftHSM rewrites the token's own record and its generation counter each
+// time the service starts: that is not a new key, and the export stays
+// current. A key object changed is.
+func TestVaultTokenFingerprintIsTheKeys(t *testing.T) {
+	vaultTokenForTest(t, false)
+	if _, _, err := VaultTokenExport(testPassphrase); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{"token.object": "flags rewritten at login", "generation": "9", "a1.lock": ""} {
+		if err := os.WriteFile(vaultPath("tokens", "0a1b-uuid", name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if st, _ := ReadVaultTokenState(); !st.Current {
+		t.Fatalf("a restart's rewrite made the export stale: %+v", st)
+	}
+	if err := os.WriteFile(vaultPath("tokens", "0a1b-uuid", "b2.object"), []byte("a key rotated in"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := ReadVaultTokenState(); st.Current {
+		t.Fatalf("a new key object left the export current: %+v", st)
+	}
+}
+
 // A different token on the machine is replaced only when asked.
 func TestVaultTokenImportReplaces(t *testing.T) {
 	vaultTokenForTest(t, false)

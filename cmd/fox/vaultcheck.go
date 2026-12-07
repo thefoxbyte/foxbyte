@@ -35,7 +35,7 @@ func checkVaultLines() []checkLine {
 	if s.Database && s.Service {
 		b, berr := branch.ReadVaultBackupStatus()
 		tok, terr := branch.ReadVaultTokenState()
-		out = append(out, vaultDRLines(b, berr, branch.ReadVaultRestoreState(), tok, terr, time.Now())...) // vaultbackupcheck.go
+		out = append(out, vaultDRLines(b, berr, branch.ReadVaultRestoreState(), branch.ReadVaultStandbyStatus(), tok, terr, time.Now())...) // vaultbackupcheck.go
 	}
 	return out
 }

@@ -42,7 +42,7 @@ func registerVaultBackup(mux *http.ServeMux) {
 			vaultFail(w, err)
 			return
 		}
-		out := map[string]any{"status": s, "backups": []*branch.VaultBackup{}}
+		out := map[string]any{"status": s, "backups": []*branch.VaultBackup{}, "standby": branch.ReadVaultStandbyStatus()}
 		if bs, err := branch.VaultBucketBackups(); err != nil {
 			out["backups_error"] = err.Error()
 		} else {

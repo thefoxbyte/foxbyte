@@ -43,6 +43,7 @@ import (
 //	fox vault declarations [--kind k] [--all] [--json]
 //	fox vault backup [status|now|list|verify [--last]|target set …|target clear] [--json]   (review B1)
 //	fox vault token [status|export --out f|import f [--replace]]           (review B1)
+//	fox vault standby [status|enable|disable], fox vault failover --yes    (review B1)
 //
 // The CLI is the operator's, on the machine: it reaches the vault service
 // directly, and each call is in the security log with the vault's log head.
@@ -93,6 +94,10 @@ func vaultCmd(args []string) {
 		vaultBackupCmd(args)
 	case "token":
 		vaultTokenCmd(args)
+	case "standby":
+		vaultStandbyCmd(args)
+	case "failover":
+		vaultFailoverCmd(args)
 	default:
 		fmt.Fprintf(os.Stderr, "unknown vault command %q\n\n%s", sub, vaultUsage)
 		os.Exit(2)
@@ -124,6 +129,8 @@ const vaultUsage = `usage:
   fox vault backup verify [--last] [--json]   (restore into a throwaway copy, read a probe back with the keys)
   fox vault backup target set s3://BUCKET[/PREFIX] --endpoint URL --access-key KEY [--region R] [--path-style] [--encrypt|--no-encrypt]
   fox vault backup target clear
+  fox vault standby [status [--json] | enable | disable]   (a standby on this machine; fox ha enable makes it too)
+  fox vault failover --yes   (promote the vault's standby; fox ha failover does it with main's)
   fox vault token [status] [--json]
   fox vault token export --out FILE [--force]   (passphrase on stdin)
   fox vault token import FILE [--replace]       (passphrase on stdin)

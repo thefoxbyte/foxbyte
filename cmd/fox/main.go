@@ -958,6 +958,7 @@ func haCmd(args []string) {
 	switch args[0] {
 	case "enable":
 		must(branch.HAEnable())
+		vaultFollowsHA("enable") // review B1: the vault's standby goes with main's
 	case "status":
 		must(branch.HAStatus())
 	case "failover":
@@ -974,8 +975,10 @@ func haCmd(args []string) {
 			return
 		}
 		must(branch.HAFailover(hasFlag(args, "--force")))
+		vaultFollowsHA("failover")
 	case "disable":
 		must(branch.HADisable())
+		vaultFollowsHA("disable")
 	case "failback":
 		must(branch.HAFailback())
 	case "sync":

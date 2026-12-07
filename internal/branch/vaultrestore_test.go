@@ -95,15 +95,16 @@ func TestVaultDRChecks(t *testing.T) {
 		backup:  VaultBackupStatus{Problems: []string{"no base backup of the vault yet"}},
 		restore: VaultRestoreState{Advice: "no restore of the vault has been rehearsed: fox vault backup verify"},
 	})
-	if len(cs) != 2 || cs[0].OK || cs[1].OK || !strings.Contains(cs[0].Detail, "no base backup") || !strings.Contains(cs[1].Detail, "vault backup verify") {
+	if len(cs) != 3 || cs[0].OK || cs[1].OK || cs[2].OK || !strings.Contains(cs[0].Detail, "no base backup") || !strings.Contains(cs[1].Detail, "vault backup verify") {
 		t.Fatalf("before: %+v", cs)
 	}
 	cs = vaultDRChecks(vaultMachine{
 		backup: VaultBackupStatus{BackedUp: true, Root: "s3://wal-archive/vault",
 			Newest: &VaultBackup{Name: "base_000000010000000000000006", Finished: now.Add(-time.Hour)}},
 		restore: VaultRestoreState{Proven: true, Last: &VaultRestoreCheck{At: now, OK: true, Backup: "base_000000010000000000000006", Target: "s3://wal-archive/vault", Keys: "the software token ab12"}},
+		standby: VaultStandbyStatus{Configured: true, Addr: "172.29.213.4", Streaming: true, Healthy: true, LagBytes: 0},
 	})
-	if !cs[0].OK || !cs[1].OK || !strings.Contains(cs[0].Detail, "s3://wal-archive/vault") || !strings.Contains(cs[1].Detail, "opened with the software token ab12") {
+	if !cs[0].OK || !cs[1].OK || !cs[2].OK || !strings.Contains(cs[2].Detail, "172.29.213.4") || !strings.Contains(cs[0].Detail, "s3://wal-archive/vault") || !strings.Contains(cs[1].Detail, "opened with the software token ab12") {
 		t.Fatalf("after: %+v", cs)
 	}
 	for _, c := range cs {

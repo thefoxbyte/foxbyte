@@ -12,10 +12,11 @@ import (
 )
 
 // vaultDRLines are fox check's lines for the vault's backups, the last
-// rehearsal of its restore and the software token's export (review B1),
-// graded as main's "backups" and "restore proven" are: missing or stale
-// warns, a rehearsal that failed fails.
-func vaultDRLines(b branch.VaultBackupStatus, berr error, r branch.VaultRestoreState, tok branch.VaultTokenState, terr error, now time.Time) []checkLine {
+// rehearsal of its restore, its standby and the software token's export
+// (review B1, design section 4): backups late fail (none yet warns), a
+// rehearsal stale warns and failed fails, no standby or one lagging warns, a
+// software token not exported as it is warns.
+func vaultDRLines(b branch.VaultBackupStatus, berr error, r branch.VaultRestoreState, sb branch.VaultStandbyStatus, tok branch.VaultTokenState, terr error, now time.Time) []checkLine {
 	var out []checkLine
 	switch {
 	case berr != nil:
@@ -23,10 +24,12 @@ func vaultDRLines(b branch.VaultBackupStatus, berr error, r branch.VaultRestoreS
 	case b.BackedUp && b.Newest != nil:
 		out = append(out, ok("vault backup", fmt.Sprintf("newest %s, %dh old, WAL copied %s ago, in %s",
 			b.Newest.Name, int(now.Sub(b.Newest.Finished).Hours()), now.Sub(b.LastMirror).Round(time.Minute), b.Root)))
-	case len(b.Problems) > 0:
-		out = append(out, warn("vault backup", strings.Join(b.Problems, "; "), brand.CLI+" vault backup now"))
+	case b.Newest == nil:
+		// None yet: the schedule takes the first. Main's line warns the same.
+		out = append(out, warn("vault backup", "no base backup of the vault yet: "+strings.Join(b.Problems, "; "), brand.CLI+" vault backup now"))
 	default:
-		out = append(out, warn("vault backup", "not backed up", brand.CLI+" vault backup now"))
+		// Late, or its WAL not reaching the bucket (design: fails).
+		out = append(out, fail("vault backup", strings.Join(b.Problems, "; "), brand.CLI+" vault backup status"))
 	}
 	switch {
 	case r.Proven && r.Last != nil:
@@ -37,6 +40,12 @@ func vaultDRLines(b branch.VaultBackupStatus, berr error, r branch.VaultRestoreS
 			brand.CLI+" vault backup verify"))
 	default:
 		out = append(out, warn("vault restore", r.Advice, brand.CLI+" vault backup verify"))
+	}
+	switch {
+	case sb.Healthy:
+		out = append(out, ok("vault standby", fmt.Sprintf("streaming at %s, %d bytes of WAL behind", sb.Addr, sb.LagBytes)))
+	default:
+		out = append(out, warn("vault standby", sb.Problem, brand.CLI+" vault standby status"))
 	}
 	switch {
 	case terr != nil:

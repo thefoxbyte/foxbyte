@@ -77,6 +77,12 @@ type VaultConfig struct {
 	Token   string `json:"token"`
 	// HSM is the customer's HSM; nil means FoxByte's own software token.
 	HSM *VaultHSM `json:"hsm,omitempty"`
+	// The standby (review B1, vaultstandby.go): the volume the database runs
+	// on once a failover has moved it ("" for VaultDBVolume), the standby when
+	// there is one, and the last failover.
+	DBVolume     string               `json:"db_volume,omitempty"`
+	Standby      *VaultStandby        `json:"standby,omitempty"`
+	LastFailover *VaultFailoverRecord `json:"last_failover,omitempty"`
 }
 
 // VaultHSM is a customer's HSM: its client library's directory on this
@@ -518,20 +524,13 @@ func vaultUp(c *VaultConfig, img string) error {
 		if err := prepareVaultStaging(PostgresImageFor(c.PGMajor)); err != nil {
 			return err
 		}
-		args := []string{"run", "-d", "--name", vaultDBContainer, "--network", VaultNetwork, "--ip", c.DBAddr,
-			"--label", managedLabel, "--label", vaultLabel,
-			"--env-file", vaultPath("db.env"),
-			"-v", VaultDBVolume + ":/var/lib/postgresql",
-			"-v", vaultPath("db", "pg_hba.conf") + ":/etc/fox-vault-db/pg_hba.conf:ro",
-			"-v", vaultPath("db", "init.sh") + ":/docker-entrypoint-initdb.d/10-fox-vault.sh:ro",
-		}
-		args = append(args, vaultArchiveArgs()...)
-		args = append(args, restartPolicy...)
-		args = append(args, PostgresImageFor(c.PGMajor), "-c", "hba_file=/etc/fox-vault-db/pg_hba.conf", "-c", "listen_addresses=*")
-		args = append(args, vaultArchiveSettings()...)
-		if err := run("docker", args...); err != nil {
+		if err := run("docker", vaultDBRunArgs(c, vaultDBContainer, c.DBAddr, c.dbVolume())...); err != nil {
 			return fmt.Errorf("starting the vault database: %w", err)
 		}
+	}
+	// The standby, when there is one on this machine (vaultstandby.go).
+	if err := vaultStandbyUp(c); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: the vault's standby: %v\n", err)
 	}
 	// A service made from an older image than this fox needs is made again
 	// from the current one: an older one answers calls it does not know in
