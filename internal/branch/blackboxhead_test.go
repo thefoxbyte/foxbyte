@@ -5,6 +5,7 @@ package branch
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -130,7 +131,8 @@ func TestBlackboxHeadIsNotAnAnchor(t *testing.T) {
 	if filepath.Dir(p) != filepath.Join(anchorBase(), "_blackbox-head") || filepath.Ext(p) != ".head" {
 		t.Errorf("record at %s", p)
 	}
-	if fi, err := os.Stat(p); err != nil || fi.Mode().Perm() != 0o600 {
+	// Readable by the engine's user alone; Windows files have no such bits.
+	if fi, err := os.Stat(p); err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) {
 		t.Errorf("record %v, %v; want it written 0600", fi, err)
 	}
 	if checkName("_blackbox-head") == nil {
