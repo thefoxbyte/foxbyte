@@ -533,6 +533,7 @@ func BranchBeforeEntryAfter(src string, entryID int64, newName string, logf func
 	}
 	// A new branch under this name: no earlier branch's key may open it.
 	revokeBranchKeys(newName, "a branch was restored under this name")
+	forgetBlackboxHead(newName) // nor an earlier branch's Blackbox record (B2)
 	primary := strings.TrimPrefix(PrimaryContainer(), containerPrefix)
 
 	// 1. The entry, with its transaction id and WAL position when captured.

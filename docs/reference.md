@@ -49,12 +49,29 @@ says what that means for an erasure request.
 
 ```bash
 fox blackbox            # every schema change on this branch, most recent first
-fox blackbox verify     # check the hash chain: an edited or deleted entry breaks it
+fox blackbox verify     # check the hash chain: an edited or deleted entry breaks it,
+                        # and the newest entry against the record kept outside the database
+fox blackbox head       # that record, per branch, and anything it found
 ```
 
 **It cannot be quietly rewritten.** The table is append-only, and each row is
 hash-chained to the one before it, so a deleted or edited entry breaks the chain
-and `fox blackbox verify` catches it. A database superuser could rewrite rows
+and `fox blackbox verify` catches it. The chain cannot see the newest entries
+removed from the end, since what is left is still a whole chain, so the newest
+entry is also **recorded outside the database**, in every edition: each branch's
+newest entry id and hash, written beside the anchors (under `FOX_ANCHOR_DIR` when
+set) by the control plane every minute and at every verify. An entry the record
+names that is gone, or has another hash, makes `fox blackbox verify`, the
+integrity report, the console's Verify and `fox check` fail, and is written once
+to the security log (`blackbox.head`). It stands until an admin who has found
+out why accepts the Blackbox as it is:
+`fox blackbox head accept <branch> --reason "…"`, also recorded there.
+FoxByte's own commands that move a Blackbox back move the record with them and
+say so in the security log: a pipeline rollback, an HA failover and failback, a
+PostgreSQL upgrade rolled back; a branch deleted, reset or remade takes its
+record with it. The record is unsigned. It holds against the database's own
+users, who cannot reach the file, but not against root on the machine, who can
+rewrite it along with the database. A database superuser could rewrite rows
 *and* recompute every hash after them; that is what **anchors** are for. Every
 few minutes the engine writes a checkpoint of the chain to a file outside the
 database, signed with a key the database cannot read, and
@@ -503,7 +520,10 @@ fox branch owner qa you@example.com  # hand a CLI-made branch to an account (sho
 
 ```bash
 fox blackbox [branch] [--limit N] # captured DDL — attributed and policy-checked
-fox blackbox verify [branch]    # verify the tamper-evident hash chain
+fox blackbox verify [branch]    # verify the tamper-evident hash chain, and the newest entry
+                                # against the record kept outside the database
+fox blackbox head [branch] [--json]               # that record, and what it found
+fox blackbox head accept <branch> --reason "…"    # accept the Blackbox as it is, once looked into
 fox blackbox revert --to <ts>   # point-in-time restore of main on :5433 (like fox restore)
 ```
 
@@ -1303,6 +1323,7 @@ features need a licence — without one it behaves exactly like Standard.
 |---|---|---|
 | Branching, gateway, backups, PITR, time travel | yes | yes |
 | Blackbox: the hash-chained record of every schema change | yes | yes |
+| The Blackbox's newest entry recorded outside the database, checked every minute (`fox blackbox head`) | yes | yes |
 | Agent guardrails: TRUNCATE blocked; agents' DELETE/UPDATE limited by rows changed, and refused without a WHERE | yes | yes |
 | Realtime row-level change feed | — | yes |
 | Writing signed Blackbox anchors (checkpoints, on a schedule) | — | yes |

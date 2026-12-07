@@ -539,6 +539,10 @@ func Init() error {
 		if err := store.createEmpty("main"); err != nil {
 			return err
 		}
+		// A main made afresh has a Blackbox of its own: a record kept from
+		// the one before (its data removed, this machine's state kept) would
+		// report its entries as removed (B2).
+		forgetBlackboxHead("main")
 	}
 	if err := run("chown", "-R", pgUID+":"+pgUID, mountpoint("main")); err != nil {
 		return err
@@ -993,6 +997,9 @@ func createLocked(name, parent string, keepKeys bool) error {
 	defer noteStateChange()
 	forgetBranchRoles(name)
 	forgetCatalogScan(name)
+	// A record left by an earlier branch of this name, one removed outside
+	// FoxByte: the new branch's Blackbox is its parent's, and starts its own.
+	forgetBlackboxHead(name)
 	// Cloning a branch that doesn't exist fails deep in the storage layer with a
 	// message about datasets or snapshots; say what's actually wrong.
 	if !branchExists(parent) {
@@ -1098,6 +1105,8 @@ func deleteLocked(name string, keepKeys bool) error {
 		return err
 	}
 	forgetMaskedBranch(name)
+	// Its Blackbox went with its data: the record goes too, and says so (B2).
+	forgetBlackboxHead(name)
 	// A branch closed until an erasure was applied to it again is gone with it.
 	_ = unmarkReapplying(name)
 	return nil

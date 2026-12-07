@@ -265,7 +265,10 @@ Promotion — review a branch's changes, then apply them (schema only):
 
 Blackbox — the database's record of every schema change (RECORD layer; fox ledger … works too):
   blackbox [branch] [--limit N]   Show captured DDL changes — attributed & policy-checked
-  blackbox verify [branch]        Verify the tamper-evident hash chain is intact
+  blackbox verify [branch]        Verify the tamper-evident hash chain is intact, and its newest entry
+                                  against the record kept outside the database (entries removed from the end)
+  blackbox head [branch] [--json] That record, per branch: checked every minute; what it found
+  blackbox head accept <branch> --reason "…"   Accept the Blackbox as it is, once looked into (security log)
   blackbox upgrade [branch|--all] Apply the current Blackbox definition to existing branches
   realtime status | setup | teardown | slots   The row-level change feed
   audit-log status | setup | off              pgAudit: who changed the schema, roles and marked tables (no values kept)
@@ -828,12 +831,18 @@ func ledgerCmd(args []string) {
 		ledgerUpgradeCmd(args[1:])
 		return
 	}
+	if len(args) > 0 && args[0] == "head" {
+		blackboxHeadCmd(args[1:])
+		return
+	}
 	if len(args) > 0 && args[0] == "verify" {
 		name := "main"
 		if len(args) > 1 && !strings.HasPrefix(args[1], "-") {
 			name = args[1]
 		}
-		msg, err := branch.LedgerVerify(name)
+		// The chain, then the newest entry against the record kept outside
+		// the database, which catches entries removed from the end (B2).
+		msg, err := branch.LedgerVerifyFull(name)
 		must(err)
 		fmt.Println(msg)
 		return

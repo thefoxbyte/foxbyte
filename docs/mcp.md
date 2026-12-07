@@ -94,7 +94,7 @@ Blackbox — the tamper-evident record of every schema change:
 | Tool | What it does | Arguments |
 |---|---|---|
 | `changes` | Recent schema changes: who changed what, when, with which tool | `branch`, `limit` |
-| `verify_ledger` | Recomputes the hash chain to check nothing was altered | `branch` |
+| `verify_ledger` | Recomputes the hash chain to check nothing was altered, and checks the newest entry against the record kept outside the database (entries removed from the end) | `branch` |
 | `ledger_integrity` | Checks the record against anchors stored outside the database — catches edited, deleted or wiped history | `branch` |
 | `ledger_entries` | Newest entries with their ids (feed one to `branch_before_change`) | `branch`, `limit` |
 | `branch_before_change` | New branch holding `main` as it was just before a given entry | `entry_id` (required), `branch`, `name` |

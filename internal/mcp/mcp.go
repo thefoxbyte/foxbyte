@@ -174,7 +174,7 @@ func toolList() []map[string]any {
 				"limit":  map[string]any{"type": "integer", "description": "max rows (default 50)"},
 			}, nil),
 		tool("verify_ledger",
-			"Verify a branch's Blackbox has not been tampered with (recomputes the hash chain).",
+			"Verify a branch's Blackbox has not been tampered with (recomputes the hash chain, and checks its newest entry against the record kept outside the database, which catches entries removed from the end).",
 			map[string]any{"branch": str("branch name (default main)")}, nil),
 		tool("ledger_integrity",
 			"Check a branch's Blackbox against its checkpoint anchors, which are stored outside the database — catches edited, deleted or wiped history even if the hash chain was rewritten.",
@@ -539,7 +539,7 @@ func runAllowedTool(tool, name string, args json.RawMessage) (string, error) {
 			Branch string `json:"branch"`
 		}
 		_ = json.Unmarshal(args, &a)
-		return branch.LedgerVerify(a.Branch)
+		return branch.LedgerVerifyFull(a.Branch)
 
 	case "ledger_integrity":
 		var a struct {

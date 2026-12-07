@@ -470,6 +470,7 @@ func RestoreExport(archive, from, into string) error {
 	}
 	// A new branch under this name: no earlier branch's key may open it.
 	revokeBranchKeys(into, "a branch was restored under this name")
+	forgetBlackboxHead(into) // nor an earlier branch's Blackbox record (B2)
 	dir, err := os.MkdirTemp("", "fox-restore-")
 	if err != nil {
 		return err

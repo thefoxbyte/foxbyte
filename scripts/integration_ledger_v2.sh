@@ -401,15 +401,28 @@ DO \$\$ DECLARE r record; prev text := ''; BEGIN
     UPDATE bb.schema_ledger s SET row_hash = bb._ledger_hash(s) WHERE s.id = r.id RETURNING s.row_hash INTO prev;
   END LOOP; END \$\$;"
 pg pg-v2int "$FORGE" >/dev/null
-assert_eq "forged edit: the in-database hash-chain check is fooled" "$($S ledger verify v2int 2>&1 | grep -c 'ledger intact')" "1"
+# The chain alone is fooled; since B2 the free check also compares the newest
+# entry with the record kept outside the database (started by the integrity
+# checks above), whose hash the rewrite changed.
+assert_eq "forged edit: the in-database hash chain is fooled" \
+  "$(pg pg-v2int "SELECT broken FROM bb.ledger_verify()")" "0"
+assert_eq "forged edit: …but the record kept outside the database catches it (fox blackbox verify)" \
+  "$($S ledger verify v2int 2>&1 | grep -c 'ledger TAMPERED — entry #[0-9]* has changed since the record kept outside the database')" "1"
 assert_eq "forged edit: integrity against the anchors is TAMPERED" "$(integrity_state v2int)" "TAMPERED"
 "$VERIFY" --dsn "$V2DSN" --anchors "$ANCH/v2int" >/dev/null 2>&1
 assert_eq "forged edit: fox-verify exits 1" "$?" "1"
 $S admin revoke "$USER_EMAIL" --branch v2int >/dev/null 2>&1
 
 fresh_branch v2int
+# A verify first, which starts the branch's record outside the database (B2),
+# unless the minute's check already has.
+assert_eq "a verify records the newest entry outside the database" \
+  "$($S ledger verify v2int 2>&1 | grep -c 'ledger intact.*newest entry #[0-9]* \(recorded\|matches the record\) outside the database (unsigned)')" "1"
 pg pg-v2int "SET session_replication_role = replica; DELETE FROM bb.schema_ledger WHERE id = (SELECT max(id) FROM bb.schema_ledger)" >/dev/null
-assert_eq "deleted newest anchored entry: the in-database check still passes" "$($S ledger verify v2int 2>&1 | grep -c 'ledger intact')" "1"
+assert_eq "deleted newest anchored entry: the in-database chain still passes" \
+  "$(pg pg-v2int "SELECT broken FROM bb.ledger_verify()")" "0"
+assert_eq "deleted newest anchored entry: …and fox blackbox verify says entries were removed, in every edition" \
+  "$($S ledger verify v2int 2>&1 | grep -c 'ledger TAMPERED — entries removed')" "1"
 assert_eq "deleted newest anchored entry: integrity is TAMPERED" "$(integrity_state v2int)" "TAMPERED"
 
 fresh_branch v2int

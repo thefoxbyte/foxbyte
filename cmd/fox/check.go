@@ -89,6 +89,7 @@ func checks() []check {
 		one("API is closed", checkAPIClosed),
 		one("main write", checkMainWrite),
 		one("blackbox", checkBlackbox),
+		one("blackbox record", checkBlackboxRecords),
 		one("blackbox anchors", checkAnchors),
 		one("anchor target", checkAnchorTarget),
 		one("change feed", checkRealtime),
@@ -627,12 +628,45 @@ func checkAPIClosed() checkLine {
 }
 
 func checkBlackbox() checkLine {
-	out, err := branch.LedgerVerify("main")
+	// The record's lock is waited for briefly: a branch busy for longer is
+	// said in the line, which must arrive within the check's own time.
+	out, err := branch.LedgerVerifyFullWithin("main", 3*time.Second)
 	if err != nil {
 		return fail("blackbox", "cannot verify the record: "+firstLine(err.Error()),
 			fmt.Sprintf("%s blackbox verify main", brand.CLI))
 	}
 	return ok("blackbox", firstLine(out))
+}
+
+// headBranchExists is branch.Exists, a variable for the tests.
+var headBranchExists = branch.Exists
+
+// checkBlackboxRecords is every branch's record of its newest Blackbox entry,
+// kept outside the database (B2): a branch where entries were found removed
+// or changed, until an admin accepts it, fails here.
+func checkBlackboxRecords() checkLine {
+	// A record outlives a branch removed outside FoxByte: nothing is left to
+	// check, so it is not counted.
+	var heads []branch.BlackboxHead
+	for _, h := range branch.BlackboxHeads() {
+		if h.Branch == "main" || headBranchExists(h.Branch) {
+			heads = append(heads, h)
+		}
+	}
+	var found []string
+	for _, h := range heads {
+		if h.Problem != "" {
+			found = append(found, h.Branch+": "+h.Problem)
+		}
+	}
+	if len(found) > 0 {
+		return fail("blackbox record", fmt.Sprintf("%d branch(es): %s", len(found), strings.Join(found, "; ")),
+			fmt.Sprintf("find out what removed them (%s audit log, the security log); then %s blackbox head accept <branch> --reason \"…\"", brand.CLI, brand.CLI))
+	}
+	if len(heads) == 0 {
+		return ok("blackbox record", "none yet: started for each running branch within a minute of the control plane starting")
+	}
+	return ok("blackbox record", fmt.Sprintf("%d branch(es): newest entries match the record outside the database (unsigned)", len(heads)))
 }
 
 // Where someone looks when anchors stop appearing.

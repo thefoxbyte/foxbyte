@@ -63,6 +63,11 @@ func fakePsql(t *testing.T, answer func(name, sql string) psqlAnswer) {
 		return cmd, nil, func() {}
 	}
 	t.Cleanup(func() { ledgerPsql = old })
+	// The Blackbox record's read (B2) is docker's too: a Blackbox it cannot
+	// see, so the record is skipped rather than docker run from a unit test.
+	oldTip := readLedgerTip
+	readLedgerTip = func(string, int64) (ledgerTip, error) { return ledgerTip{}, nil }
+	t.Cleanup(func() { readLedgerTip = oldTip })
 }
 
 // chainRows builds n hash-chained rows with ids 1..n, touching objects in turn.

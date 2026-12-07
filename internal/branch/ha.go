@@ -611,6 +611,10 @@ func haFailover(ask failoverAsk) error {
 				"standby and puts it back.\n", brand.CLI)
 		}
 	}
+	// main's Blackbox is the promoted standby's now, which can be behind the
+	// old primary by what had not reached it: the record moves to it, and the
+	// security log says what it had (B2).
+	moveBlackboxHeadLocked("main", "an HA failover")
 	fmt.Println("failover complete: standby promoted; 'main' now routes to it via the proxy")
 	fmt.Println("to move 'main' back to its own container later, keeping every write: fox ha failback")
 	return nil
@@ -822,6 +826,7 @@ func HAFailback() error {
 		}
 	}
 
+	moveBlackboxHeadLocked("main", "an HA failback")
 	fmt.Println("failback complete: 'main' is served by its own container again, with every write made during the failover.")
 	fmt.Println("  WAL archiving has resumed. Take a fresh base backup now: fox backup create")
 	fmt.Println("  (point-in-time restore can't reach the time 'main' ran on the standby, which didn't archive WAL).")

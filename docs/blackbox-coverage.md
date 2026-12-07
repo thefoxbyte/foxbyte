@@ -112,7 +112,8 @@ edition.
   database FoxByte serves. If someone creates a second database, the scan
   records that it was created; nothing inside it is recorded.
 - The Blackbox's own schema, `bb`. Its integrity is what `fox blackbox verify`
-  (the hash chain) and `fox blackbox integrity` (signed anchors) check.
+  (the hash chain, and the newest entry against the record kept outside the
+  database) and `fox blackbox integrity` (signed anchors, and that record) check.
 
 ## Who can get round it
 
@@ -121,7 +122,9 @@ none of whom is a superuser: they cannot stop the event triggers, write to the
 Blackbox or change what the scan saw. A database **superuser** can stop the
 event triggers, and the scan then records what they changed without knowing it
 was them. Someone with **root on the machine** can also edit the scan's state
-and the anchors kept there; for them, anchors kept elsewhere
+and the anchors kept there, and the record of each branch's newest entry,
+which is unsigned and holds only against the database's own users; for them,
+anchors kept elsewhere
 (`fox blackbox anchor-target`) are the proof that history was not rewritten,
 and nothing on the machine itself can be.
 

@@ -229,6 +229,9 @@ func Integrity(name string) (ledger.Report, error) {
 					"and anchors already written still verify.", rep.UnanchoredRows, ErrAnchorsNotLicensed))
 		}
 	}
+	// The newest entry against the record kept outside the database, in every
+	// edition: entries removed from the end leave a whole chain (B2).
+	noteBlackboxHead(name, &rep)
 	return rep, nil
 }
 
