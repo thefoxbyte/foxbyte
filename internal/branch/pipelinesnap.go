@@ -327,6 +327,12 @@ func RollbackPipeline(name string, run, ledgerBefore int64) (PipelineRollback, e
 	// The ledger as it is now, anchored, then kept beside the anchors set
 	// aside: what the rolled-back runs did stays provable.
 	running := ContainerState(name) == "running"
+	// The Blackbox record checked first, while the branch is as the runs left
+	// it: entries removed before this rollback are reported as found, not
+	// hidden in the move below (B2). A check that fails is no reason to stop.
+	if running {
+		_, _ = checkBlackboxHeadLocked(name)
+	}
 	if running && writeAnchor != nil && edition.Has(edition.Anchors) {
 		if _, _, err := Checkpoint(name); err != nil {
 			return res, fmt.Errorf("anchoring %s before the rollback: %w", name, err)
@@ -360,6 +366,7 @@ func RollbackPipeline(name string, run, ledgerBefore int64) (PipelineRollback, e
 		return res, err
 	}
 	reconcileGuard(name)
+	moveBlackboxHeadLocked(name, fmt.Sprintf("a pipeline rollback to before run %d", run))
 	res.Run, res.Snapshot = run, PipelineSnapshots(name)
 	return res, nil
 }

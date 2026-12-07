@@ -319,31 +319,46 @@ func ApplyUpgrade() error {
 	// 3. Reload each carried branch into a new dataset on the new major, main
 	// first: it decides which image every later start uses.
 	prefix := fmt.Sprintf("pg%s-%s", p.To, strings.ToLower(time.Now().UTC().Format("20060102t150405z")))
-	for _, eb := range dumped {
-		fmt.Printf("Restoring %s on PostgreSQL %s…\n", eb.Name, p.To)
+	//
+	// Each under its lock while it is rebuilt: it runs, half restored, from
+	// its start to the end of its restore, and the minute's check of its
+	// Blackbox record (B2) must not take that for entries removed.
+	rebuild := func(eb ExportedBranch) error {
+		unlock, err := lockBranch(eb.Name, "upgraded")
+		if err != nil {
+			return err
+		}
+		defer unlock()
 		if err := store.createEmpty(eb.Name); err != nil {
-			return undo(fmt.Errorf("creating %s: %w", eb.Name, err))
+			return fmt.Errorf("creating %s: %w", eb.Name, err)
 		}
 		created = append(created, eb.Name)
 		if err := run("chown", "-R", pgUID+":"+pgUID, mountpoint(eb.Name)); err != nil {
-			return undo(err)
+			return err
 		}
 		if eb.Name == "main" {
 			if err := writeRoot(mountpoint("main"), walArchiveFile, prefix+"\n"); err != nil {
-				return undo(fmt.Errorf("recording the new WAL archive location: %w", err))
+				return fmt.Errorf("recording the new WAL archive location: %w", err)
 			}
 		}
 		if err := startContainer(eb.Name, eb.Name == "main"); err != nil {
-			return undo(err)
+			return err
 		}
 		if err := waitReady(eb.Name); err != nil {
-			return undo(err)
+			return err
 		}
 		if err := restoreInto(eb.Name, dir, eb); err != nil {
-			return undo(fmt.Errorf("restoring %s: %w", eb.Name, err))
+			return fmt.Errorf("restoring %s: %w", eb.Name, err)
 		}
 		if eb.Suspended {
 			quiet("docker", "stop", container(eb.Name))
+		}
+		return nil
+	}
+	for _, eb := range dumped {
+		fmt.Printf("Restoring %s on PostgreSQL %s…\n", eb.Name, p.To)
+		if err := rebuild(eb); err != nil {
+			return undo(err)
 		}
 	}
 	if err := Init(); err != nil {
@@ -485,6 +500,14 @@ func RollbackUpgrade() error {
 	_ = store.dropStash(r.Lot)
 	if err := Init(); err != nil {
 		return err
+	}
+	// Their Blackboxes are as they were before the upgrade: each record moves
+	// back with them, and the security log says what it had (B2).
+	for _, b := range r.Restore {
+		if unlock, err := lockBranch(b, "rolled back"); err == nil {
+			moveBlackboxHeadLocked(b, "a PostgreSQL upgrade rolled back")
+			unlock()
+		}
 	}
 	fmt.Printf("Back on PostgreSQL %s: %s.\n", orDash(dataMajor("main")), strings.Join(r.Restore, ", "))
 	return nil

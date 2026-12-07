@@ -217,7 +217,7 @@ export default function Integrity() {
             <span className="muted">
               {report.intact
                 ? 'Every anchored entry still matches its anchor.'
-                : 'The Blackbox record no longer matches what was anchored — see the problems below.'}
+                : 'The Blackbox no longer matches what was anchored, or the record of its newest entry kept outside the database — see the problems below.'}
             </span>
           </div>
 

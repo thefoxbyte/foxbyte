@@ -921,6 +921,17 @@ export const verifyLedger = async (name: string): Promise<LedgerVerify> => {
   return { legacy: Number(at('legacy') ?? 0), chained: Number(at('chained') ?? 0), broken: Number(at('broken') ?? 0), firstBroken: String(at('first_broken') ?? '') }
 }
 
+// The Blackbox's newest entry against the record of it kept outside the
+// database (GET …/ledger/head, review B2): catches entries removed from the
+// end, which leave a whole chain. Unsigned; limit says what it holds against.
+export type BlackboxHeadCheck = {
+  branch: string
+  record: { id: number; hash: string; at: string; since: string; problem?: string; problem_at?: string }
+  started?: boolean; problem?: string; skipped?: string; limit: string
+}
+export const checkBlackboxHead = (name: string) =>
+  req('GET', `${API}/api/branches/${name}/ledger/head`) as Promise<BlackboxHeadCheck>
+
 // Base backups in object storage: what a point-in-time restore can start from.
 export type Backup = {
   name: string; started_at?: string; finished_at: string; size_bytes?: number; newest?: boolean

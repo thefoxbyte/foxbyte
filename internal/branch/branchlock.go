@@ -90,7 +90,13 @@ func lockPath(name string) string { return filepath.Join(lockDir(), "branch-"+na
 // returns what releases it. name must already have passed checkName: it is
 // part of a file name.
 func lockBranch(name, op string) (func(), error) {
-	wait := branchLockWait()
+	return lockBranchWithin(name, op, branchLockWait())
+}
+
+// lockBranchWithin is lockBranch waiting at most wait: for a caller that
+// would rather come back later than queue behind a long command (the
+// Blackbox record's minute check, blackboxhead.go).
+func lockBranchWithin(name, op string, wait time.Duration) (func(), error) {
 	deadline := time.Now().Add(wait)
 	s := slotFor(name)
 	timer := time.NewTimer(wait)

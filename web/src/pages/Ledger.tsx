@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { branchBeforeEntry, getLedger, verifyLedger, type Branch, type BranchBeforeResult, type LedgerVerify, type QueryResult } from '../api'
+import { branchBeforeEntry, checkBlackboxHead, getLedger, verifyLedger, type BlackboxHeadCheck, type Branch, type BranchBeforeResult, type LedgerVerify, type QueryResult } from '../api'
 import { useBranches } from '../useBranches'
 
 type Row = Record<string, string | null>
@@ -112,6 +112,10 @@ export default function Ledger() {
   const [verify, setVerify] = useState<LedgerVerify | null>(null)
   const [verifying, setVerifying] = useState(false)
   const [verifyErr, setVerifyErr] = useState('')
+  // The record of the newest entry kept outside the database (B2), checked with
+  // the chain: entries removed from the end leave a chain that verifies.
+  const [head, setHead] = useState<BlackboxHeadCheck | null>(null)
+  const [headErr, setHeadErr] = useState('')
   const [live, setLive] = useState(true)
   const [flash, setFlash] = useState<Set<string>>(new Set())
   const [rewind, setRewind] = useState<Row | null>(null)   // the entry a rewind is being confirmed for
@@ -202,7 +206,7 @@ export default function Ledger() {
     return () => window.clearInterval(t)
   }, [live, pollTop])
   // A verification belongs to the branch it was run on.
-  useEffect(() => { setVerify(null); setVerifyErr('') }, [branch])
+  useEffect(() => { setVerify(null); setVerifyErr(''); setHead(null); setHeadErr('') }, [branch])
 
   // Infinite scroll: load the next page when the sentinel row nears the viewport.
   useEffect(() => {
@@ -240,8 +244,16 @@ export default function Ledger() {
   }
 
   const runVerify = async () => {
-    setVerifying(true); setVerifyErr(''); setVerify(null)
-    try { setVerify(await verifyLedger(branch)) } catch (e) { setVerifyErr((e as Error).message) } finally { setVerifying(false) }
+    setVerifying(true); setVerifyErr(''); setVerify(null); setHead(null); setHeadErr('')
+    try {
+      const v = await verifyLedger(branch)
+      setVerify(v)
+      // Only once the chain holds: a broken chain is the finding already. A
+      // record that cannot be checked is said, and does not undo the chain's.
+      if (v.broken === 0) {
+        try { setHead(await checkBlackboxHead(branch)) } catch (e) { setHeadErr((e as Error).message) }
+      }
+    } catch (e) { setVerifyErr((e as Error).message) } finally { setVerifying(false) }
   }
 
   const filtered = !!(status || kind || actor || table || risk || since || until)
@@ -311,13 +323,23 @@ export default function Ledger() {
         </div>
       </div>
 
-      {verify && (verify.broken === 0 ? (
-        <div className="okmsg">
-          ✓ Hash chain intact on {branch} — {verify.chained} chained entr{verify.chained === 1 ? 'y' : 'ies'}
-          {verify.legacy > 0 && <> (plus {verify.legacy} from before the chain existed)</>}. For proof against a
-          rewrite of the whole chain, check <Link to="/integrity">Integrity</Link> against the anchors.
+      {verify && (verify.broken === 0 ? (head?.problem ? (
+        <div className="err" data-testid="blackbox-head-problem">
+          ✗ The hash chain on {branch} verifies, but the record kept outside the database disagrees: {head.problem}.
+          Find out what removed or changed them; then an admin accepts the Blackbox as it is with{' '}
+          <code>fox blackbox head accept {branch} --reason "…"</code>. ({head.limit}.)
         </div>
       ) : (
+        <div className="okmsg">
+          ✓ Hash chain intact on {branch} — {verify.chained} chained entr{verify.chained === 1 ? 'y' : 'ies'}
+          {verify.legacy > 0 && <> (plus {verify.legacy} from before the chain existed)</>}.
+          {head && !head.skipped && <> Newest entry #{head.record.id} {head.started ? 'recorded' : 'matches the record'} outside
+            the database (unsigned).</>}
+          {head?.skipped && <> The record outside the database was not checked: {head.skipped}.</>}
+          {headErr && <> The record outside the database could not be checked: {headErr}.</>}
+          {' '}For proof against a rewrite of the whole chain, check <Link to="/integrity">Integrity</Link> against the anchors.
+        </div>
+      )) : (
         <div className="err">
           ✗ {verify.broken} entr{verify.broken === 1 ? 'y fails' : 'ies fail'} verification on {branch}; the first is #{verify.firstBroken}.
           The record was altered — see <Link to="/integrity">Integrity</Link>.

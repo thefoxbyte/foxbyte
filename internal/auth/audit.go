@@ -258,6 +258,11 @@ const (
 	// exported, and the backup target moved away from (its backups stay).
 	EvBackupExport = "backup.export"
 	EvLedgerExport = "ledger.export"
+	// The Blackbox's newest entry recorded outside the database (review B2):
+	// a record found not to hold, moved with one of FoxByte's own commands
+	// (reset, rollback, failover), removed with its branch, or accepted by an
+	// admin, with why.
+	EvBlackboxHead = "blackbox.head"
 	EvBackupTarget = "backup.target"
 	// Retention acted on (point 11.3): turned on or off, a table's date column
 	// set or a table armed or disarmed, a notice batch sent, and each run's

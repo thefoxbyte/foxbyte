@@ -17,6 +17,7 @@ import (
 // registerLedgerV2 mounts the Blackbox 2.0 endpoints (behind auth):
 //
 //	GET  /api/branches/{name}/ledger/integrity   check the ledger against its anchors
+//	GET  /api/branches/{name}/ledger/head        the newest entry against the record outside the database
 //	POST /api/branches/{name}/ledger/checkpoint  anchor new entries now
 //	GET  /api/branches/{name}/ledger/export      every entry as JSON lines
 //	GET  /api/branches/{name}/ledger/entries     newest entries with their ids
@@ -35,6 +36,25 @@ func registerLedgerV2(mux *http.ServeMux) {
 			return
 		}
 		writeJSON(w, 200, rep)
+	})
+
+	// The newest entry against the record kept outside the database (B2), in
+	// every edition: what the console's Verify adds to the chain's check.
+	mux.HandleFunc("GET /api/branches/{name}/ledger/head", func(w http.ResponseWriter, r *http.Request) {
+		name := r.PathValue("name")
+		if _, err := branch.EnsureRunning(name); err != nil {
+			writeErr(w, 404, err)
+			return
+		}
+		c, err := branch.CheckBlackboxHead(name, branch.BlackboxHeadVerifyWait)
+		if err != nil {
+			writeErr(w, 500, err)
+			return
+		}
+		writeJSON(w, 200, struct {
+			branch.BlackboxHeadCheck
+			Limit string `json:"limit"`
+		}{c, branch.BlackboxHeadLimit})
 	})
 
 	mux.HandleFunc("POST /api/branches/{name}/ledger/checkpoint", func(w http.ResponseWriter, r *http.Request) {

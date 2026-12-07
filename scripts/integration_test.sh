@@ -1132,6 +1132,9 @@ pg pg-main "SET bb.allow_destructive=on; DROP TABLE IF EXISTS ledg CASCADE" >/de
 # Clean slate: the ledger is append-only now, so clearing it for a deterministic
 # count requires deliberately disabling triggers (session_replication_role).
 pg pg-main "SET session_replication_role=replica; DELETE FROM bb.schema_ledger; SET session_replication_role=DEFAULT" >/dev/null 2>&1
+# Which is entries removed, to the record of main's newest entry kept outside
+# the database (B2): accepted here, as an admin would once they knew why.
+$S blackbox head accept main --reason "the integration suite empties main's Blackbox for a clean count (§8)" >/dev/null 2>&1
 PGPASSWORD="$KEY" psql "$GATEWAY/main" -qc "CREATE TABLE ledg(x int)" >/dev/null 2>&1
 assert_eq "ledger captures DDL, attributed to the human key" \
   "$(pg pg-main "SELECT actor_kind FROM bb.schema_ledger WHERE command_tag='CREATE TABLE' AND object_identity='public.ledg'")" "human"
@@ -6572,6 +6575,12 @@ $S blackbox checkpoint elinc >/dev/null 2>&1
 assert_eq "…its Blackbox still proves itself, the anchors over the runs undone kept aside, and the security log says so" \
   "$($S ledger integrity elinc 2>&1 | grep -c 'ledger integrity: INTACT')|$(ls "$HOME/$BRAND_STATE_DIR/anchors/elinc/rolled-back" 2>/dev/null | grep -c '^run-4-')|$($S audit --limit 30 | grep -c 'pipeline.rolled-back.*elinc')" \
   "1|1|1"
+# The rollback moved the Blackbox back; the record of its newest entry kept
+# outside the database moved with it, and said so (review B2): checked first,
+# so the move has a record to move.
+assert_eq "…the Blackbox record moved with the rollback, said in the security log, and the verify holds" \
+  "$($S audit --limit 30 | grep -c 'blackbox.head.*elinc.*record moved with a pipeline rollback to before run 4: from entry #[0-9]* to #[0-9]*')|$($S blackbox verify elinc 2>&1 | grep -c 'ledger intact.*matches the record outside the database')" \
+  "1|1"
 OUT="$($S pipeline run /tmp/elinc.json --as elinc 2>&1)"; RC=$?
 assert_eq "the next run is run 4 again, and finds the deleted row by its own comparison when due" \
   "$RC|$(pg pg-elinc 'SELECT max(id) FROM fox_pipeline.runs')|$(pg pg-elinc 'SELECT count(*) FROM raw.orders WHERE id = 3')" "0|4|0"
@@ -7310,6 +7319,75 @@ assert_eq "…every value written before the loss reads back, and the restore re
   "$($S vault detokenise --kind text --purpose 'B1 suite' "$VR1" "$VR2" 2>&1 | tail -2 | tr '\n' '|')$(VV | grep -c '^The vault restores')" \
   "b1 suite one|b1 suite two|1"
 rm -rf "$VBT"
+
+echo "### 11bv. the Blackbox's newest entry recorded outside the database, in every edition: entries removed from the end found, accepted with a reason, moved by FoxByte's own rollbacks, checked every minute (review B2)"
+# The hash chain cannot see entries removed from the end: what is left is a
+# whole chain. Each branch's newest entry (id and hash) is kept outside the
+# database, beside the anchors, and checked every minute and at each verify.
+BHJ() { python3 -c 'import json,sys; d=json.load(sys.stdin); exec(sys.argv[1])' "$@"; }
+$S branch delete bbh >/dev/null 2>&1
+$S branch create bbh >/dev/null 2>&1
+pg pg-bbh "CREATE TABLE bbh_a (x int)" >/dev/null; pg pg-bbh "CREATE TABLE bbh_b (x int)" >/dev/null
+OUT="$($S blackbox verify bbh 2>&1)"; RC=$?
+BHMAX="$(pg pg-bbh "SELECT max(id) FROM bb.schema_ledger")"
+assert_eq "a verify checks the chain and records the newest entry outside the database, unsigned" \
+  "$RC|$(grep -c "ledger intact.*newest entry #$BHMAX \(recorded\|matches the record\) outside the database (unsigned)" <<<"$OUT")" "0|1"
+assert_eq "…the record is that entry's id and hash, beside the anchors, not an anchor" \
+  "$($S blackbox head bbh --json | BHJ "print(d[0]['id'], d[0]['hash'] == sys.argv[2], d[0]['format'])" "$(pg pg-bbh "SELECT row_hash FROM bb.schema_ledger WHERE id = $BHMAX")")|$(ls "$HOME/$BRAND_STATE_DIR/anchors/_blackbox-head/" 2>/dev/null | grep -c '^bbh\.head$')" \
+  "$BHMAX True fox-blackbox-head/1|1"
+# The two newest removed, as the branch's superuser can with the triggers off,
+# and the chain's head in the database rewound to match: left alone, the next
+# entry would link to a hash that is gone and break the chain, which the chain
+# check already finds. Rewound, only the record outside the database can.
+pg pg-bbh "SET session_replication_role = replica; DELETE FROM bb.schema_ledger WHERE id > (SELECT max(id) - 2 FROM bb.schema_ledger);
+  UPDATE bb.ledger_head h SET last_id = t.id, last_hash = t.row_hash FROM (SELECT id, row_hash FROM bb.schema_ledger ORDER BY id DESC LIMIT 1) t" >/dev/null
+OUT="$($S blackbox verify bbh 2>&1)"; RC=$?
+assert_eq "entries removed from the end: the chain still holds, and verify says TAMPERED, which entry the record had, and what it holds against" \
+  "$RC|$(grep -c "ledger TAMPERED — entries removed: the record kept outside the database (.*) has entry #$BHMAX as the newest, and the Blackbox now ends at #$((BHMAX - 2))" <<<"$OUT")|$(grep -c "not against root on this machine; once looked into: fox blackbox head accept bbh" <<<"$OUT")" \
+  "1|1|1"
+assert_eq "…the integrity report is TAMPERED with it, in every edition" \
+  "$($S blackbox integrity bbh 2>&1 | head -1 | grep -o 'TAMPERED')|$($S blackbox integrity bbh 2>&1 | grep -c 'entries removed')" "TAMPERED|1"
+assert_eq "…fox check fails on it and says how to accept it" \
+  "$($S check 2>&1 | grep -c '^FAIL  blackbox record .*bbh: entries removed')|$($S check 2>&1 | grep -A1 '^FAIL  blackbox record' | grep -c 'blackbox head accept <branch> --reason')" "1|1"
+$S blackbox verify bbh >/dev/null 2>&1
+assert_eq "…and the security log has it once, however often it is checked" \
+  "$($S audit --limit 40 | grep 'blackbox.head' | grep -c 'bbh .*found: entries removed')" "1"
+assert_eq "…fox blackbox head shows the finding and the way out" \
+  "$($S blackbox head bbh 2>&1 | grep -c 'FOUND (.*): entries removed')|$($S blackbox head bbh 2>&1 | grep -c 'unsigned: it holds against the databases. own users')" "1|1"
+# Written on after: the chain holds (the head was rewound), and the record's
+# finding stands until someone accepts it.
+pg pg-bbh "CREATE TABLE bbh_c (x int)" >/dev/null
+assert_eq "writing more does not wash it out, though the chain holds" \
+  "$($S blackbox verify bbh 2>&1 | grep -c 'ledger TAMPERED — entries removed')|$(pg pg-bbh "SELECT broken FROM bb.ledger_verify()")" "1|0"
+assert_eq "accepting needs a reason" "$($S blackbox head accept bbh >/dev/null 2>&1; echo $?)" "1"
+OUT="$($S blackbox head accept bbh --reason "B2 suite: removed on purpose" 2>&1)"; RC=$?
+BHNOW="$(pg pg-bbh "SELECT max(id) FROM bb.schema_ledger")"
+assert_eq "accepted with a reason: the record moves to the Blackbox as it is, recorded in the security log with what it had found and why" \
+  "$RC|$(grep -c "the record now has entry #$BHNOW as the newest" <<<"$OUT")|$($S audit --limit 40 | grep 'blackbox.head' | grep -c "bbh .*record accepted at entry #$BHNOW (it had #$BHMAX); it had reported: entries removed.*why: B2 suite: removed on purpose")" \
+  "0|1|1"
+OUT="$($S blackbox verify bbh 2>&1)"
+assert_eq "…then verify holds again, and fox check passes the line" \
+  "$(grep -c "ledger intact.*newest entry #[0-9]* matches the record" <<<"$OUT")|$($S check 2>&1 | grep -c '^ok    blackbox record')" "1|1"
+grep -q "ledger intact" <<<"$OUT" || echo "  (verify said: $OUT)"
+# FoxByte's own rollbacks move the record and say so; a reset or a delete
+# removes it with the branch, and the minute's check starts it again.
+$S branch reset bbh >/dev/null 2>&1
+# (The record itself may already be back: the minute's check can come at any time.)
+assert_eq "a branch reset removes the record with the branch, and says so" \
+  "$($S audit --limit 40 | grep 'blackbox.head' | grep -c "bbh .*record removed with the branch (deleted, reset or remade) at entry #$BHNOW")" "1"
+BHT=""
+for _ in $(seq 1 30); do
+  BHT="$($S blackbox head bbh --json 2>/dev/null | BHJ 'print(d[0]["id"] if d else "")')"; [ -n "$BHT" ] && break; sleep 5
+done
+assert_eq "…and the control plane's minute check starts it again from the branch's own Blackbox, with no verify" \
+  "$BHT" "$(pg pg-bbh "SELECT max(id) FROM bb.schema_ledger")"
+$S branch delete bbh >/dev/null 2>&1
+assert_eq "a branch deleted takes its record with it" \
+  "$($S blackbox head bbh --json | BHJ 'print(len(d))')|$(ls "$HOME/$BRAND_STATE_DIR/anchors/_blackbox-head/" 2>/dev/null | grep -c '^bbh\.head$')" "0|0"
+assert_eq "the standby and a restore are copies of main, with no record of their own" \
+  "$($S blackbox head accept standby --reason x 2>&1 | grep -c 'a copy of main')" "1"
+assert_eq "main's record holds (§8's emptying was accepted)" \
+  "$($S blackbox verify main 2>&1 | grep -c 'ledger intact.*outside the database (unsigned)')" "1"
 
 echo "### 12. fox uninstall (B1)"
 # Removal used to be a list of commands to run by hand. This runs last: it takes

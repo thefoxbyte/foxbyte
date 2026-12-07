@@ -159,6 +159,10 @@ func Serve(addr string) error {
 	// stopped, and roles, memberships, databases and settings, which they never
 	// see. Free in every edition.
 	branch.StartCatalogScanner()
+	// Each running branch's newest Blackbox entry, recorded outside the
+	// database every minute, so entries removed from the end are found: the
+	// chain alone cannot see that (review B2). Free in every edition.
+	branch.StartBlackboxHeads()
 	// The audit log's raw lines into its hash-chained store (F6), every
 	// minute, and the raw files away once they are two days old.
 	branch.StartAuditCollector()
