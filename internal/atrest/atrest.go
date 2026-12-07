@@ -67,9 +67,9 @@ type Boot struct {
 	KeyID string `json:"key_id"`
 	// KeyCheck tells whether an unwrapped key is the one that was wrapped,
 	// before ZFS is given it: a keyed hash, which says nothing of the key.
-	KeyCheck string    `json:"key_check"`
-	Created  time.Time `json:"created_at"`
-	Rotated  time.Time `json:"rotated_at,omitempty"`
+	KeyCheck string     `json:"key_check"`
+	Created  time.Time  `json:"created_at"`
+	Rotated  *time.Time `json:"rotated_at,omitempty"`
 	// Roots are the ZFS encryption roots this key unlocks.
 	Roots []string `json:"roots,omitempty"`
 }

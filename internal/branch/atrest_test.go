@@ -160,3 +160,43 @@ func TestUpgradeRefusedWhenEncrypted(t *testing.T) {
 		t.Fatalf("a plain install refused: %s", r)
 	}
 }
+
+// The vault's database is restarted by Docker at boot too: its files in the
+// state directory are --mount on an encrypted install, so a locked state
+// directory refuses it instead of getting directories made in it.
+func TestVaultDBBindsWhenEncrypted(t *testing.T) {
+	c := standbyTestConfig()
+	withAtRest(t, false)
+	plain := strings.Join(vaultDBRunArgs(c, vaultDBContainer, c.DBAddr, c.dbVolume()), " ")
+	if !strings.Contains(plain, "-v "+vaultPath("db", "pg_hba.conf")+":/etc/fox-vault-db/pg_hba.conf:ro") {
+		t.Fatalf("plain: %s", plain)
+	}
+	withAtRest(t, true)
+	enc := strings.Join(vaultDBRunArgs(c, vaultDBContainer, c.DBAddr, c.dbVolume()), " ")
+	for _, want := range []string{
+		"--mount type=bind,source=" + vaultPath("db", "pg_hba.conf") + ",target=/etc/fox-vault-db/pg_hba.conf,readonly",
+		"--mount type=bind,source=" + vaultPath("db", "init.sh") + ",target=/docker-entrypoint-initdb.d/10-fox-vault.sh,readonly",
+		"-v " + c.dbVolume() + ":/var/lib/postgresql",
+	} {
+		if !strings.Contains(enc, want) {
+			t.Fatalf("encrypted: no %q in\n%s", want, enc)
+		}
+	}
+}
+
+func TestWarnWrittenWhileLocked(t *testing.T) {
+	dir := t.TempDir()
+	warnWrittenWhileLocked(dir) // empty: nothing to say, and no panic
+	os.MkdirAll(filepath.Join(dir, "vault", "run"), 0o700)
+	r, w, _ := os.Pipe()
+	old := os.Stderr
+	os.Stderr = w
+	warnWrittenWhileLocked(dir)
+	w.Close()
+	os.Stderr = old
+	buf := make([]byte, 4096)
+	n, _ := r.Read(buf)
+	if got := string(buf[:n]); !strings.Contains(got, "wrote vault into") || !strings.Contains(got, "zfs unmount dbpool/state") {
+		t.Fatalf("warning: %q", got)
+	}
+}

@@ -227,6 +227,9 @@ func UnlockAtRest() error {
 		}
 	}
 	p, _ := atrest.New(b.Provider, b.Settings)
+	if slices.Contains(locked, stateDataset) {
+		warnWrittenWhileLocked(atRestStateDir())
+	}
 	if len(locked) > 0 {
 		where := b.Provider
 		if p != nil {
@@ -270,6 +273,23 @@ func UnlockAtRest() error {
 	}
 	startRefusedAtBoot()
 	return nil
+}
+
+// warnWrittenWhileLocked says what something wrote into the empty directory
+// under the locked state dataset: the mount is about to hide it, and it was
+// not FoxByte's state (nothing of FoxByte's writes there while locked).
+func warnWrittenWhileLocked(dir string) {
+	ents, err := os.ReadDir(dir)
+	if err != nil || len(ents) == 0 {
+		return
+	}
+	var names []string
+	for _, e := range ents {
+		names = append(names, e.Name())
+	}
+	fmt.Fprintf(os.Stderr, "warning: something wrote %s into %s while it was locked; the unlock mounts the encrypted state over it and hides it. "+
+		"It is not FoxByte's state: look at it after `%s stop` with `sudo zfs unmount %s`, then remove it.\n",
+		strings.Join(names, ", "), dir, brand.CLI, stateDataset)
 }
 
 // startRefusedAtBoot starts the containers Docker could not start at boot

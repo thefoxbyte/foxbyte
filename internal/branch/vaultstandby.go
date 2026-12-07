@@ -94,9 +94,10 @@ func vaultDBRunArgs(c *VaultConfig, name, addr, volume string) []string {
 		"--label", managedLabel, "--label", vaultLabel,
 		"--env-file", vaultPath("db.env"),
 		"-v", volume + ":/var/lib/postgresql",
-		"-v", vaultPath("db", "pg_hba.conf") + ":/etc/fox-vault-db/pg_hba.conf:ro",
-		"-v", vaultPath("db", "init.sh") + ":/docker-entrypoint-initdb.d/10-fox-vault.sh:ro",
 	}
+	// Files in the state directory: --mount on an encrypted install (atrest.go).
+	args = append(args, bindMount(vaultPath("db", "pg_hba.conf"), "/etc/fox-vault-db/pg_hba.conf", true)...)
+	args = append(args, bindMount(vaultPath("db", "init.sh"), "/docker-entrypoint-initdb.d/10-fox-vault.sh", true)...)
 	args = append(args, vaultArchiveArgs()...)
 	args = append(args, restartPolicy...)
 	args = append(args, PostgresImageFor(c.PGMajor), "-c", "hba_file=/etc/fox-vault-db/pg_hba.conf", "-c", "listen_addresses=*")

@@ -561,13 +561,16 @@ func vaultUp(c *VaultConfig, img string) error {
 		_ = os.Remove(VaultSocket())
 		args := []string{"create", "--name", vaultSvcContainer, "--network", VaultNetwork, "--ip", c.SvcAddr,
 			"--label", managedLabel, "--label", vaultLabel, "--user", vaultUser(),
-			"-v", vaultPath("tokens") + ":/var/lib/fox-vault/tokens",
-			"-v", vaultPath("secret") + ":/etc/fox-vault/secret:ro",
-			"-v", vaultPath("run") + ":/run/fox-vault",
 		}
+		// Restarted by Docker at boot: on an encrypted install these are
+		// --mount, so a locked state directory refuses rather than gets
+		// directories made in it (atrest.go).
+		args = append(args, bindMount(vaultPath("tokens"), "/var/lib/fox-vault/tokens", false)...)
+		args = append(args, bindMount(vaultPath("secret"), "/etc/fox-vault/secret", true)...)
+		args = append(args, bindMount(vaultPath("run"), "/run/fox-vault", false)...)
 		lib := vaultSoftLib
 		if c.HSM != nil {
-			args = append(args, "-v", c.HSM.Dir+":/opt/hsm")
+			args = append(args, bindMount(c.HSM.Dir, "/opt/hsm", false)...)
 			lib = filepath.ToSlash(filepath.Join("/opt/hsm", c.HSM.Lib))
 			if _, err := os.Stat(vaultPath("hsm.env")); err == nil {
 				args = append(args, "--env-file", vaultPath("hsm.env"))
