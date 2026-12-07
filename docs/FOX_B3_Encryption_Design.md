@@ -83,7 +83,7 @@ is the same honesty as the Blackbox record's "unsigned" line (B2).
     engine's memory only while it unlocks, then dropped.
 - **The wrapped data key, and how to unwrap it**, live in a boot file
   outside everything encrypted:
-  - the file is `/etc/foxbyte/encryption.json` (root, 0600), because the
+  - the file is `/etc/dbengine/encryption.json` (root, 0600), because the
     state directory is itself encrypted;
   - it holds the provider, its settings (no secrets), the wrapped key, the
     key's id and when it was made.
