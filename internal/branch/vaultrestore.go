@@ -107,6 +107,9 @@ func VerifyVaultRestore(st *auth.Store, by string, logf func(string, ...any)) (V
 	if err := requireVault(); err != nil {
 		return c, err
 	}
+	if vaultShipping() {
+		return c, ErrVaultIsStandby
+	}
 	unlock, err := lockVaultCheck()
 	if err != nil {
 		return c, err

@@ -70,3 +70,18 @@ func TestVaultDRLines(t *testing.T) {
 		t.Errorf("the lag is said: %q", ls[2].detail)
 	}
 }
+
+func TestVaultShippingLines(t *testing.T) {
+	healthy := branch.VaultStandbyStatus{Configured: true, Mode: "shipping", Addr: "s3://dr/vault", Healthy: true}
+	ls := vaultShippingLines(healthy, branch.VaultTokenState{Software: true, Fingerprint: "ab12"})
+	if got := names(ls); got != "vault=ok vault standby=ok vault keys=ok" {
+		t.Fatalf("healthy, keys here: %s", got)
+	}
+	ls = vaultShippingLines(branch.VaultStandbyStatus{Problem: "the bucket's archive could not be copied here: x"}, branch.VaultTokenState{Software: true})
+	if got := names(ls); got != "vault=ok vault standby=warn vault keys=warn" || !strings.Contains(ls[2].fix, "vault token import") {
+		t.Fatalf("stale, no keys: %s %+v", got, ls[2])
+	}
+	if got := names(vaultShippingLines(healthy, branch.VaultTokenState{})); got != "vault=ok vault standby=ok vault keys=ok" {
+		t.Fatalf("an HSM: %s", got)
+	}
+}

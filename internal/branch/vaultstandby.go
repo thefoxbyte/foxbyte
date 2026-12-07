@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -167,6 +166,9 @@ func VaultStandbyEnable() error {
 	if err != nil {
 		return err
 	}
+	if c.Standby != nil && c.Standby.Mode == "shipping" {
+		return ErrVaultIsStandby
+	}
 	addr, err := vaultStandbyAddr(c)
 	if err != nil {
 		return err
@@ -194,7 +196,7 @@ END $$;`, vaultReplRole, pass)); err != nil {
 	// vault's own network, written with the connection to stream from.
 	img := PostgresImageFor(c.PGMajor)
 	quiet("docker", "volume", "rm", "-f", c.Standby.Volume)
-	env := envFile(filepath.Join("vault", "repl.env"), "PGPASSWORD="+pass+"\n")
+	env := vaultReplEnvFile(pass) // pgenv.go
 	defer os.Remove(env)
 	out, err := captureCombined("docker", "run", "--rm", "--label", managedLabel, "--network", VaultNetwork, "--ip", addr,
 		"--env-file", env, "-v", c.Standby.Volume+":/var/lib/postgresql", "--entrypoint", "sh", img, "-c",
@@ -279,12 +281,17 @@ type VaultStandbyStatus struct {
 	Streaming  bool      `json:"streaming"`
 	// LagBytes is the WAL the database has written that the standby has not
 	// replayed; -1 when it cannot be read.
-	LagBytes     int64                `json:"lag_bytes"`
-	ReplayedAt   time.Time            `json:"replayed_at,omitempty"` // the last transaction the standby replayed
-	ReplayLSN    string               `json:"replay_lsn,omitempty"`
-	LastFailover *VaultFailoverRecord `json:"last_failover,omitempty"`
-	Problem      string               `json:"problem,omitempty"`
-	Healthy      bool                 `json:"healthy"`
+	LagBytes   int64     `json:"lag_bytes"`
+	ReplayedAt time.Time `json:"replayed_at,omitempty"` // the last transaction the standby replayed
+	ReplayLSN  string    `json:"replay_lsn,omitempty"`
+	// A log-shipping standby's (vaultship.go): segments of the bucket's
+	// archive not yet replayed (-1 unknown), and the downloader's last pull.
+	SegmentsBehind int                  `json:"segments_behind,omitempty"`
+	LastPull       time.Time            `json:"last_pull,omitempty"`
+	PullErr        string               `json:"pull_error,omitempty"`
+	LastFailover   *VaultFailoverRecord `json:"last_failover,omitempty"`
+	Problem        string               `json:"problem,omitempty"`
+	Healthy        bool                 `json:"healthy"`
 }
 
 // VaultFailoverRecord is the last failover, kept in vault.json.
@@ -293,6 +300,7 @@ type VaultFailoverRecord struct {
 	From   string    `json:"from"`
 	To     string    `json:"to"`
 	Backup string    `json:"base_backup,omitempty"`
+	Mode   string    `json:"mode,omitempty"` // "local", or "shipping" for a standby fed from the bucket
 }
 
 // vaultStandbyLagLimit is the lag past which the standby is not healthy:
@@ -311,6 +319,10 @@ func ReadVaultStandbyStatus() VaultStandbyStatus {
 	s.LastFailover = c.LastFailover
 	if c.Standby == nil {
 		s.Problem = fmt.Sprintf("the vault has no standby: %s vault standby enable (or %s ha enable)", brand.CLI, brand.CLI)
+		return s
+	}
+	if c.Standby.Mode == "shipping" {
+		vaultShippingStatus(c, &s)
 		return s
 	}
 	s.Configured, s.Mode, s.Addr, s.Since = true, c.Standby.Mode, c.Standby.Addr, c.Standby.Since
@@ -365,10 +377,13 @@ func VaultFailover(logf func(string, ...any)) (VaultFailoverRecord, error) {
 	if err != nil {
 		return r, err
 	}
+	if c.Standby != nil && c.Standby.Mode == "shipping" {
+		return vaultShippingFailover(c, logf) // vaultship.go
+	}
 	if c.Standby == nil || c.Standby.Mode != "local" || !vaultRunning(vaultStandbyContainer) {
 		return r, ErrNoVaultStandby
 	}
-	r.From, r.To = c.DBAddr, c.Standby.Addr
+	r.From, r.To, r.Mode = c.DBAddr, c.Standby.Addr, "local"
 	// 1. Fenced: nothing writes to the old copy again.
 	logf("stopping the vault database at %s", c.DBAddr)
 	removeContainer(vaultDBContainer)

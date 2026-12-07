@@ -279,6 +279,11 @@ func VaultSetup(o VaultSetupOptions) (*VaultConfig, error) {
 			return nil, fmt.Errorf("making the software token: %w", err)
 		}
 	}
+	// A vault made before on this machine and taken away leaves its standby,
+	// its second volume and its staged archive (B1): a new vault starts
+	// without them, and never archives beside another's files.
+	removeContainer(vaultStandbyContainer)
+	quiet("docker", "volume", "rm", "-f", vaultDBVolume2, VaultStagingVolume)
 	b, _ := json.MarshalIndent(c, "", "  ")
 	if err := os.WriteFile(vaultConfigPath(), b, 0o600); err != nil {
 		return nil, err
@@ -517,6 +522,10 @@ func VaultUp() error {
 }
 
 func vaultUp(c *VaultConfig, img string) error {
+	// A standby fed from the bucket: its database only (vaultship.go).
+	if c.Standby != nil && c.Standby.Mode == "shipping" {
+		return vaultShippingUp(c)
+	}
 	// vaultArchiveStale (vaultbackup.go): made before B1, or with other
 	// archive settings than the target now asks for.
 	if !vaultRunning(vaultDBContainer) || appArmorStale(vaultDBContainer) || vaultArchiveStale() { // apparmor.go

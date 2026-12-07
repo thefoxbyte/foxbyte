@@ -95,7 +95,21 @@ func VaultBackupRoot(t Target) string { return t.Root() + "/vault" }
 func vaultWalgEnvContent(t Target) string {
 	return "WALG_FILE_PREFIX=" + vaultStagingDir + "/wal-g\n" +
 		"WALG_COMPRESSION_METHOD=lz4\n" +
-		encryptionEnv(t)
+		vaultEncryptionEnv(t)
+}
+
+// vaultEncryptionEnv is main's encryption settings, except on a machine that
+// joined as the vault's standby (vaultship.go): its archive was written with
+// the primary's backup key, which the standby token carried here and which
+// is not this install's own.
+func vaultEncryptionEnv(t Target) string {
+	if !t.Remote() || !t.Encrypted {
+		return ""
+	}
+	if k, err := os.ReadFile(vaultBackupKeyPath()); err == nil {
+		return encryptionEnvWith(t, strings.TrimSpace(string(k)))
+	}
+	return encryptionEnv(t)
 }
 
 func vaultWalgEnvFile() string {
@@ -231,6 +245,9 @@ func VaultBackupNow() (walgBackup, error) {
 	if err := requireVaultDB(); err != nil {
 		return walgBackup{}, err
 	}
+	if vaultShipping() {
+		return walgBackup{}, ErrVaultIsStandby
+	}
 	if out, err := vaultExec("sh", "-c", `exec wal-g backup-push "$PGDATA"`); err != nil {
 		return walgBackup{}, fmt.Errorf("the vault's base backup: %w: %s", err, lastLines(out, 3))
 	}
@@ -304,6 +321,9 @@ func vaultBucketBackups() ([]walgBackup, error) {
 // overwrites a copied file that changed since, so a file copied while wal-g
 // was still writing it is copied again whole.
 func VaultMirror() error {
+	if vaultShipping() {
+		return ErrVaultIsStandby // its staging volume is the bucket's copy, not to be sent back
+	}
 	t := vaultTarget()
 	out, err := captureCombined("docker", vaultUploaderArgs(t, vaultMCEnvFile(), mcImage())...)
 	st := loadVaultBackupState()
@@ -361,6 +381,9 @@ type vaultBackupState struct {
 	MirrorErrAt time.Time `json:"mirror_error_at,omitempty"`
 	LastBackup  time.Time `json:"last_backup_attempt,omitempty"`
 	BackupErr   string    `json:"backup_error,omitempty"`
+	// A log-shipping standby's downloader (vaultship.go).
+	LastPull time.Time `json:"last_pull,omitempty"`
+	PullErr  string    `json:"pull_error,omitempty"`
 }
 
 func vaultBackupStatePath() string { return vaultPath("backup-state.json") }
@@ -535,6 +558,14 @@ func StartVaultBackups() {
 		for {
 			safego.Run("vault backups", func() {
 				if !VaultSetUp() || !edition.Has(edition.Vault) || !vaultRunning(vaultDBContainer) {
+					return
+				}
+				// A standby fed from the bucket pulls instead: its backups
+				// are the primary's (vaultship.go).
+				if vaultShipping() {
+					if err := VaultShipPull(); err != nil {
+						log.Printf("vault standby: %v", err)
+					}
 					return
 				}
 				if time.Since(lastDue) >= 10*time.Minute {

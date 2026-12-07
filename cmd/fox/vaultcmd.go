@@ -43,7 +43,7 @@ import (
 //	fox vault declarations [--kind k] [--all] [--json]
 //	fox vault backup [status|now|list|verify [--last]|target set …|target clear] [--json]   (review B1)
 //	fox vault token [status|export --out f|import f [--replace]]           (review B1)
-//	fox vault standby [status|enable|disable], fox vault failover --yes    (review B1)
+//	fox vault standby [status|enable|disable|token|join T], fox vault failover --yes   (review B1)
 //
 // The CLI is the operator's, on the machine: it reaches the vault service
 // directly, and each call is in the security log with the vault's log head.
@@ -130,6 +130,8 @@ const vaultUsage = `usage:
   fox vault backup target set s3://BUCKET[/PREFIX] --endpoint URL --access-key KEY [--region R] [--path-style] [--encrypt|--no-encrypt]
   fox vault backup target clear
   fox vault standby [status [--json] | enable | disable]   (a standby on this machine; fox ha enable makes it too)
+  fox vault standby token   (on the primary: for a standby on a second machine, fed from the bucket)
+  fox vault standby join TOKEN [--hsm-dir DIR --hsm-lib LIB --pin-file FILE]   (on the second machine)
   fox vault failover --yes   (promote the vault's standby; fox ha failover does it with main's)
   fox vault token [status] [--json]
   fox vault token export --out FILE [--force]   (passphrase on stdin)

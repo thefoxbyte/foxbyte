@@ -23,6 +23,10 @@ func checkVaultLines() []checkLine {
 	if !edition.Has(edition.Vault) || !branch.VaultSetUp() {
 		return []checkLine{ok("vault", "not set up")}
 	}
+	if branch.VaultShipping() {
+		tok, _ := branch.ReadVaultTokenState()
+		return vaultShippingLines(branch.ReadVaultStandbyStatus(), tok) // vaultstandbycmd.go
+	}
 	st := openStore()
 	if st != nil {
 		defer st.Close()

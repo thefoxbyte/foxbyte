@@ -119,3 +119,9 @@ func vaultDBEnvFile(superPass, svcPass string) string {
 	return envFile(filepath.Join("vault", "db.env"),
 		fmt.Sprintf("POSTGRES_PASSWORD=%s\nFOX_VAULT_SVC_PASSWORD=%s\n", superPass, svcPass))
 }
+
+// vaultReplEnvFile is the password the vault's standby copies the database
+// with (vaultstandby.go), for the one container that makes the copy.
+func vaultReplEnvFile(pass string) string {
+	return envFile(filepath.Join("vault", "repl.env"), "PGPASSWORD="+pass+"\n")
+}
