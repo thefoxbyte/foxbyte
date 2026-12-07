@@ -41,6 +41,8 @@ import (
 //	fox vault evidence [--kind k] [--since 90d] [--entries] [--json]
 //	fox vault declare --kind k [ITEM "statement" | ITEM --withdraw]
 //	fox vault declarations [--kind k] [--all] [--json]
+//	fox vault backup [status|now|list|target set …|target clear] [--json]   (review B1)
+//	fox vault token [status|export --out f|import f [--replace]]           (review B1)
 //
 // The CLI is the operator's, on the machine: it reaches the vault service
 // directly, and each call is in the security log with the vault's log head.
@@ -87,6 +89,10 @@ func vaultCmd(args []string) {
 		vaultDeclare(args)
 	case "declarations":
 		vaultDeclarations(args)
+	case "backup", "backups":
+		vaultBackupCmd(args)
+	case "token":
+		vaultTokenCmd(args)
 	default:
 		fmt.Fprintf(os.Stderr, "unknown vault command %q\n\n%s", sub, vaultUsage)
 		os.Exit(2)
@@ -113,6 +119,13 @@ const vaultUsage = `usage:
   fox vault evidence [--kind KIND] [--since 90d|2026-08-01] [--entries] [--json]
   fox vault declare --kind KIND [ITEM "STATEMENT" | ITEM --withdraw]
   fox vault declarations [--kind KIND] [--all] [--json]
+  fox vault backup [status] [--json]
+  fox vault backup now | list [--json]
+  fox vault backup target set s3://BUCKET[/PREFIX] --endpoint URL --access-key KEY [--region R] [--path-style] [--encrypt|--no-encrypt]
+  fox vault backup target clear
+  fox vault token [status] [--json]
+  fox vault token export --out FILE [--force]   (passphrase on stdin)
+  fox vault token import FILE [--replace]       (passphrase on stdin)
 `
 
 func vaultSetup(args []string) {

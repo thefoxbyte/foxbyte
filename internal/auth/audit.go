@@ -230,6 +230,13 @@ const (
 	// A declaration made or withdrawn, and the evidence read (13.4b).
 	EvVaultDeclare  = "vault.declare"
 	EvVaultEvidence = "vault.evidence"
+	// The vault database's backups (review B1): a base backup taken by hand,
+	// its target set or cleared; the token exported or imported; a restore
+	// rehearsed; the standby made, removed or promoted.
+	EvVaultBackup       = "vault.backup"
+	EvVaultToken        = "vault.token"
+	EvVaultRestoreCheck = "vault.restore_check"
+	EvVaultStandby      = "vault.standby"
 	// The DPDP inventory (point 11.1): an entry set or removed, where, and
 	// its basis and retention. Never the purpose or the note: they are the
 	// customer's free text.

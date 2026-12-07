@@ -511,8 +511,13 @@ func VaultUp() error {
 }
 
 func vaultUp(c *VaultConfig, img string) error {
-	if !vaultRunning(vaultDBContainer) || appArmorStale(vaultDBContainer) { // apparmor.go
+	// vaultArchiveStale (vaultbackup.go): made before B1, or with other
+	// archive settings than the target now asks for.
+	if !vaultRunning(vaultDBContainer) || appArmorStale(vaultDBContainer) || vaultArchiveStale() { // apparmor.go
 		removeContainer(vaultDBContainer)
+		if err := prepareVaultStaging(PostgresImageFor(c.PGMajor)); err != nil {
+			return err
+		}
 		args := []string{"run", "-d", "--name", vaultDBContainer, "--network", VaultNetwork, "--ip", c.DBAddr,
 			"--label", managedLabel, "--label", vaultLabel,
 			"--env-file", vaultPath("db.env"),
@@ -520,8 +525,10 @@ func vaultUp(c *VaultConfig, img string) error {
 			"-v", vaultPath("db", "pg_hba.conf") + ":/etc/fox-vault-db/pg_hba.conf:ro",
 			"-v", vaultPath("db", "init.sh") + ":/docker-entrypoint-initdb.d/10-fox-vault.sh:ro",
 		}
+		args = append(args, vaultArchiveArgs()...)
 		args = append(args, restartPolicy...)
 		args = append(args, PostgresImageFor(c.PGMajor), "-c", "hba_file=/etc/fox-vault-db/pg_hba.conf", "-c", "listen_addresses=*")
+		args = append(args, vaultArchiveSettings()...)
 		if err := run("docker", args...); err != nil {
 			return fmt.Errorf("starting the vault database: %w", err)
 		}
