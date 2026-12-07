@@ -41,7 +41,7 @@ import (
 //	fox vault evidence [--kind k] [--since 90d] [--entries] [--json]
 //	fox vault declare --kind k [ITEM "statement" | ITEM --withdraw]
 //	fox vault declarations [--kind k] [--all] [--json]
-//	fox vault backup [status|now|list|target set …|target clear] [--json]   (review B1)
+//	fox vault backup [status|now|list|verify [--last]|target set …|target clear] [--json]   (review B1)
 //	fox vault token [status|export --out f|import f [--replace]]           (review B1)
 //
 // The CLI is the operator's, on the machine: it reaches the vault service
@@ -121,6 +121,7 @@ const vaultUsage = `usage:
   fox vault declarations [--kind KIND] [--all] [--json]
   fox vault backup [status] [--json]
   fox vault backup now | list [--json]
+  fox vault backup verify [--last] [--json]   (restore into a throwaway copy, read a probe back with the keys)
   fox vault backup target set s3://BUCKET[/PREFIX] --endpoint URL --access-key KEY [--region R] [--path-style] [--encrypt|--no-encrypt]
   fox vault backup target clear
   fox vault token [status] [--json]

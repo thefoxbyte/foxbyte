@@ -182,6 +182,7 @@ func Serve(addr string) error {
 	// And proof that they restore: a backup nothing has ever restored is a hope,
 	// not a backup.
 	branch.StartRestoreVerifier()
+	branch.StartVaultRestoreVerifier(secLog) // review B1: the vault's restore, rehearsed with its keys
 	// Accounts and keys reach the other machine (HA plan phase 2), so a
 	// failover does not leave nobody able to sign in. One process per node does
 	// this and this is it: the gateway and the agent API hold the same store,

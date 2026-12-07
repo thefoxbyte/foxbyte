@@ -36,6 +36,42 @@ func vaultBackupCmd(args []string) {
 		must(err)
 		recordVault(auth.EvVaultBackup, "", "base backup "+b.Name+" taken and copied to the bucket")
 		fmt.Printf("The vault's base backup %s is taken and in the bucket.\n", b.Name)
+	case "verify", "check":
+		// The restore, rehearsed (B1, design section 4), keys included.
+		if hasFlag(args, "--last") {
+			s := branch.ReadVaultRestoreState()
+			if hasFlag(args, "--json") {
+				printJSON(s)
+				return
+			}
+			printVaultRestoreState(s)
+			return
+		}
+		st := openStore()
+		if st != nil {
+			defer st.Close()
+		}
+		quietLog := hasFlag(args, "--json")
+		c, err := branch.VerifyVaultRestore(st, cliActor(), func(f string, a ...any) {
+			if !quietLog {
+				fmt.Printf("  "+f+"\n", a...)
+			}
+		})
+		if quietLog {
+			printJSON(c)
+		}
+		if err != nil {
+			if st != nil {
+				st.Close()
+			}
+			if c.Step == "" { // refused before it began: not a failed restore
+				must(err)
+			}
+			must(fmt.Errorf("the vault's restore FAILED at %q: %w", c.Step, err))
+		}
+		if !quietLog {
+			fmt.Printf("The vault restores: base backup %s from %s, replayed, opened with %s, the probe read back (%ds).\n", c.Backup, c.Target, c.Keys, c.Seconds)
+		}
 	case "list":
 		bs, err := branch.VaultBucketBackups()
 		must(err)
@@ -132,6 +168,24 @@ func printVaultBackupStatus(s branch.VaultBackupStatus) {
 	for _, p := range s.Problems {
 		fmt.Println("  -", p)
 	}
+}
+
+// printVaultRestoreState is the last rehearsal of the vault's restore.
+func printVaultRestoreState(s branch.VaultRestoreState) {
+	if s.Last != nil {
+		c := s.Last
+		result := "restored and opened with " + c.Keys
+		if !c.OK {
+			result = "FAILED at " + c.Step + ": " + c.Err
+		}
+		fmt.Printf("Last rehearsal: %s (%s ago): %s\n", c.At.Local().Format("2006-01-02 15:04"), time.Since(c.At).Round(time.Minute), result)
+	}
+	if s.Proven {
+		fmt.Println("Restore proven: yes")
+		return
+	}
+	fmt.Println("Restore proven: no")
+	fmt.Println("  -", s.Advice)
 }
 
 // vaultTokenCmd is `fox vault token export|import|status` (review B1): the

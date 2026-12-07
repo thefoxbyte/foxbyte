@@ -16,6 +16,9 @@ import (
 //
 //	GET  /api/vault/backups    the status, and the base backups in the bucket
 //	POST /api/vault/backups    take a base backup now and copy it to the bucket
+//	GET  /api/vault/backups/verify   the last rehearsal of the restore
+//	POST /api/vault/backups/verify   rehearse the restore now, keys included
+//	                                  (minutes: it restores a copy)
 //
 // Setting the vault's own target stays the operator's (`fox vault backup
 // target set`): it carries a bucket's secret key.
@@ -59,5 +62,28 @@ func registerVaultBackup(mux *http.ServeMux) {
 		u, _ := auth.UserFrom(r.Context())
 		secLog.Audit(auth.EvVaultBackup, u.Email, "", remoteIP(r), "base backup "+b.Name+" taken and copied to the bucket")
 		writeJSON(w, 201, b)
+	})
+	mux.HandleFunc("GET /api/vault/backups/verify", func(w http.ResponseWriter, r *http.Request) {
+		if !gate(w, r) {
+			return
+		}
+		writeJSON(w, 200, branch.ReadVaultRestoreState())
+	})
+	mux.HandleFunc("POST /api/vault/backups/verify", func(w http.ResponseWriter, r *http.Request) {
+		if !gate(w, r) {
+			return
+		}
+		u, _ := auth.UserFrom(r.Context())
+		c, err := branch.VerifyVaultRestore(secLog, u.Email, func(string, ...any) {})
+		switch {
+		case errors.Is(err, branch.ErrVaultCheckRunning):
+			writeErr(w, 409, err)
+		case err != nil && c.Step == "":
+			vaultFail(w, err)
+		default:
+			// A failed rehearsal is an answer, not a failed request: the
+			// result says which step failed.
+			writeJSON(w, 200, c)
+		}
 	})
 }

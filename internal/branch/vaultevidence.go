@@ -284,13 +284,17 @@ type vaultServiceStatus struct {
 
 // vaultMachine is what the evidence checks on the machine itself.
 type vaultMachine struct {
-	set, db, svc     bool
-	internal         bool // the vault's network is internal
-	onNetwork        []string
-	published        string // the vault's containers' published ports, "" for none
-	socketMode       os.FileMode
-	socketErr        error
-	databaseBackedUp bool
+	set, db, svc bool
+	internal     bool // the vault's network is internal
+	onNetwork    []string
+	published    string // the vault's containers' published ports, "" for none
+	socketMode   os.FileMode
+	socketErr    error
+	// 7(f) (review B1): the vault database's backups and the last rehearsal
+	// of its restore, keys included.
+	backup    VaultBackupStatus
+	backupErr error
+	restore   VaultRestoreState
 }
 
 func readVaultMachine() vaultMachine {
@@ -313,7 +317,34 @@ func readVaultMachine() vaultMachine {
 	} else {
 		m.socketErr = err
 	}
+	if m.set {
+		m.backup, m.backupErr = ReadVaultBackupStatus()
+		m.restore = ReadVaultRestoreState()
+	}
 	return m
+}
+
+// vaultDRChecks are 7(f)'s checks on this machine (review B1): the vault
+// database backed up off it, and a restore of it rehearsed with the keys.
+func vaultDRChecks(m vaultMachine) []VaultCheck {
+	backed := "not backed up"
+	switch {
+	case m.backupErr != nil:
+		backed = "its backups cannot be read: " + m.backupErr.Error()
+	case m.backup.BackedUp && m.backup.Newest != nil:
+		backed = fmt.Sprintf("base backup %s of %s; WAL archived and copied to %s", m.backup.Newest.Name, m.backup.Newest.Finished.UTC().Format("2006-01-02 15:04 MST"), m.backup.Root)
+	case len(m.backup.Problems) > 0:
+		backed = strings.Join(m.backup.Problems, "; ")
+	}
+	restored := m.restore.Advice
+	if m.restore.Proven && m.restore.Last != nil {
+		c := m.restore.Last
+		restored = fmt.Sprintf("rehearsed %s: base backup %s read back from %s, opened with %s", c.At.UTC().Format("2006-01-02 15:04 MST"), c.Backup, c.Target, c.Keys)
+	}
+	return []VaultCheck{
+		check("the vault database is backed up off this machine, its WAL archived continuously", m.backupErr == nil && m.backup.BackedUp, BasisChecked, backed),
+		check("a restore of it from the bucket, opened with the keys, was rehearsed and passed", m.restore.Proven, BasisChecked, restored),
+	}
 }
 
 // VaultEvidenceFor assembles the document. Admins and the operator; the
@@ -751,7 +782,7 @@ func aadhaarRules(f vaultFacts) []VaultRule {
 	aes.Note = "UIDAI's FAQ 20 refers the algorithm and key strength to its API 2.5 specification, which this document does not map."
 	rows = append(rows, aes,
 		f.rule("7(f)", "High availability and disaster recovery at the same level of security; dual redundant links to the ASAs", "Both",
-			[]VaultCheck{check("the vault database is backed up", m.databaseBackedUp, BasisChecked, "not yet: FoxByte does not back up the vault database yet, and has no standby of it (design, section 13)")}, "dr"),
+			vaultDRChecks(m), "dr"),
 		f.rule("7(g)", "The vault and the referencing system are in a highly restricted network zone", "Both",
 			[]VaultCheck{network}, "network-zone"),
 		f.rule("7(h)", "Only trusted channels and secure APIs; all access through authenticated applications, with authentication, authorisation and logging", "FoxByte",
