@@ -539,9 +539,11 @@ assert_missing  "…and not as something to resume from" "$BIGC" "/overflow"
 assert_contains "…saying what to do instead" "$(cat "$BIG")" "refetch"
 assert_contains "…and naming the limit that can be raised" "$(cat "$BIG")" "REALTIME_BUFFER"
 # And the feed is not wedged by it: a subscriber that refetches and comes back
-# without a position is served.
+# without a position is served. Its row comes after the 5,000 the slot still
+# has to read past, and 7 s was not always enough: the check failed twice in
+# seven full runs (both on 7 Dec, A4's and B1's), each passing on its rerun. 27 s now.
 AFTER=/tmp/rt-after-big.ndjson
-( stream_for 10 "$AFTER" ) &
+( stream_for 30 "$AFTER" ) &
 PID=$!
 sleep 3
 pg pg-main "INSERT INTO public.ok_t VALUES (114, 'after the big one', 'x')" >/dev/null
