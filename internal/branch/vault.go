@@ -77,6 +77,19 @@ type VaultConfig struct {
 	Token   string `json:"token"`
 	// HSM is the customer's HSM; nil means FoxByte's own software token.
 	HSM *VaultHSM `json:"hsm,omitempty"`
+	// The standby (review B1, vaultstandby.go): the volume the database runs
+	// on once a failover has moved it ("" for VaultDBVolume), the standby when
+	// there is one, and the last failover.
+	DBVolume     string               `json:"db_volume,omitempty"`
+	Standby      *VaultStandby        `json:"standby,omitempty"`
+	LastFailover *VaultFailoverRecord `json:"last_failover,omitempty"`
+	// Archive is the folder under <target root>/vault that this vault
+	// database's archive goes to: its system identifier, read at its first
+	// backup. A vault set up again with the same target is a new database,
+	// and wal-g must never mix two databases' files in one archive: the new
+	// one's backups would overwrite the old one's of the same name, and a
+	// restore would follow the old one's timelines.
+	Archive string `json:"archive,omitempty"`
 }
 
 // VaultHSM is a customer's HSM: its client library's directory on this
@@ -273,6 +286,12 @@ func VaultSetup(o VaultSetupOptions) (*VaultConfig, error) {
 			return nil, fmt.Errorf("making the software token: %w", err)
 		}
 	}
+	// A vault made before on this machine and taken away leaves its standby,
+	// its second volume and its staged archive (B1): a new vault starts
+	// without them, and never archives beside another's files.
+	removeContainer(vaultStandbyContainer)
+	removeContainer(vaultUploaderContainer) // it holds the staging volume
+	quiet("docker", "volume", "rm", "-f", vaultDBVolume2, VaultStagingVolume)
 	b, _ := json.MarshalIndent(c, "", "  ")
 	if err := os.WriteFile(vaultConfigPath(), b, 0o600); err != nil {
 		return nil, err
@@ -511,20 +530,24 @@ func VaultUp() error {
 }
 
 func vaultUp(c *VaultConfig, img string) error {
-	if !vaultRunning(vaultDBContainer) || appArmorStale(vaultDBContainer) { // apparmor.go
+	// A standby fed from the bucket: its database only (vaultship.go).
+	if c.Standby != nil && c.Standby.Mode == "shipping" {
+		return vaultShippingUp(c)
+	}
+	// vaultArchiveStale (vaultbackup.go): made before B1, or with other
+	// archive settings than the target now asks for.
+	if !vaultRunning(vaultDBContainer) || appArmorStale(vaultDBContainer) || vaultArchiveStale() { // apparmor.go
 		removeContainer(vaultDBContainer)
-		args := []string{"run", "-d", "--name", vaultDBContainer, "--network", VaultNetwork, "--ip", c.DBAddr,
-			"--label", managedLabel, "--label", vaultLabel,
-			"--env-file", vaultPath("db.env"),
-			"-v", VaultDBVolume + ":/var/lib/postgresql",
-			"-v", vaultPath("db", "pg_hba.conf") + ":/etc/fox-vault-db/pg_hba.conf:ro",
-			"-v", vaultPath("db", "init.sh") + ":/docker-entrypoint-initdb.d/10-fox-vault.sh:ro",
+		if err := prepareVaultStaging(PostgresImageFor(c.PGMajor)); err != nil {
+			return err
 		}
-		args = append(args, restartPolicy...)
-		args = append(args, PostgresImageFor(c.PGMajor), "-c", "hba_file=/etc/fox-vault-db/pg_hba.conf", "-c", "listen_addresses=*")
-		if err := run("docker", args...); err != nil {
+		if err := run("docker", vaultDBRunArgs(c, vaultDBContainer, c.DBAddr, c.dbVolume())...); err != nil {
 			return fmt.Errorf("starting the vault database: %w", err)
 		}
+	}
+	// The standby, when there is one on this machine (vaultstandby.go).
+	if err := vaultStandbyUp(c); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: the vault's standby: %v\n", err)
 	}
 	// A service made from an older image than this fox needs is made again
 	// from the current one: an older one answers calls it does not know in

@@ -23,6 +23,10 @@ func checkVaultLines() []checkLine {
 	if !edition.Has(edition.Vault) || !branch.VaultSetUp() {
 		return []checkLine{ok("vault", "not set up")}
 	}
+	if branch.VaultShipping() {
+		tok, _ := branch.ReadVaultTokenState()
+		return vaultShippingLines(branch.ReadVaultStandbyStatus(), tok) // vaultstandbycmd.go
+	}
 	st := openStore()
 	if st != nil {
 		defer st.Close()
@@ -31,7 +35,13 @@ func checkVaultLines() []checkLine {
 	if err != nil {
 		return []checkLine{fail("vault", firstLine(err.Error()), brand.CLI+" vault status")}
 	}
-	return vaultLines(s, st, time.Now())
+	out := vaultLines(s, st, time.Now())
+	if s.Database && s.Service {
+		b, berr := branch.ReadVaultBackupStatus()
+		tok, terr := branch.ReadVaultTokenState()
+		out = append(out, vaultDRLines(b, berr, branch.ReadVaultRestoreState(), branch.ReadVaultStandbyStatus(), tok, terr, time.Now())...) // vaultbackupcheck.go
+	}
+	return out
 }
 
 // vaultServiceView is the part of the service's status the check reads.

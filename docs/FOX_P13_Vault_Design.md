@@ -487,16 +487,36 @@ nothing about Aadhaar.
 
 ## 13. Backups, HA and DR
 
-- **Backups:** the vault database is backed up with wal-g to the object
-  store, like main. A backup holds ciphertext, nonces and the index only.
-- **Restoring** a backup is useless without the HSM keys it was made under.
-  This is the point, and the evidence says it.
-- **DR:** the DR site needs the same keys in its own HSM. HSM vendors copy
-  keys between their own devices; FoxByte cannot, and does not try. For the
-  software token, the token's files are backed up with the state directory.
-- **A standby** of the vault database, on a second node, uses the standbys
-  FoxByte already makes for main (`fox node`). It comes after the four steps
-  **(later)**.
+Built by review follow-up B1 (`docs/FOX_B1_Vault_Backup_Design.md`).
+
+- **Backups:** wal-g archives the vault database's WAL, and takes its base
+  backups, into a staging volume on the vault's own network. An uploader
+  outside that network (one container that stays up, each copy a `docker
+  exec` in it, so no container is made each minute) copies it to main's target under `vault/` (or a target
+  of the vault's own) every minute, in a folder named by the vault database's
+  system identifier: a vault set up again with the same target is a new
+  database, and never writes into, or restores from, the earlier one's
+  archive. The bucket's keys never reach the vault database. A backup holds ciphertext, nonces and the index only.
+  `fox vault backup status|now|list|target`.
+- **Restoring** a backup is useless without the keys it was made under. This
+  is the point, and the evidence says it. So the restore is rehearsed with
+  them: `fox vault backup verify`, on main's schedule and on demand, restores
+  the bucket's copy into a throwaway database on a throwaway internal network
+  and reads a probe value back through a throwaway vault service holding the
+  keys.
+- **The software token's files** are exported sealed under a passphrase
+  (`fox vault token export|import`), to keep off the machine and out of the
+  bucket. `fox check` warns until they are, and again when a key changes.
+- **DR:** with an HSM, the DR site needs the same keys in its own HSM. HSM
+  vendors copy keys between their own devices; FoxByte cannot, and does not
+  try.
+- **A standby:** on this machine, `fox-vault-standby` streams on the vault's
+  network (`fox vault standby enable`, or `fox ha enable` with main's). On a
+  second machine, a standby is fed from the bucket (`fox vault standby token`
+  on the primary, `fox vault standby join` there). `fox ha failover` moves
+  the vault with main; `fox vault failover --yes` moves it alone.
+- **The evidence's 7(f)** checks all three on the machine: backed up, a
+  restore proven, a standby streaming.
 
 ---
 

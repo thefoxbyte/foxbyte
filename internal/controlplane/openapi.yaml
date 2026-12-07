@@ -3596,6 +3596,51 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { description: Not an admin, or a licence without the vault }
         "409": { description: The vault is not set up }
+  /api/vault/backups:
+    get:
+      tags: [vault]
+      summary: The vault database's backups (admins; Enterprise).
+      description: >-
+        Whether the vault database is backed up off the machine: its WAL archived continuously, copied to the
+        bucket (main's target under vault/<the vault database's system identifier>, or a target of its own), the newest base backup within twice the
+        interval, and what is wrong if not. And the base backups in the bucket. The bucket's keys never reach the
+        vault's sealed network.
+      responses:
+        "200": { description: '{"status": {"backed_up", "root", "newest", "last_mirror", "archiver", "problems", …}, "backups": [{"name", "finished", "bytes"}], "backups_error"?, "standby": {"configured", "addr", "streaming", "lag_bytes", "healthy", "problem"?, "last_failover"?}, "token"?: {"software", "exported", "exported_at"?, "current", "fingerprint"?, "advice"?}}', content: { application/json: { schema: { type: object } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Not an admin, or a licence without the vault }
+        "409": { description: The vault is not set up }
+    post:
+      tags: [vault]
+      summary: Take a base backup of the vault database now and copy it to the bucket (admins; Enterprise).
+      description: In the security log as vault.backup.
+      responses:
+        "201": { description: '{"name", "finished", "bytes"}', content: { application/json: { schema: { type: object } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Not an admin, or a licence without the vault }
+        "409": { description: The vault is not set up, or its database is not running }
+  /api/vault/backups/verify:
+    get:
+      tags: [vault]
+      summary: The last rehearsal of the vault's restore (admins; Enterprise).
+      responses:
+        "200": { description: '{"last": {"at", "ok", "step", "error"?, "base_backup", "seconds", "keys", "target"}?, "proven", "advice"?}', content: { application/json: { schema: { type: object } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Not an admin, or a licence without the vault }
+    post:
+      tags: [vault]
+      summary: Rehearse the vault's restore now, keys included (admins; Enterprise).
+      description: >-
+        Stores a probe value, archives its WAL, copies the archive to the bucket and pulls it back, restores it into
+        a throwaway database on a throwaway internal network, opens that with a throwaway vault service holding the
+        keys (a copy of the software token, or the HSM), reads the probe back, then takes everything down and
+        deletes the probe. Takes as long as the restore: seconds to minutes. A rehearsal that fails is still a 200:
+        ok is false and step says where it stopped. In the security log as vault.restore_check.
+      responses:
+        "200": { description: '{"at", "ok", "step", "error"?, "base_backup", "seconds", "keys", "target"}', content: { application/json: { schema: { type: object } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Not an admin, or a licence without the vault }
+        "409": { description: A rehearsal is running already, or the vault is not set up }
   /api/masking:
     get:
       tags: [audit-log]

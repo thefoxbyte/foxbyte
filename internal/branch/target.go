@@ -282,6 +282,15 @@ func encryptionEnv(t Target) string {
 	return "WALG_LIBSODIUM_KEY=" + k + "\nWALG_LIBSODIUM_KEY_TRANSFORM=hex\n"
 }
 
+// encryptionEnvWith is encryptionEnv with the key given, not this install's:
+// a vault standby's, carried to it from its primary (vaultship.go).
+func encryptionEnvWith(t Target, key string) string {
+	if !t.Remote() || !t.Encrypted {
+		return ""
+	}
+	return "WALG_LIBSODIUM_KEY=" + key + "\nWALG_LIBSODIUM_KEY_TRANSFORM=hex\n"
+}
+
 // mcEnvContent is the MinIO client's environment for a target: alias "t".
 func mcEnvContent(t Target) string {
 	u, err := url.Parse(t.Endpoint)

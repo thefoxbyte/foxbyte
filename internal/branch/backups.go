@@ -198,6 +198,10 @@ func SetBackupTarget(t Target, o TargetOptions) error {
 	} else if n > 0 {
 		fmt.Printf("Copied %d anchor(s) to the target.\n", n)
 	}
+	// The vault's archive follows main's target, unless it has its own (B1).
+	if err := VaultArchiveMoved(); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: the vault's archive did not follow: %v — run `%s vault backup now`\n", err, brand.CLI)
+	}
 	return nil
 }
 

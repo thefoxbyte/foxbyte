@@ -142,6 +142,7 @@ func Serve(addr string) error {
 	registerSafeguards(api, store)     // /api/dpdp/evidence, /api/dpdp/declarations (Rule 6 safeguards evidence, admins; Enterprise; point 11.4)
 	registerSDF(api, store)            // /api/dpdp/sdf, dpia, audit-pack*, transfers*, india-only (an SDF's documents and where data goes, admins; review A4)
 	registerVault(api)                 // /api/vault* (admins; Enterprise; point 13)
+	registerVaultBackup(api)           // /api/vault/backups (admins; Enterprise; review B1)
 	registerVaultMigrate(api)          // /api/branches/{name}/personal-data/aadhaar/migrat*, /api/vault/orphans* (point 13.3)
 	registerEditionSwitch(api, store)  // /api/edition/switch (the Upgrade modal's Install button)
 	// The paid edition's routes. Compiled out of the Standard build entirely,
@@ -166,6 +167,9 @@ func Serve(addr string) error {
 	branch.StartAuditHeartbeat()
 	// Base backups on a schedule, pruned to a retention (audit v2 G19).
 	branch.StartBackupScheduler()
+	// The vault database's archive copied to the bucket every minute, and its
+	// base backups on the same schedule (review B1). Nothing without a vault.
+	branch.StartVaultBackups()
 	// Retention acted on (point 11.3): a run a day while it is on.
 	branch.StartRetentionScheduler(store)
 	startSSOSweep(store)    // the directory's hourly sweep for leavers (point 14.4)
@@ -178,6 +182,7 @@ func Serve(addr string) error {
 	// And proof that they restore: a backup nothing has ever restored is a hope,
 	// not a backup.
 	branch.StartRestoreVerifier()
+	branch.StartVaultRestoreVerifier(secLog) // review B1: the vault's restore, rehearsed with its keys
 	// Accounts and keys reach the other machine (HA plan phase 2), so a
 	// failover does not leave nobody able to sign in. One process per node does
 	// this and this is it: the gateway and the agent API hold the same store,
