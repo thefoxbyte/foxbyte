@@ -13,6 +13,7 @@ vi.mock('../api', async () => {
     getDPDPHistory: vi.fn(),
     getBranches: vi.fn(async () => []),
     getStatus: vi.fn(),
+    getSDF: vi.fn(async () => ({ on: false, unclosed: [], warnings: [], packs: [] })),
   }
 })
 

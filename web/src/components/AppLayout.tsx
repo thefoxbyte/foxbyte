@@ -55,6 +55,7 @@ export const APP_NAV: NavSection[] = [
       { to: '/erasure-requests', label: 'Erasure requests', icon: I.IconPersonalData },
       { to: '/retention', label: 'Retention', icon: I.IconPersonalData },
       { to: '/safeguards', label: 'Safeguards evidence', icon: I.IconPolicies },
+      { to: '/sdf', label: 'SDF and transfers', icon: I.IconPolicies },
       { to: '/masking', label: 'Masking', icon: I.IconPersonalData },
       { to: '/vault', label: 'Vault', icon: I.IconKey },
       { to: '/access-review', label: 'Access review', icon: I.IconKey },

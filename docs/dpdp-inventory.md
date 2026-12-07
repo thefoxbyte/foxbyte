@@ -366,6 +366,138 @@ is your statement, recorded with who made it and when, and never checked.
 Meeting every clause here is not a finding that your safeguards are
 reasonable. Enterprise, under the `dpdp` feature.
 
+## A Significant Data Fiduciary, and where data goes
+
+Review follow-up A4, built from `docs/FOX_A4_SDF_Transfers_Design.md`. s.10
+and s.16 of the DPDP Act, and Rules 13 and 15, apply from about 13 May 2027.
+FoxByte's reading of them has not been reviewed by a privacy lawyer.
+
+### The status and its cycles (s.10, Rule 13(1))
+
+```sh
+fox dpdp sdf                                          # the status, the current cycle, days left, warnings
+fox dpdp sdf --notified 2026-06-01 --reference "G.S.R. …(E)" --dpo "Name, email" --auditor "Firm"
+fox dpdp sdf off --reason "…"                         # what was recorded stays
+```
+
+A business notified as a Significant Data Fiduciary records the date of the
+notification. Rule 13(1) asks for the DPIA and the audit once in every twelve
+months from that date, so cycle *n* runs from the date plus *n*−1 years to
+the date plus *n* years. A cycle is **closed** when an audit pack made for it
+is marked given to the auditor; one that ended without that is listed, and
+`fox check` fails it. Thirty days before a cycle ends, and when one ends
+unclosed, the breach register's webhook (`fox privacy breach notify`) is sent
+a warning, once each: `{"kind": "sdf-30d" | "sdf-due", "cycle", "start",
+"end", "daysLeft", "reference", "text"}`, signed as the breach warnings are.
+Recording a different date starts the cycles, and their warnings, again.
+
+### The DPIA, prefilled (s.10(2)(c), Rule 13(3))
+
+```sh
+fox dpdp dpia [--cycle current|<n> | --since <date> --until <date>] [--json]   # Markdown by default
+```
+
+The database's part of the DPIA, for the DPO to finish:
+
+1. **The processing:** each table holding confirmed personal data, with its
+   basis, purpose, whose data, children, retention, consent column and notice
+   versions, and whether it is India-only; the gaps counted.
+2. **The people's rights:** each right the install's laws give and how
+   FoxByte serves it; the rights register's counts for the period.
+3. **The safeguards:** Rule 6's clauses and their verdicts (and Article 32's
+   with the GDPR).
+4. **The risks FoxByte sees:** each counted, with where it was read: personal
+   data with no inventory entry, personal data no masking rule covers,
+   Aadhaar numbers outside the vault, hardening checks failing, rights
+   requests late or nearly, breaches open or past a deadline, India-only
+   tables with a flow abroad, places with no country, access reviews not
+   signed off, and SDF cycles ended unclosed.
+5. **Where data goes:** the transfers map.
+6. **For the DPO:** six sections FoxByte cannot fill, each marked: each
+   risk's likelihood and severity, how each is managed, the measures planned,
+   the algorithmic software (Rule 13(3)), processing outside this database,
+   and the conclusion and sign-off.
+
+With no SDF status the period is the last twelve months. Nothing in it is an
+assessment.
+
+### The audit pack (s.10(2)(b), Rule 13(2))
+
+```sh
+fox dpdp audit-pack [--cycle <n> | --since <date> --until <date>] > pack.json
+fox dpdp audit-pack verify pack.json [--pubkey anchor.pub]     # free; also fox-verify --pack
+fox dpdp audit-pack given <hash> --to "Firm"                   # closes the pack's cycle; once
+fox dpdp audit-pack list
+```
+
+One JSON document, `fox-audit-pack/1`, of the evidence the install already
+keeps for the period:
+
+- the inventory at the period's end and its changes in it;
+- the DPIA;
+- the safeguards evidence, Article 32's view and the audit log's evidence;
+- each branch's Blackbox integrity;
+- the erasures, rights requests (without their notes), breaches and access
+  review campaigns;
+- the vault's evidence and main's hardening report;
+- the privacy events of the security log, without IP addresses;
+- the transfers map;
+- what is missing, and why.
+
+It is signed with the install's anchor key (`fox blackbox anchor-key`), as the
+anchors are; the signed document's format is in `docs/ledger-anchor-format.md`.
+Anyone can check it offline with the public key:
+
+```sh
+fox blackbox anchor-key > anchor.pub
+fox-verify --pack pack.json --pubkey anchor.pub      # INTACT (0) or TAMPERED (1)
+```
+
+A pack pretty-printed or re-saved by another tool still checks; a changed
+value does not. The pack is evidence for the auditor, not the audit: the
+report of significant observations to the Board (Rule 13(2)) is the auditor's.
+
+### Where data goes (s.16, Rule 13(4))
+
+```sh
+fox dpdp transfers [--json]                                    # every place FoxByte sends data (free)
+fox dpdp transfers country <place> <ISO code>|none --reason "…"
+fox dpdp transfers restricted <ISO code>…|none --reference "…" # the countries notified under s.16(1)
+fox dpdp india-only [<schema.table> --reason "…" [--off]]
+```
+
+The map lists each place data leaves the install for, with its endpoint and
+what goes there:
+
+| Place | What goes |
+|---|---|
+| `install` | everything FoxByte holds |
+| `backup` | the whole install: WAL, base backups, anchors |
+| `anchors` | the Blackbox's and the security log's anchors: hashes, no table data |
+| `audit-forward` | the audit records (with forensic mode, statement text) |
+| `webhook:retention`, `webhook:breach`, `webhook:rights` | notices: places, counts, row keys and times, never a value |
+| `realtime` | the change feed of the tables streamed |
+| `pipeline:<id>` | data coming in, held at its source |
+
+A country is recorded by an admin, as an ISO 3166-1 code with a reason.
+FoxByte suggests one from an AWS, Google Cloud or Azure region, and never
+records it by itself; a place on this machine has the install's country.
+FoxByte ships no list of restricted countries: an admin enters the ones a
+notification names, with its reference, and every place recorded in one is
+warned about.
+
+A table marked **India-only** (Rule 13(4)) is held to it where FoxByte can
+stop the flow:
+
+- realtime refuses to stream it unless realtime is recorded in `IN`;
+- recording realtime anywhere else, or marking a table already streamed,
+  takes it out of the feed at once;
+- a backup target outside India, or with no country, is warned about and
+  never stopped, as stopping backups would put the data itself at risk.
+
+`fox check` warns of each. Setting anything is Enterprise, under the `dpdp`
+feature; reading the status and the map, and checking a pack, are free.
+
 ## What the inventory cannot claim
 
 - It lists only places a reviewer confirmed as personal data (`fox pii mark`).

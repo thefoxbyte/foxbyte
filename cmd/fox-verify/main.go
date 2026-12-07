@@ -14,6 +14,11 @@
 //	fox-verify --export main-ledger.jsonl --anchors ./anchors/main
 //	fox-verify --export main-ledger.jsonl --anchors-s3 s3://acme-anchors/anchors/main \
 //	           --s3-endpoint https://s3.eu-west-1.amazonaws.com --s3-region eu-west-1 --s3-access-key AKIA…
+//	fox-verify --pack pack.json --pubkey anchor.pub
+//
+// With --pack it checks a signed audit pack (review follow-up A4): the body
+// against its SHA-256, and the signature against the anchor key, with no
+// access to the install.
 //
 // With --anchors-s3 it reads the anchors from the bucket they are locked in,
 // every version of every one, with read-only keys of the auditor's own: the
@@ -57,14 +62,19 @@ func main() {
 	asJSON := flag.Bool("json", false, "print the report as JSON")
 	pubKey := flag.String("pubkey", "", "the anchors' public key (fox blackbox anchor-key): every anchor after the first signed one must be signed by it")
 	showVersion := flag.Bool("version", false, "print the version and exit")
+	pack := flag.String("pack", "", "check a signed audit pack (fox dpdp audit-pack) instead of a ledger; with --pubkey, that the install's key signed it")
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: fox-verify (--dsn <postgres-url> | --export <file.jsonl>) (--anchors <dir> | --anchors-s3 s3://… | both) [--pubkey <file>] [--json]")
+		fmt.Fprintln(os.Stderr, "       fox-verify --pack <pack.json> [--pubkey <file>] [--json]")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
 	if *showVersion {
 		fmt.Printf("fox-verify %s\n", version.Version)
 		return
+	}
+	if *pack != "" {
+		os.Exit(verifyPack(*pack, *pubKey, *asJSON))
 	}
 	if (*anchorDir == "" && *anchorsS3 == "") || (*dsn == "" && *export == "") {
 		flag.Usage()

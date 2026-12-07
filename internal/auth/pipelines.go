@@ -177,3 +177,22 @@ func (s *Store) PipelineTargets() ([]PipelineTarget, error) {
 	}
 	return out, rows.Err()
 }
+
+// AllPipelines is every account's pipelines: for the transfers map (review
+// follow-up A4), which lists each source data comes in from.
+func (s *Store) AllPipelines() ([]Pipeline, error) {
+	rows, err := s.db.Query(`SELECT id,name,spec,created,updated FROM pipelines ORDER BY name, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Pipeline
+	for rows.Next() {
+		var p Pipeline
+		if err := rows.Scan(&p.ID, &p.Name, &p.Spec, &p.Created, &p.Updated); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}

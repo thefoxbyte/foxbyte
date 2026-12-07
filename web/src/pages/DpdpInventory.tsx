@@ -9,6 +9,7 @@ import { useConfirm } from '../confirm'
 import { useFeatures, why } from '../features'
 import { useBranches } from '../useBranches'
 import { useLatest } from '../useLatest'
+import { SdfWarnings } from './Sdf'
 
 // The DPDP personal-data inventory (point 11.1). Every table holding personal
 // data a reviewer confirmed on the Personal data page, with its entry: the
@@ -102,6 +103,8 @@ export default function DpdpInventory() {
         Each table holding personal data a reviewer confirmed: the basis it is processed on under the DPDP Act, 2023,
         what for, whose data it is and how long it is kept. A confirmed column with no entry is a gap.
       </p>
+
+      <SdfWarnings />
 
       {edition && !licensed && (
         <p className="muted" style={{ marginTop: -6, fontSize: 13 }}>

@@ -140,6 +140,7 @@ func Serve(addr string) error {
 	registerConsent(api, store)        // /api/privacy/consent/* (a consent's withdrawal and its proof, admins; review A3)
 	registerRetention(api, store)      // /api/dpdp/retention* (retention acted on, admins; acting is Enterprise; point 11.3)
 	registerSafeguards(api, store)     // /api/dpdp/evidence, /api/dpdp/declarations (Rule 6 safeguards evidence, admins; Enterprise; point 11.4)
+	registerSDF(api, store)            // /api/dpdp/sdf, dpia, audit-pack*, transfers*, india-only (an SDF's documents and where data goes, admins; review A4)
 	registerVault(api)                 // /api/vault* (admins; Enterprise; point 13)
 	registerVaultMigrate(api)          // /api/branches/{name}/personal-data/aadhaar/migrat*, /api/vault/orphans* (point 13.3)
 	registerEditionSwitch(api, store)  // /api/edition/switch (the Upgrade modal's Install button)

@@ -50,6 +50,11 @@ func Enable(branchName string, req Request) (Result, error) {
 	if v := Assess(t, req.Events, false); v.State == Impossible {
 		return Result{}, errors.New(v.Reason)
 	}
+	// A table marked India-only (Rule 13(4), review A4) does not stream to
+	// subscribers recorded outside India, or with no country recorded.
+	if err := branch.IndiaOnlyRealtimeRefusal(t.Schema, t.Name); err != nil {
+		return Result{}, err
+	}
 	cols, err := readTableColumns(branchName, t.Schema, t.Name)
 	if err != nil {
 		return Result{}, err

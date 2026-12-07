@@ -27,6 +27,7 @@ import (
 //	fox dpdp unset <schema.table[.column]> [--branch b]                               (Enterprise)
 //	fox dpdp history <schema.table[.column]> [--branch b] [--json]
 //	fox dpdp erase new|plan|apply|rewrite|withdraw|list|show …                       (F4; see erasureCmd)
+//	fox dpdp sdf|dpia|audit-pack|transfers|india-only …                              (A4; see sdfCmd)
 //
 // The inventory lists every table holding personal data a reviewer confirmed
 // (fox pii mark), with its entry: the basis under the DPDP Act, the purpose,
@@ -40,6 +41,25 @@ func dpdpCmd(args []string) {
 	if len(args) > 0 && args[0] == "retention" {
 		retentionCmd(args[1:])
 		return
+	}
+	if len(args) > 0 {
+		switch args[0] {
+		case "sdf":
+			sdfCmd(args[1:])
+			return
+		case "dpia":
+			dpiaCmd(args[1:])
+			return
+		case "audit-pack":
+			auditPackCmd(args[1:])
+			return
+		case "transfers":
+			transfersCmd(args[1:])
+			return
+		case "india-only":
+			indiaOnlyCmd(args[1:])
+			return
+		}
 	}
 	if len(args) > 0 && (args[0] == "evidence" || args[0] == "declare" || args[0] == "declarations") {
 		safeguardsCmd(args[0], args)
