@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/thefoxbyte/foxbyte/internal/auth"
-	"github.com/thefoxbyte/foxbyte/internal/brand"
 	"github.com/thefoxbyte/foxbyte/internal/branch"
+	"github.com/thefoxbyte/foxbyte/internal/brand"
 )
 
 // consentCmd is a consent's withdrawal and its proof (review follow-up A3):

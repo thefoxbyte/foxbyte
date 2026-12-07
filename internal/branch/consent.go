@@ -496,11 +496,11 @@ type ConsentRows struct {
 // ConsentProof is what FoxByte can show of a person's consent: s.6(10), and
 // the GDPR's Art. 7(1).
 type ConsentProof struct {
-	Refs        []ErasureRef    `json:"refs"`
-	Tables      []ConsentRows   `json:"tables"`
-	Withdrawals []RightsView    `json:"withdrawals"`
-	Restricted  []PrivacyView   `json:"restricted"`
-	Limits      []string        `json:"limits"`
+	Refs        []ErasureRef  `json:"refs"`
+	Tables      []ConsentRows `json:"tables"`
+	Withdrawals []RightsView  `json:"withdrawals"`
+	Restricted  []PrivacyView `json:"restricted"`
+	Limits      []string      `json:"limits"`
 }
 
 // ShowConsent is the proof for the person the values name, on main.

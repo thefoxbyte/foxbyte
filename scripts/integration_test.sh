@@ -1857,6 +1857,21 @@ echo "### 11l. query history: what each person ran, never a result (points 8.1, 
 # CLI. Not psql through the gateway, which passes bytes and sees no SQL.
 HU=https://localhost:8080/api
 hjson() { python3 -c 'import sys,json; d=json.load(sys.stdin); d=d.get("entries",d) if isinstance(d,dict) else d; '"$1"; }
+# fxe runs fox as $S does, passing its output through, and when fox fails or
+# prints nothing says so with what it put on stderr: a check that gets
+# nothing then shows why. (The nightly saw `dpdp erase status --json` give no
+# output now and then, with its stderr dropped.)
+fxe() {
+  local o e rc
+  o="$(mktemp)"; e="$(mktemp)"
+  $S "$@" > "$o" 2> "$e"; rc=$?
+  cat "$o"
+  if [ "$rc" != 0 ] || [ ! -s "$o" ]; then
+    echo "  (fox $1 $2 $3 exited $rc with $(wc -c < "$o") byte(s) of output: $(tail -c 800 "$e" | tr '\n' ' '))" >&2
+  fi
+  rm -f "$o" "$e"
+  return "$rc"
+}
 $S history on >/dev/null 2>&1; $S history retention 90 >/dev/null 2>&1
 $S history purge >/dev/null 2>&1; as "$KEY" -X DELETE "$HU/history" >/dev/null; as "$KA" -X DELETE "$HU/history" >/dev/null
 assert_eq "fox history status says it is on, for 90 days" "$($S history status | grep -c 'is on for this install, kept 90 days')" "1"
@@ -5585,13 +5600,13 @@ $S blackbox export main > /tmp/op-bb.jsonl 2>/dev/null
 assert_eq "(setup) each copy is recorded in the security log: both tars with their paths, the Blackbox export" \
   "$($S audit --limit 300 2>/dev/null | grep 'backup.export' | grep -c "$OTA")|$($S audit --limit 300 2>/dev/null | grep 'backup.export' | grep -c "$OT")|$(( $($S audit --limit 300 2>/dev/null | grep -c 'ledger.export') >= 1 ))" "1|1|1"
 OVALS() { printf 'email:%s\n' "$OE"; }
-OQ="$(OVALS | $S dpdp erase new --json 2>/dev/null | hjson "print(d['id'])")"
+OQ="$(OVALS | fxe dpdp erase new --json | hjson "print(d['id'])")"
 OVALS | $S dpdp erase apply "$OQ" --yes >/dev/null 2>&1
 # A query exported after the erasure holds no one: it is not listed.
 $S export "SELECT id FROM op_people" > /dev/null 2>&1
 
 OUT="$($S dpdp erase status "$OQ" 2>&1)"
-$S dpdp erase status "$OQ" --json > /tmp/op-st.json 2>/dev/null
+fxe dpdp erase status "$OQ" --json > /tmp/op-st.json
 assert_eq "status shows the outcomes: removed from live queries and rewritten in the files met, searched again by row key with none found" \
   "$(hjson "o=d['outcomes']; x={y['key']:y for y in o['outcomes']}; print(x['live']['state'], x['files']['state'], x['derived']['state'], o['recheck']['branches'][0]['branch'], sum(t['found'] for b in o['recheck']['branches'] for t in b['tables']))" < /tmp/op-st.json)|$(grep -c '^Outcomes, read at' <<<"$OUT")" \
   "met met not traced main 0|1"
@@ -5606,7 +5621,7 @@ assert_eq "…and a query exported after the erasure is not one of them" \
   "$(hjson "import datetime as D, re; t=lambda s: D.datetime.fromisoformat(re.sub(r'(\\.\\d{6})\\d+', r'\\1', s).replace('Z', '+00:00')); o=d['outcomes']['outside']; a=t(d['result']['applied']); print(all(t(c['at']) < a for c in o if c['kind']=='export'))" < /tmp/op-st.json)" "True"
 sudo rm -f "$OTA"
 assert_eq "the tar deleted, it no longer holds the date back" \
-  "$($S dpdp erase status "$OQ" --json 2>/dev/null | hjson "print(any('$OTA' in n for n in d['outcomes']['never']))")" "False"
+  "$(fxe dpdp erase status "$OQ" --json | hjson "print(any('$OTA' in n for n in d['outcomes']['never']))")" "False"
 
 # Written back: the search by row key finds the person, and the outcome is lost.
 pg pg-main "UPDATE op_people SET email = '$OE' WHERE id = 1" >/dev/null
@@ -5619,19 +5634,19 @@ pg pg-main "UPDATE op_people SET email = NULL WHERE id = 1" >/dev/null
 HB() { python3 -c 'import base64,json,sys; print(base64.b64encode(json.dumps({"dir":"/Users/op/.fox/exports","checked":sys.argv[1],"tars":json.loads(sys.argv[2])}).encode()).decode())' "$@"; }
 HT='[{"path":"/Users/op/.fox/exports/h.tar","modified":"2000-01-01T00:00:00Z"}]'
 assert_eq "a tar the host lists from before the erasure holds the date back, said to be on the host; listed gone, it no longer does" \
-  "$($S dpdp erase status "$OQ" --json --host-exports "$(HB "$(date -u +%FT%TZ)" "$HT")" 2>/dev/null | hjson "print(any('h.tar' in n and 'on the host' in n for n in d['outcomes']['never']))")|$($S dpdp erase status "$OQ" --json --host-exports "$(HB "$(date -u +%FT%TZ)" '[]')" 2>/dev/null | hjson "print(any('h.tar' in n for n in d['outcomes']['never']))")" \
+  "$(fxe dpdp erase status "$OQ" --json --host-exports "$(HB "$(date -u +%FT%TZ)" "$HT")" | hjson "print(any('h.tar' in n and 'on the host' in n for n in d['outcomes']['never']))")|$(fxe dpdp erase status "$OQ" --json --host-exports "$(HB "$(date -u +%FT%TZ)" '[]')" | hjson "print(any('h.tar' in n for n in d['outcomes']['never']))")" \
   "True|False"
 
 # The evidence.
-$S dpdp erase evidence "$OQ" --json > /tmp/op-ev.json 2>/dev/null
-$S dpdp erase evidence "$OQ" --keys --json > /tmp/op-evk.json 2>/dev/null
+fxe dpdp erase evidence "$OQ" --json > /tmp/op-ev.json
+fxe dpdp erase evidence "$OQ" --keys --json > /tmp/op-evk.json
 assert_eq "the evidence: its format, counts only and no value; with --keys the row keys too" \
   "$(hjson "b=d['branches'][0]; t=[x for x in b['tables'] if x['table']=='op_people'][0]; print(d['format'], d['keys'], 'keys' in t, t['rows'])" < /tmp/op-ev.json)|$(hjson "b=d['branches'][0]; t=[x for x in b['tables'] if x['table']=='op_people'][0]; print(d['keys'], t['keys'])" < /tmp/op-evk.json)|$(grep -c "$OE" /tmp/op-ev.json /tmp/op-evk.json | awk -F: '{s+=$2} END {print s}')" \
   "erasure-evidence/1 False False 1|True [['1']]|0"
 assert_eq "…the security log says which evidence was taken, keys or counts" \
   "$($S audit --limit 300 2>/dev/null | grep 'erasure.evidence' | grep -c "request #$OQ's evidence produced, with the row keys")|$($S audit --limit 300 2>/dev/null | grep 'erasure.evidence' | grep -c "request #$OQ's evidence produced, counts only")" "1|1"
 assert_eq "the human-readable evidence says the keys are left out, and lists the limits" \
-  "$($S dpdp erase evidence "$OQ" 2>/dev/null | grep -cE 'Row keys are not in this evidence|^Limits:')" "2"
+  "$(fxe dpdp erase evidence "$OQ" | grep -cE 'Row keys are not in this evidence|^Limits:')" "2"
 
 # Over HTTP: admins only.
 assert_eq "GET …/outcomes and POST …/check for admins (403 otherwise); …/evidence?keys=1 carries the keys" \
@@ -5645,7 +5660,7 @@ assert_eq "a Blackbox exported over HTTP is recorded, with who and from where" \
 assert_eq "fox backup target left lists the target §11c moved away from; forget refuses one not listed, and one with no reason" \
   "$($S backup target left 2>&1 | grep -c '^s3://itremote/fox .*keeps its backups')|$($S backup target forget s3://op-nope --reason x 2>&1 | grep -c 'not a backup target left behind')|$($S backup target forget s3://itremote/fox 2>&1 | grep -c 'say why with --reason')" "1|1|1"
 assert_eq "…and it holds every request's \"clears on\" back until an admin says its backups are deleted" \
-  "$($S dpdp erase status "$OQ" --json 2>/dev/null | hjson "print(any('s3://itremote/fox' in n for n in d['outcomes']['never']))")|$($S backup target forget s3://itremote/fox --reason 'the test bucket is emptied' >/dev/null 2>&1; $S dpdp erase status "$OQ" --json 2>/dev/null | hjson "print(any('s3://itremote/fox' in n for n in d['outcomes']['never']))")" "True|False"
+  "$(fxe dpdp erase status "$OQ" --json | hjson "print(any('s3://itremote/fox' in n for n in d['outcomes']['never']))")|$($S backup target forget s3://itremote/fox --reason 'the test bucket is emptied' >/dev/null 2>&1; fxe dpdp erase status "$OQ" --json | hjson "print(any('s3://itremote/fox' in n for n in d['outcomes']['never']))")" "True|False"
 OP
 
 echo "### 11bf. retention acted on, and the safeguards evidence (points 11.3 and 11.4)"
@@ -6466,7 +6481,7 @@ OUT="$(EV | $S dpdp erase apply "$EID" --yes 2>&1)"; RC=$?
 assert_eq "applied: nothing built from the person's text is left, and the other person's is as it was" \
   "$RC|$(pg pg-main "SELECT body IS NULL AND embedding IS NULL FROM el_notes WHERE id = 10")|$(pg pg-main "SELECT string_agg(id::text, ',') FROM el_chunks")|$(pg pg-main "SELECT body IS NOT NULL AND embedding IS NOT NULL FROM el_notes WHERE id = 20")" "0|t|3|t"
 assert_eq "its outcome for derived data is met, naming what was traced and what is not" \
-  "$($S dpdp erase status "$EID" --json 2>/dev/null | hjson "o=d.get('outcomes', d); o=o.get('outcomes', o) if isinstance(o, dict) else o; x=[y for y in o if y['key']=='derived'][0]; print(x['state'], any('el_chunks.part, built from public.el_notes.body' in e for e in x['evidence']), 'nobody declared' in x['evidence'][-1])")" "met True True"
+  "$(fxe dpdp erase status "$EID" --json | hjson "o=d.get('outcomes', d); o=o.get('outcomes', o) if isinstance(o, dict) else o; x=[y for y in o if y['key']=='derived'][0]; print(x['state'], any('el_chunks.part, built from public.el_notes.body' in e for e in x['evidence']), 'nobody declared' in x['evidence'][-1])")" "met True True"
 ELOFF
 
 echo "### 11bp. incremental pipelines: a watermark, merged by key, snapshotted and rolled back; counts per run (points 2.2, 2.4)"

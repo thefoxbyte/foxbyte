@@ -144,7 +144,7 @@ type ErasurePlan struct {
 	// hashes, so the request holds no identifier.
 	ScopeIDs map[string]ConsentIDHashes `json:"scopeIds,omitempty"`
 	Limits   []string                   `json:"limits"`
-	Review   string   `json:"review"` // the sign-off, said every time (decision 12)
+	Review   string                     `json:"review"` // the sign-off, said every time (decision 12)
 	// Blackbox is what the branch's Blackbox holds of the values (step 3);
 	// nil where the branch cannot say.
 	Blackbox *ErasureText `json:"blackbox,omitempty"`
