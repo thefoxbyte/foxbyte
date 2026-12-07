@@ -39,6 +39,7 @@ type UpgradePlan struct {
 	HA           bool              // a standby exists
 	FailedOver   bool              // the standby is serving main
 	MainRunning  bool
+	Encrypted    bool              // encryption at rest is set up (atrest.go)
 	HeldLot      string            // a previous upgrade's holding area, still kept
 	LedgerErrors map[string]string // carried branch -> why its Blackbox does not verify
 	Notes        []PGNote
@@ -60,6 +61,11 @@ func (p UpgradePlan) Refusals() []string {
 	}
 	if !p.MainRunning {
 		r = append(r, fmt.Sprintf("main is not running — start the stack first (`%s start`)", cliName()))
+	}
+	if p.Encrypted {
+		// ZFS moves nothing out of an encryption root, so the upgrade's held
+		// copies must stay inside it (B3 design, Gate 0 finding 2).
+		r = append(r, "this install is encrypted at rest, and an upgrade's held copies on an encrypted install are not in this build yet")
 	}
 	if p.FailedOver {
 		r = append(r, fmt.Sprintf("main is served by the HA standby since a failover — run `%s ha failback` first", cliName()))
@@ -211,6 +217,7 @@ func PlanUpgrade() (UpgradePlan, error) {
 	ha := HAInfo()
 	p.HA, p.FailedOver = ha.Enabled, ha.Primary != "main"
 	p.MainRunning = ContainerState("main") == "running"
+	p.Encrypted = AtRestOn()
 	if p.From != "" {
 		if names, _ := activeStorage().stashed(upgradeLot(p.From)); names != nil {
 			p.HeldLot = upgradeLot(p.From)

@@ -174,6 +174,9 @@ func startStandbyContainer(store storage) error {
 			}
 		}
 	}
+	if err := ensurePGData(store.standbyPath()); err != nil {
+		return err
+	}
 	return run("docker", standbyRunArgs(store.standbyPath())...)
 }
 
@@ -311,8 +314,8 @@ func standbyRunArgs(dataPath string) []string {
 		"--name", container("standby"), "--network", network,
 		"--env-file", pgEnvFile(), // used by the WAL receiver to authenticate
 		"-e", "PGDATA=/var/lib/postgresql/data/pgdata",
-		"-v", dataPath + ":/var/lib/postgresql/data",
 	}
+	args = append(args, pgDataMount(dataPath)...)
 	// Following a primary on another machine: the certificate its walreceiver
 	// verifies, at the path primary_conninfo names. pg_basebackup -R recorded
 	// sslrootcert as the path it saw during the copy, read later from inside

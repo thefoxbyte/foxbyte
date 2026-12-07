@@ -130,7 +130,7 @@ func TestBootFile(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		fi, _ := os.Stat(path)
 		di, _ := os.Stat(filepath.Dir(path))
-		if fi.Mode().Perm() != 0o600 || di.Mode().Perm() != 0o700 {
+		if fi.Mode().Perm() != 0o600 || di.Mode().Perm() != 0o755 {
 			t.Fatalf("modes: file %v dir %v", fi.Mode().Perm(), di.Mode().Perm())
 		}
 	}

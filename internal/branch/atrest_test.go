@@ -1,0 +1,162 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package branch
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+// withAtRest points the boot file and the state directory at a temporary
+// place; on says whether the install has encryption at rest.
+func withAtRest(t *testing.T, on bool) (state string) {
+	t.Helper()
+	dir := t.TempDir()
+	boot := filepath.Join(dir, "etc", "encryption.json")
+	if on {
+		os.MkdirAll(filepath.Dir(boot), 0o755)
+		os.WriteFile(boot, []byte("{}"), 0o600)
+	}
+	state = filepath.Join(dir, "state")
+	os.MkdirAll(state, 0o700)
+	oldBoot, oldState := atRestBootPath, atRestStateDir
+	atRestBootPath = func() string { return boot }
+	atRestStateDir = func() string { return state }
+	t.Cleanup(func() { atRestBootPath, atRestStateDir = oldBoot, oldState })
+	return state
+}
+
+func TestBindsArePlainWithoutEncryption(t *testing.T) {
+	withAtRest(t, false)
+	if AtRestOn() || AtRestLocked() {
+		t.Fatal("no boot file, yet encryption is on")
+	}
+	// exactly what every install had before B3
+	cases := map[string][]string{
+		"bind":    bindMount("/a", "/b", false),
+		"ro":      bindMount("/a", "/b", true),
+		"pgdata":  pgDataMount("/dbpool/branches/main"),
+		"objects": objStoreDataMount(),
+	}
+	want := map[string][]string{
+		"bind":    {"-v", "/a:/b"},
+		"ro":      {"-v", "/a:/b:ro"},
+		"pgdata":  {"-v", "/dbpool/branches/main:/var/lib/postgresql/data"},
+		"objects": {"-v", "objstore-data:/data"},
+	}
+	if !reflect.DeepEqual(cases, want) {
+		t.Fatalf("got %v\nwant %v", cases, want)
+	}
+	if err := ensurePGData("/nowhere"); err != nil {
+		t.Fatalf("ensurePGData ran on a plain install: %v", err)
+	}
+}
+
+func TestBindsRefuseAMissingSourceWhenEncrypted(t *testing.T) {
+	withAtRest(t, true)
+	if !AtRestOn() {
+		t.Fatal("boot file there, yet encryption is off")
+	}
+	cases := map[string][]string{
+		"bind":    bindMount("/a", "/b", false),
+		"ro":      bindMount("/a", "/b", true),
+		"pgdata":  pgDataMount("/dbpool/branches/main"),
+		"objects": objStoreDataMount(),
+	}
+	want := map[string][]string{
+		"bind":    {"--mount", "type=bind,source=/a,target=/b"},
+		"ro":      {"--mount", "type=bind,source=/a,target=/b,readonly"},
+		"pgdata":  {"--mount", "type=bind,source=/dbpool/branches/main/pgdata,target=/var/lib/postgresql/data/pgdata"},
+		"objects": {"--mount", "type=bind,source=/dbpool/objstore/data,target=/data"},
+	}
+	if !reflect.DeepEqual(cases, want) {
+		t.Fatalf("got %v\nwant %v", cases, want)
+	}
+	// every source lies inside its dataset, never a mountpoint on the pool's root
+	for name, args := range cases {
+		if name == "bind" || name == "ro" {
+			continue
+		}
+		src := strings.SplitN(strings.TrimPrefix(args[1], "type=bind,source="), ",", 2)[0]
+		if src == mountBase || src == objStoreMount || src == standbyMount {
+			t.Errorf("%s binds a mountpoint, which is there while locked: %s", name, src)
+		}
+	}
+}
+
+func TestStandbyArgsUsePGDataWhenEncrypted(t *testing.T) {
+	withAtRest(t, true)
+	args := strings.Join(standbyRunArgs("/dbpool/standby"), " ")
+	if !strings.Contains(args, "--mount type=bind,source=/dbpool/standby/pgdata,target=/var/lib/postgresql/data/pgdata") {
+		t.Fatalf("standby: %s", args)
+	}
+	if strings.Contains(args, "-v /dbpool/standby") {
+		t.Fatalf("standby still binds the mountpoint with -v: %s", args)
+	}
+}
+
+func TestLockedUntilTheStateDatasetIsMounted(t *testing.T) {
+	state := withAtRest(t, true)
+	if !AtRestLocked() {
+		t.Fatal("an encrypted install without the marker is not locked")
+	}
+	os.WriteFile(filepath.Join(state, atRestMarker), nil, 0o644)
+	if AtRestLocked() {
+		t.Fatal("the marker is there, yet locked")
+	}
+	if !strings.Contains(ErrAtRestLocked.Error(), "fox start") {
+		t.Fatal(ErrAtRestLocked)
+	}
+}
+
+func TestRefusedAtBoot(t *testing.T) {
+	insp := strings.Join([]string{
+		"/pg-main\texited\tfailed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: error during container init: failed to fulfil mount request: open /dbpool/branches/main/pgdata: no such file or directory",
+		"/pg-feat\texited\t",                  // stopped on purpose
+		"/objstore\trunning\t",                // running
+		"/pg-old\texited\tsome other failure", // not a mount
+		"/fox-vault\tcreated\terror while creating mount source path '/x': mkdir /x: no such file or directory",
+		"",
+	}, "\n")
+	got := refusedAtBoot(insp)
+	if !reflect.DeepEqual(got, []string{"pg-main", "fox-vault"}) {
+		t.Fatalf("refused: %v", got)
+	}
+}
+
+func TestStateCopyMatches(t *testing.T) {
+	ok := []string{
+		"",
+		"Only in /h/.fox.at-rest-new: .at-rest",
+		"Only in /h/.fox.at-rest-new: .at-rest\nFile /h/.fox/run/x.sock is a socket while file /h/.fox.at-rest-new/run/x.sock is a socket",
+	}
+	for _, d := range ok {
+		if !stateCopyMatches(d) {
+			t.Errorf("refused %q", d)
+		}
+	}
+	bad := []string{
+		"Files /h/.fox/auth.db and /h/.fox.at-rest-new/auth.db differ",
+		"Only in /h/.fox: secrets.json",
+		"Only in /h/.fox.at-rest-new: other",
+	}
+	for _, d := range bad {
+		if stateCopyMatches(d) {
+			t.Errorf("accepted %q", d)
+		}
+	}
+}
+
+func TestUpgradeRefusedWhenEncrypted(t *testing.T) {
+	p := UpgradePlan{From: "17", To: "18", MainRunning: true, Encrypted: true}
+	if r := strings.Join(p.Refusals(), "; "); !strings.Contains(r, "encrypted at rest") {
+		t.Fatalf("refusals: %s", r)
+	}
+	p.Encrypted = false
+	if r := strings.Join(p.Refusals(), "; "); strings.Contains(r, "encrypted") {
+		t.Fatalf("a plain install refused: %s", r)
+	}
+}

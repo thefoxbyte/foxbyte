@@ -60,6 +60,10 @@ const (
 	// inventory, the Article 30 record, and the rights' requests. What is
 	// recorded stays readable in every edition.
 	GDPR Feature = "gdpr"
+	// Encryption is encryption at rest with the customer's own key (review
+	// follow-up B3): setting it up, migrating an install to it, rotating the
+	// key. Unlocking an install that has it is never refused on the licence.
+	Encryption Feature = "encryption"
 )
 
 // descriptions are used in refusals, so each one says what the user is missing
@@ -80,6 +84,7 @@ var descriptions = map[Feature]string{
 	DPDP:         "the DPDP compliance manager",
 	SSO:          "single sign-on",
 	GDPR:         "the GDPR toolkit",
+	Encryption:   "encryption at rest with your own key",
 }
 
 // Describe names a feature in a sentence. An unknown feature describes itself,

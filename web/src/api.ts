@@ -30,6 +30,7 @@ export type Feature =
   | 'dpdp'
   | 'sso'
   | 'gdpr'
+  | 'encryption'
 
 export type Status = {
   mainReady: boolean

@@ -85,7 +85,7 @@ func joinedMount() []string {
 	if !IsStandbyNode() {
 		return nil
 	}
-	return []string{"-v", joinedCAPath() + ":" + joinedCAMount + ":ro"}
+	return bindMount(joinedCAPath(), joinedCAMount, true)
 }
 
 // remoteBaseBackupArgs copies a primary on another machine.

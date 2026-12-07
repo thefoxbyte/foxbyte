@@ -120,6 +120,9 @@ Stack:
   mask lookups [--branch b] [--limit n] [--json]
                        Who looked a person up, when, by which column, how many found: never the value
   mask branches [--json] The masked branches: how far each one's making got, and what it found
+  encryption setup --provider vault-transit|aws-kms|command … [--yes]
+                       Encrypt the databases, audit log, object store and state with your own key (Enterprise; a new install)
+  encryption unlock    Unlock an encrypted install without starting it (fox start unlocks first)
   vault [status] [--json] | kinds [--json]
                        The vault for sensitive values, Aadhaar first: its HSM, kinds, keys, records and log (Enterprise)
   vault setup [--yes] [--hsm-dir d --hsm-lib l --token t --pin-file f [--hsm-env N=V]]
@@ -427,6 +430,18 @@ func main() {
 		return
 	}
 
+	// An encrypted install that is locked has an empty directory where its
+	// state should be. Nothing may read or write it until `fox start` has
+	// unlocked it, so the licence below is read after that (B3).
+	if branch.AtRestLocked() {
+		switch {
+		case os.Args[1] == "start" || os.Args[1] == "up":
+			must(branch.UnlockAtRest())
+		case !lockedAllowed(os.Args[1]):
+			die(branch.ErrAtRestLocked)
+		}
+	}
+
 	// Past here this process is the engine, so tell internal/edition what the
 	// installed licence unlocks. Before here it is the launcher, which forwards
 	// rather than runs and has nothing to entitle.
@@ -551,6 +566,8 @@ func main() {
 		hardeningCmd(os.Args[2:])
 	case "mask":
 		maskCmd(os.Args[2:])
+	case "encryption":
+		encryptionCmd(os.Args[2:])
 	case "vault":
 		vaultCmd(os.Args[2:])
 	case "sessions":

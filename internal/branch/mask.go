@@ -58,7 +58,7 @@ func maskMount(name string) []string {
 	if !MaskOn() || IsMaskedBranch(name) {
 		return nil
 	}
-	return []string{"-v", MaskKeyDir() + ":" + maskKeysInContainer + ":ro"}
+	return bindMount(MaskKeyDir(), maskKeysInContainer, true)
 }
 
 // runsWithMaskKeys reports whether a running database has the key mount: one

@@ -150,13 +150,22 @@ func (zfsStorage) name() string { return "zfs" }
 // ensureReady guarantees the pool and the base branches dataset exist, creating
 // the pool on a loopback file (or a given block device) if absent.
 func (z zfsStorage) ensureReady() error {
+	if err := ensurePoolOnly(); err != nil {
+		return err
+	}
+	if !datasetExists(datasetBase) {
+		return run("zfs", "create", "-p", datasetBase)
+	}
+	return nil
+}
+
+// ensurePoolOnly makes the pool, if there is none, without the branches'
+// dataset: encryption at rest makes that one itself (atrest.go).
+func ensurePoolOnly() error {
 	if _, err := exec.LookPath("zfs"); err != nil {
 		return fmt.Errorf("ZFS is not installed — install zfsutils and retry")
 	}
 	if poolExists() {
-		if !datasetExists(datasetBase) {
-			return run("zfs", "create", "-p", datasetBase)
-		}
 		return nil
 	}
 
@@ -175,7 +184,7 @@ func (z zfsStorage) ensureReady() error {
 	if err := run("zpool", "create", "-f", pool, vdev); err != nil {
 		return fmt.Errorf("creating ZFS pool: %w", err)
 	}
-	return run("zfs", "create", "-p", datasetBase)
+	return nil
 }
 
 func (zfsStorage) exists(branch string) bool {
@@ -300,6 +309,10 @@ func (zfsStorage) standbyPath() string { return standbyMount }
 
 func (zfsStorage) resetStandby() error {
 	quiet("zfs", "destroy", "-r", standbyDataset)
+	if AtRestOn() {
+		// Its own encryption root, with the install's data key (atrest.go).
+		return withDataKey(func(key []byte) error { return createEncryptedRoot(standbyDataset, key, "") })
+	}
 	return run("zfs", "create", standbyDataset)
 }
 

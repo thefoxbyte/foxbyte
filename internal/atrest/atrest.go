@@ -180,6 +180,12 @@ func ReadBoot(path string) (Boot, error) {
 	if err != nil {
 		return Boot{}, fmt.Errorf("reading the encryption boot file: %w", err)
 	}
+	return ParseBoot(data, path)
+}
+
+// ParseBoot reads a boot file's contents, for a caller that read it with
+// privileges (the file is root's, 0600); path is for messages.
+func ParseBoot(data []byte, path string) (Boot, error) {
 	var b Boot
 	if err := json.Unmarshal(data, &b); err != nil {
 		return Boot{}, fmt.Errorf("%s is not an encryption boot file: %w", path, err)
@@ -193,16 +199,18 @@ func ReadBoot(path string) (Boot, error) {
 	return b, nil
 }
 
-// WriteBoot writes the boot file at path, 0600 in a 0700 directory, by a
-// temporary file renamed into place so a crash leaves the old one or the new
-// one and never half of either.
+// WriteBoot writes the boot file at path, 0600, by a temporary file renamed
+// into place so a crash leaves the old one or the new one and never half of
+// either. The directory is 0755: the file holds nothing secret, and an
+// unprivileged fox must be able to see that it is there to know the install
+// is encrypted.
 func WriteBoot(path string, b Boot) error {
 	data, err := json.MarshalIndent(b, "", "  ")
 	if err != nil {
 		return err
 	}
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("making %s: %w", dir, err)
 	}
 	tmp, err := os.CreateTemp(dir, ".encryption-*.tmp")
