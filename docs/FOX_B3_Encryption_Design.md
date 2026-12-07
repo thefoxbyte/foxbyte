@@ -83,7 +83,9 @@ is the same honesty as the Blackbox record's "unsigned" line (B2).
     engine's memory only while it unlocks, then dropped.
 - **The wrapped data key, and how to unwrap it**, live in a boot file
   outside everything encrypted:
-  - the file is `/etc/dbengine/encryption.json` (root, 0600), because the
+  - the file is `/etc/dbengine/encryption.json` (root, 0600, in a 0755
+    directory so an unprivileged `fox` can see the install is encrypted),
+    because the
     state directory is itself encrypted;
   - it holds the provider, its settings (no secrets), the wrapped key, the
     key's id and when it was made.
@@ -117,6 +119,7 @@ engine feeds the key on stdin):
 |---|---|---|
 | `dbpool/branches` | `/dbpool/branches` | main and every branch: clones inherit the encryption |
 | `dbpool/standby` | (as now) | the HA standby on this machine |
+| `dbpool/audit` | `/dbpool/audit` | pgAudit's logs, one directory a database (added in the build: the logs can name tables, roles and statements) |
 | `dbpool/objstore` | `/dbpool/objstore` | the object store's data, bind-mounted into its container instead of the `objstore-data` volume |
 | `dbpool/state` | the state directory | `auth.db`, anchors, settings: everything under `~/.fox` (`brand.StateDir()`) |
 | `dbpool/branches/.lot-<from>` | — | a PostgreSQL upgrade's held copies, inside the root (Gate 0, finding 2) |
@@ -146,11 +149,17 @@ This is the part that can lose data if it is wrong.
   and the later mount would fail or hide it.
 
 **On an encrypted install:**
-1. Postgres and the object store are started with
-   `--mount type=bind,source=…`, which refuses a missing source. Each
-   container's source is a directory that exists only inside its mounted
-   dataset (`<mountpoint>/data`, made at setup). A container restarted at
-   boot fails to start and waits; it does not make a database.
+1. Every container Docker restarts at boot is started with
+   `--mount type=bind,source=…`, which refuses a missing source: Postgres
+   (main, branches, the standby), the object store, and the vault's
+   service and database, whose files are in the state directory. Each
+   source exists only inside its mounted dataset:
+   - Postgres binds `<mountpoint>/pgdata` to its `PGDATA`, not the
+     mountpoint, so the layout inside a dataset is unchanged;
+   - the object store binds `/dbpool/objstore/data`, made at setup.
+
+   A container restarted at boot fails to start and waits; it does not make
+   a database. Plain installs keep their `-v` binds, byte for byte.
 2. `fox start` unlocks first, before Provision does anything else:
    - read the boot file;
    - unwrap the key;
@@ -388,6 +397,18 @@ pool, containers and key were removed after.
    had no x86 machine; the build's suite run on an x86 runner measures it.
    Reads served from the ARC are decrypted once, so warm reads cost little.
    Writes pay on every block.
+
+**What the build changed (step 2, 8 December 2026),** each seen on fox-test:
+- `dbpool/audit` is encrypted too;
+- Postgres binds `pgdata` inside its dataset rather than a new `data`
+  directory, which keeps every dataset's layout as it is;
+- the vault's service and database bind with `--mount` too: a locked
+  reboot showed Docker making their directories, as root, in the empty
+  directory under the locked state;
+- the unlock warns when anything is found in that directory before it
+  mounts over it;
+- a PostgreSQL upgrade is refused on an encrypted install until its held
+  copies move inside the root.
 
 **What changed in this document because of Gate 0:**
 - the upgrade lot moves inside the root on encrypted installs (section 4,
