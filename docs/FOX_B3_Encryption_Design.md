@@ -1,0 +1,357 @@
+# Encryption at rest, with the customer's own key (review follow-up B3)
+
+Status: proposed (7 December 2026). Enterprise, behind a new `encryption`
+feature. Nothing here is built yet. Section 5 starts with a prototype on the
+test VM, because four of the ZFS behaviours this relies on have not been
+tried in FoxByte's own layout.
+
+## 1. What is asked
+
+- **The outside DPDP review (5 December):** FoxByte has no encryption at rest.
+  The data, its WAL archive and the local backups sit in plain text on the
+  machine's disk.
+- **DPDP Rules, Rule 6(1)(a):** reasonable security safeguards, "such as
+  securing of personal data through encryption".
+  - The safeguards evidence (`fox dpdp safeguards`) has a
+    `disk-encryption` clause.
+  - Today it can only be *declared* ("name how: LUKS, the cloud's volume
+    encryption, …"), never checked.
+- **UIDAI Circular 14/2025** asks the same for any copy of Aadhaar numbers
+  outside the vault.
+- **The review's own note:** `pg_tde` is not the quick route it looks like.
+  It needs Percona's patched server. ZFS, which FoxByte already runs on,
+  encrypts natively.
+
+## 2. Decisions (7 December 2026)
+
+1. **The key is the customer's.**
+   - A random data key unlocks the pool.
+   - It is stored on the machine only wrapped by a key the customer holds: a
+     cloud KMS, HashiCorp Vault's Transit engine, or the PKCS#11 HSM the
+     vault already uses.
+   - Revoking that key in the KMS makes the data unreadable after the next
+     restart: this is bring-your-own-key.
+2. **Unlocked automatically at `fox start`.** A reboot needs nobody. This
+   protects a stolen disk, a copied disk image or a discarded volume. It does
+   not protect against root on the running machine, and FoxByte says so
+   wherever it reports encryption.
+3. **Existing installs are migrated, guided.**
+   - `fox encryption migrate` copies main and every branch into encrypted
+     datasets, checks the copies, then swaps them in.
+   - It needs twice the space and a short stop, and refuses when the space is
+     not there.
+4. **Scope of the first version:**
+   - the ZFS pool (main, its branches, the HA standby, an upgrade's held
+     copies);
+   - **the local object store** (the WAL archive and base backups when they
+     stay on this machine);
+   - **the state directory** (accounts, key hashes, the security log,
+     anchors, settings).
+   - Not yet: other Docker volumes (the vault database's values are
+     already encrypted by its HSM), and Windows, whose btrfs has no
+     encryption of its own (LUKS would be a later step).
+5. **A design PR first, like B1.** Then one branch and one PR, with the full
+   suites run once before it.
+
+## 3. What FoxByte does, and what it does not
+
+| | Protected |
+|---|---|
+| A disk, image, snapshot or backup volume taken away from the machine | yes: unreadable without the customer's key |
+| A machine rebooted after the customer revoked or disabled their key | yes: it stays locked; nothing starts |
+| The local object store's copy of every WAL segment and base backup | yes |
+| Accounts, API key hashes, the security log, anchors, settings | yes |
+| Root, or anyone who can read memory, on the running machine | **no**: the data is unlocked while it runs |
+| Someone with a branch's credentials | **no**: encryption at rest is not access control |
+| Backups sent to another machine's bucket | already: FoxByte's client-side backup key (`fox backup key`), recommended with this |
+| The vault's values | already: the HSM encrypts them; its database volume is not in this version |
+
+Every place that reports encryption (`fox encryption status`, `fox check`,
+the evidence, the console) says the second-to-last "no" in one sentence. It
+is the same honesty as the Blackbox record's "unsigned" line (B2).
+
+## 4. How it works
+
+### The keys
+
+- **The data key.** 32 random bytes, made once at `fox encryption setup`.
+  ZFS uses it as each encryption root's wrapping key (`keyformat=raw`). ZFS
+  keeps its own master key per encryption root, wrapped by this one.
+  - So replacing the data key is a `zfs change-key`: seconds, no data
+    rewritten.
+  - The data key is never written to disk in plain text. It is held in the
+    engine's memory only while it unlocks, then dropped.
+- **The wrapped data key, and how to unwrap it**, live in a boot file
+  outside everything encrypted:
+  - the file is `/etc/foxbyte/encryption.json` (root, 0600), because the
+    state directory is itself encrypted;
+  - it holds the provider, its settings (no secrets), the wrapped key, the
+    key's id and when it was made.
+  - Secrets a provider needs (a token, a PIN) are named by a file path or
+    an environment variable, never stored in it.
+- **Providers**, each two operations, wrap and unwrap:
+  - `vault-transit`: HashiCorp Vault's Transit engine over HTTPS (`encrypt`
+    and `decrypt` on a named key); a token from a file or `VAULT_TOKEN`.
+  - `aws-kms`: AWS KMS `Encrypt` and `Decrypt` on a key ARN, with the
+    machine's role or keys from the environment.
+  - `pkcs11`: the customer's HSM, the same library, token and PIN file the
+    vault takes. PKCS#11 needs cgo, and `fox` is built without it, so the
+    unwrap runs in a one-off container from the vault's own image, which
+    has the library. It runs at start only, never on a schedule (Chromium
+    drops requests when containers come and go; B1 learned that).
+  - `command`: any program that reads the key on stdin and writes the
+    result on stdout. This covers GCP KMS, Azure Key Vault, a TPM, Clevis
+    and Tang, without FoxByte carrying each.
+  - Open question 1 asks which of these ship in the first PR.
+- **Revocation is the customer's.** FoxByte never caches the unwrapped key
+  between starts. Revoke or disable it at the KMS, and the next `fox start`
+  fails at the unwrap, saying which provider refused and why.
+
+### What is encrypted, and how
+
+ZFS encrypts per dataset. Everything below is an **encryption root** with the
+same data key, `aes-256-gcm`, `keyformat=raw`, `keylocation=prompt` (the
+engine feeds the key on stdin):
+
+| Dataset | Mounted at | Holds |
+|---|---|---|
+| `dbpool/branches` | `/dbpool/branches` | main and every branch: clones inherit the encryption |
+| `dbpool/standby` | (as now) | the HA standby on this machine |
+| `dbpool/objstore` | `/dbpool/objstore` | the object store's data, bind-mounted into its container instead of the `objstore-data` volume |
+| `dbpool/state` | the state directory | `auth.db`, anchors, settings: everything under `~/.foxbyte` |
+| `dbpool/<lot>` | — | a PostgreSQL upgrade's held copies |
+
+- Dataset names do not change. `dbpool/branches` stays the base every
+  branch path is built from, so no code that names a branch changes.
+- Clones, snapshots, `zfs send` between them, and the pipeline snapshots all
+  stay within one encryption root and need nothing new.
+- **A held copy is the exception.** A PostgreSQL upgrade moves a branch out
+  to `dbpool/<lot>`, and ZFS does not rename a dataset across encryption
+  roots. Gate 0 checks whether the move has to make the branch its own root
+  first (`zfs change-key` with the same key).
+
+### Nothing starts before the unlock
+
+This is the part that can lose data if it is wrong.
+
+**What goes wrong today, if the pool is simply locked:**
+- Docker restarts FoxByte's containers at boot (`--restart unless-stopped`),
+  before anything of FoxByte's runs.
+- The branches are bind-mounted with `-v`, which makes a missing source
+  directory.
+- So `pg-main` would start on an empty directory where its locked dataset
+  should be mounted. Postgres would initialise a new, empty database there,
+  and the later mount would fail or hide it.
+
+**On an encrypted install:**
+1. Postgres and the object store are started with
+   `--mount type=bind,source=…`, which refuses a missing source. Each
+   container's source is a directory that exists only inside its mounted
+   dataset (`<mountpoint>/data`, made at setup). A container restarted at
+   boot fails to start and waits; it does not make a database.
+2. `fox start` unlocks first, before Provision does anything else:
+   - read the boot file;
+   - unwrap the key;
+   - `zfs load-key` each root;
+   - `zfs mount -a`;
+   - check a marker file in each dataset;
+   - then start the containers as now.
+3. **The state directory** is mounted over `~/.foxbyte`.
+   - While it is locked, every `fox` command except `start`, `encryption
+     status` and `encryption unlock` refuses: "this install is encrypted and
+     locked: run `fox start`".
+   - The check is a marker file only the mounted dataset has. So nothing is
+     written into the empty directory underneath, where a later mount would
+     hide it.
+4. **The control plane, the gateway and the reaper** are started by
+   `fox start` after the unlock, as now. They never run against a locked
+   install.
+
+Gate 0 proves step 1 on the VM. It reboots a locked install and checks that
+no container makes a database.
+
+### Setting it up on a new install
+
+```
+fox encryption setup --provider vault-transit --vault-addr https://… --key fox-data --token-file /root/vt
+fox encryption setup --provider aws-kms --key arn:aws:kms:ap-south-1:…:key/…
+fox encryption setup --provider pkcs11 --hsm-lib … --token … --pin-file …
+fox encryption setup --provider command --wrap "/usr/local/bin/mykms wrap" --unwrap "/usr/local/bin/mykms unwrap"
+```
+
+- **Before anything is made encrypted**, `setup` checks the provider:
+  - it wraps a test value and unwraps it again;
+  - it prints the key's id;
+  - it asks for `--yes`.
+- **Then it makes the encrypted datasets.**
+  - On an install that has no data yet (the pool is new), that is all.
+  - With data, it says to run `migrate`.
+- **It is recorded in the security log** (`encryption.setup`), with the
+  provider and the key id, never the key.
+
+### Migrating an install that has data
+
+`fox encryption migrate` (plan first, `--yes` to run):
+
+1. **Plan:**
+   - it lists what will be copied and the space each copy needs;
+   - it refuses when the pool has less free space than the largest of them
+     plus a margin;
+   - it says how long the stop will be, measured from the sizes.
+2. **Copy while running:**
+   - a snapshot of each dataset;
+   - `zfs send | zfs receive -o encryption=on …` into a new encrypted
+     dataset beside it (`dbpool/branches.enc`, `dbpool/objstore`, …);
+   - the object store's volume and the state directory are copied file by
+     file into theirs.
+3. **Stop:**
+   - the containers and servers stop;
+   - an incremental send of what changed since the snapshot;
+   - a check: each copy's Blackbox head and row count, the state
+     directory's files and hashes.
+4. **Swap:**
+   - the plain datasets are renamed aside (`dbpool/branches.plain`);
+   - the encrypted ones take their names;
+   - the containers are made again with `--mount`;
+   - `fox start`.
+5. **Keep, then drop:**
+   - the plain copies stay until `fox encryption migrate --finalize`, like
+     `fox pg upgrade --finalize`, so a failed check can go back with
+     `--rollback`;
+   - `migrate` says plainly that the plain copies are still on the disk
+     until then.
+
+What is not carried, and why:
+- Branch clones become independent copies in the receive, unless Gate 0
+  shows `zfs send -R` keeps the clone relationship into an encrypted root.
+  If it does not, the pool grows by the branches' size. The plan says so,
+  and counts it in the space check.
+- A held upgrade lot is refused. Finalize or roll back the upgrade first.
+
+### Rotation
+
+- `fox encryption rotate`:
+  - makes a new data key;
+  - runs `zfs change-key` on each root;
+  - wraps the new key and replaces the boot file.
+  
+  It takes seconds, and no data is rewritten. It is logged to the security
+  log.
+- `fox encryption rotate --wrap-only` re-wraps the same data key, for when
+  the customer has rotated or replaced the key at their KMS.
+- **The limit:** ZFS's own master key under each root never changes without
+  a send and receive. That is a ZFS limit, and it is said in
+  `fox encryption status`.
+
+### Everything else that touches the pool
+
+- **Branches:** created, deleted, reset, cloned, restored and remade as now;
+  everything is inside the encryption root.
+- **The HA standby on this machine:** `dbpool/standby` is its own root,
+  loaded with the same key.
+  - On a failover, the promoted standby is already encrypted.
+  - `fox ha enable` on an encrypted install makes it encrypted.
+- **A second machine's standby** (B1's bucket-fed standby, and main's own
+  through `fox node`) has its own pool. That pool is encrypted only if that
+  machine was set up with `fox encryption setup` too; the token's
+  instructions say so. Open question 3 asks whether joining should require
+  it.
+- **Backups to another machine's bucket:** unchanged. They are encrypted
+  client-side when a backup key is set. `fox encryption setup` warns when
+  it is not, because otherwise the encrypted pool's data leaves the machine
+  in plain text.
+- **Exports** (`fox export`) write a tar outside the pool, as now: plain,
+  and the command says so on an encrypted install.
+
+### The licence
+
+- **Unlocking is never refused on the licence.** An install whose licence
+  lapsed still starts and serves its data, the same rule as "reading is
+  free".
+- `setup`, `migrate` and `rotate` need the `encryption` feature.
+- `status`, `unlock` and `migrate --rollback` never do.
+
+### What reports it
+
+- **`fox encryption status [--json]`:**
+  - each dataset: encrypted, the encryption root, key loaded;
+  - the provider and key id, when the key was last rotated;
+  - the boot file, and that the last unlock worked;
+  - the one-sentence limit.
+- **`GET /api/encryption`** (admins; read-only).
+- **`fox check`**, a line *encryption at rest*:
+  - ok when every dataset in scope is encrypted and its key is loaded;
+  - FAIL when one is plain on an install that has set up encryption (a
+    migration left unfinished);
+  - ok with a note on an install that has not set it up.
+- **The safeguards evidence (Rule 6(1)(a)):**
+  - a checked line, "The databases, the local backups and FoxByte's own
+    state are encrypted at rest with the customer's key (<provider>, key
+    <id>)";
+  - the `disk-encryption` declaration stays for what FoxByte does not cover
+    (the root disk, the vault's volume, other machines).
+- **The console:** the Hardening page gains an *Encryption at rest* panel
+  showing the status above, read-only. Setting it up is a CLI step: it
+  involves the machine's own files and the provider's credentials.
+
+## 5. Build steps
+
+**Gate 0, a prototype on fox-test.** Scripts only, no product code. It
+proves or disproves the four things the design leans on:
+1. A locked install rebooted: Docker's containers on `--mount` sources
+   fail rather than initialise a database. The same check runs on `-v`, to
+   show today's danger.
+2. Clones, `zfs promote`, `zfs rename` within one root, and the upgrade's
+   move out to a lot.
+3. Whether `zfs send -R | receive -o encryption=on` keeps clones as clones.
+4. The cost: pgbench on main, plain and encrypted, on the VM's file vdev.
+   Expected to be a few percent with AES-NI or ARMv8 crypto. It is
+   measured and written into this document.
+
+**Then one branch, `feat/encryption-at-rest`:**
+1. Providers and the boot file, unit-tested with a fake provider and a
+   Vault Transit test server.
+2. `setup` on an empty install, and the unlock in `fox start`; the
+   `--mount` change for encrypted installs only; the locked-state refusal.
+3. `migrate` (plan, copy, stop, check, swap, `--finalize`, `--rollback`).
+4. `rotate`, `status`, `/api/encryption`, `fox check`, the evidence line,
+   and the console panel.
+5. **Suites:**
+   - a new VM section that runs every command, including an unwrap refused
+     (revoked) and a reboot left locked;
+   - the integration, ledger v2, realtime and UI suites once on an
+     encrypted install, and once on a plain one, which must behave exactly
+     as today;
+   - a Playwright spec for the panel.
+
+## 6. Limits, said plainly
+
+- Root on the running machine can read everything: the data is unlocked
+  while FoxByte runs.
+- If the customer's KMS is unreachable at boot, FoxByte does not start. That
+  is the point of the customer holding the key. With a recovery copy
+  (open question 2), the install can be unlocked by hand.
+- ZFS's per-root master key is never rotated without a send and receive.
+- Windows (btrfs) is not covered, and neither are other Docker volumes or
+  exports.
+- A migration needs free space for a full copy (more if clones cannot stay
+  clones), and a stop.
+- The plain copies stay on the disk until `--finalize`. ZFS frees their
+  blocks, but does not overwrite them. On a disk that matters, it is the
+  customer's disk-level encryption or secure erase that removes them.
+
+## 7. Open questions (for the build, not blocking it)
+
+1. **Which providers in the first PR?** Proposed: `vault-transit`,
+   `aws-kms` and `command`, which covers the rest, then `pkcs11`.
+2. **A recovery copy of the data key?** If the KMS is lost, the data is
+   lost. Proposed:
+   - `fox encryption recovery export` seals the data key under a
+     passphrase (scrypt, AES-256-GCM, as `fox vault token export` does);
+   - it is offered, not required;
+   - the security log records each export.
+   
+   A customer who wants revocation to be final simply never exports one.
+3. **Should joining a second machine require it to be encrypted too?**
+4. **The Gate 0 results** may change sections 4 and 5. If they do, this
+   document will say what changed and why.
