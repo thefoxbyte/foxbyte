@@ -142,7 +142,7 @@ type DPDPEntry struct {
 	ConsentColumn string          `json:"consentColumn,omitempty"`
 	Notices       []ConsentNotice `json:"notices,omitempty"`
 	SetBy         string          `json:"setBy"`
-	SetAt         time.Time      `json:"setAt"`
+	SetAt         time.Time       `json:"setAt"`
 }
 
 // The actions an erasure may take on a table's rows (F4, section 5).
