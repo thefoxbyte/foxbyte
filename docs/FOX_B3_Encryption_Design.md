@@ -118,17 +118,19 @@ engine feeds the key on stdin):
 | `dbpool/branches` | `/dbpool/branches` | main and every branch: clones inherit the encryption |
 | `dbpool/standby` | (as now) | the HA standby on this machine |
 | `dbpool/objstore` | `/dbpool/objstore` | the object store's data, bind-mounted into its container instead of the `objstore-data` volume |
-| `dbpool/state` | the state directory | `auth.db`, anchors, settings: everything under `~/.foxbyte` |
-| `dbpool/<lot>` | — | a PostgreSQL upgrade's held copies |
+| `dbpool/state` | the state directory | `auth.db`, anchors, settings: everything under `~/.fox` (`brand.StateDir()`) |
+| `dbpool/branches/.lot-<from>` | — | a PostgreSQL upgrade's held copies, inside the root (Gate 0, finding 2) |
 
 - Dataset names do not change. `dbpool/branches` stays the base every
   branch path is built from, so no code that names a branch changes.
 - Clones, snapshots, `zfs send` between them, and the pipeline snapshots all
   stay within one encryption root and need nothing new.
 - **A held copy is the exception.** A PostgreSQL upgrade moves a branch out
-  to `dbpool/<lot>`, and ZFS does not rename a dataset across encryption
-  roots. Gate 0 checks whether the move has to make the branch its own root
-  first (`zfs change-key` with the same key).
+  to `dbpool/<lot>`, and ZFS does not rename a dataset out of its encryption
+  root. Gate 0 showed there is no way round it (finding 2), so on an
+  encrypted install the lot is `dbpool/branches/.lot-<from>`, inside the
+  root. A branch name cannot start with a dot, and branch listings skip
+  names that do. Plain installs keep `dbpool/<lot>` as now.
 
 ### Nothing starts before the unlock
 
@@ -156,19 +158,22 @@ This is the part that can lose data if it is wrong.
    - `zfs mount -a`;
    - check a marker file in each dataset;
    - then start the containers as now.
-3. **The state directory** is mounted over `~/.foxbyte`.
+3. **The state directory** is mounted over `~/.fox`.
    - While it is locked, every `fox` command except `start`, `encryption
      status` and `encryption unlock` refuses: "this install is encrypted and
      locked: run `fox start`".
    - The check is a marker file only the mounted dataset has. So nothing is
      written into the empty directory underneath, where a later mount would
      hide it.
+   - `brand.StateDir()` renames a retired state directory when `~/.fox` is
+     missing. On an encrypted install it never does that while locked.
 4. **The control plane, the gateway and the reaper** are started by
    `fox start` after the unlock, as now. They never run against a locked
    install.
 
-Gate 0 proves step 1 on the VM. It reboots a locked install and checks that
-no container makes a database.
+Gate 0 proved step 1 on the VM (finding 1). Docker does not retry a
+container whose mount it refused at boot, so `fox start` starts each one
+after the unlock, as Provision already does for a stopped container.
 
 ### Setting it up on a new install
 
@@ -200,8 +205,15 @@ fox encryption setup --provider command --wrap "/usr/local/bin/mykms wrap" --unw
    - it says how long the stop will be, measured from the sizes.
 2. **Copy while running:**
    - a snapshot of each dataset;
-   - `zfs send | zfs receive -o encryption=on …` into a new encrypted
-     dataset beside it (`dbpool/branches.enc`, `dbpool/objstore`, …);
+   - `zfs send -R | zfs receive -o encryption=on -o keyformat=raw
+     -o keylocation=file:///dev/fd/3 …` into a new encryption root beside it
+     (`dbpool/branches.enc`, `dbpool/objstore`, …). The key goes on a pipe
+     (fd 3), because stdin carries the stream; it never touches the disk.
+     `keylocation` is set back to `prompt` after;
+   - **never** a receive under an encrypted parent without
+     `-o encryption=on`: Gate 0 showed such a copy stays plain (finding 3).
+     Every copy's `encryptionroot` is checked before the swap, and the swap
+     is refused if any dataset is not encrypted;
    - the object store's volume and the state directory are copied file by
      file into theirs.
 3. **Stop:**
@@ -222,10 +234,10 @@ fox encryption setup --provider command --wrap "/usr/local/bin/mykms wrap" --unw
      until then.
 
 What is not carried, and why:
-- Branch clones become independent copies in the receive, unless Gate 0
-  shows `zfs send -R` keeps the clone relationship into an encrypted root.
-  If it does not, the pool grows by the branches' size. The plan says so,
-  and counts it in the space check.
+- Branch clones stay clones: Gate 0 showed `zfs send -R | receive
+  -o encryption=on` keeps each clone's origin (finding 3), so the copy needs
+  about main's size plus what the branches changed, not one full copy per
+  branch.
 - A held upgrade lot is refused. Finalize or roll back the upgrade first.
 
 ### Rotation
@@ -296,8 +308,9 @@ What is not carried, and why:
 
 ## 5. Build steps
 
-**Gate 0, a prototype on fox-test.** Scripts only, no product code. It
-proves or disproves the four things the design leans on:
+**Gate 0, a prototype on fox-test.** Scripts only, no product code; run on
+8 December 2026 (results below). It proves or disproves the four things the
+design leans on:
 1. A locked install rebooted: Docker's containers on `--mount` sources
    fail rather than initialise a database. The same check runs on `-v`, to
    show today's danger.
@@ -306,7 +319,85 @@ proves or disproves the four things the design leans on:
 3. Whether `zfs send -R | receive -o encryption=on` keeps clones as clones.
 4. The cost: pgbench on main, plain and encrypted, on the VM's file vdev.
    Expected to be a few percent with AES-NI or ARMv8 crypto. It is
-   measured and written into this document.
+   measured and written into this document (below: about 37% on writes on
+   ARM, where OpenZFS has no accelerated AES-GCM).
+
+### Gate 0 results (8 December 2026)
+
+Run on fox-test: Ubuntu, kernel 7.0.0-38, OpenZFS 2.4.1, aarch64 (Apple
+silicon under Lima, 4 CPUs), a throwaway pool on a 6 GB file vdev, the
+`postgres-walg:18` image under the `fox-default` AppArmor profile. The
+pool, containers and key were removed after.
+
+1. **A locked install rebooted.** Two Postgres containers, each with a
+   marker row, both `--restart unless-stopped`, both in one encryption
+   root, then the VM restarted with the key not loaded:
+   - **`-v` on the mountpoint (today):** Docker made the missing directory
+     on the plain dataset underneath and Postgres initialised a new, empty
+     database there (11 MB, no marker table). The unlock's `zfs mount -a`
+     then succeeded over it (`overlay=on`, the Linux default) and hid it. A
+     restarted container saw the real data again, but anything written in
+     between went into the hidden database. **The danger is real.**
+   - **`--mount` on `<mountpoint>/data` (this design):** the container
+     refused to start ("failed to fulfil mount request: … no such file or
+     directory") and nothing was written. Docker did not retry it
+     (`RestartCount` 0). After the unlock, `docker start` brought it up
+     with its marker row.
+2. **Clones and moves.**
+   - Inside one root, all of these work: snapshot, clone (the clone's
+     `encryptionroot` is the parent's), `zfs promote` both ways, and
+     `zfs rename`.
+   - **Out of the root, every move is refused** ("cannot move encrypted
+     child outside of its encryption root"):
+     - to a plain lot (today's stash);
+     - to a lot that is its own root with the same key.
+   - `zfs change-key` can make main its own root, which then moves. But
+     **"Keys cannot be changed on clones"**, and main's clones stay tied to
+     it, so a branch can never leave.
+   - A lot *inside* the root (`branches/.lot-pg17`) takes main and its
+     clones and gives them back, data intact. The design uses that.
+3. **Migration by send and receive.**
+   - `zfs send -R | zfs receive -o encryption=on -o keyformat=raw` makes a
+     new root and **keeps clones as clones**: the branch kept its origin and
+     used 168 KB, not another copy of main.
+   - The key can go on fd 3 (`keylocation=file:///dev/fd/3`), so it never
+     touches the disk.
+   - An incremental `send -R -I … | receive -F` into the encrypted copy
+     works (the stop step).
+   - After `unload-key`, `load-key` from stdin and `mount -a`, the copy is
+     whole.
+   - **A trap:** the same stream received *under* an encrypted parent,
+     without `-o encryption=on`, came out **unencrypted** (`encryptionroot`
+     empty). A rename into place does not change that. Section 4 now
+     requires the option and checks every copy before the swap.
+4. **The cost** (pgbench scale 30, 8 clients, 4 threads, 45 s a run,
+   alternating plain and encrypted datasets on the same pool, `lz4` on both):
+
+   | Workload | Plain, tps | Encrypted, tps | Change |
+   |---|---|---|---|
+   | Read and write (TPC-B), mean of 6 runs | 4,490 | 2,816 | **−37%** |
+   | Read only (`-S`), 2 runs | 61,417 / 72,675 | 51,881 / 70,219 | −16% / −3% |
+   | Initialise scale 30 | 2 s | 7 s | |
+   | Count 3 M rows after a restart (from the ARC) | 183 ms | 154 ms | none |
+
+   **Much more than the few percent expected, and the reason is the
+   platform:** on aarch64, OpenZFS 2.4.1's crypto has only its `generic`
+   implementations (`icp_aes_impl` and `icp_gcm_impl` both offer `cycle
+   fastest generic`), with no ARMv8 crypto. On x86-64 it uses AES-NI and
+   PCLMULQDQ/AVX for GCM, where the published cost is a few percent. Gate 0
+   had no x86 machine; the build's suite run on an x86 runner measures it.
+   Reads served from the ARC are decrypted once, so warm reads cost little.
+   Writes pay on every block.
+
+**What changed in this document because of Gate 0:**
+- the upgrade lot moves inside the root on encrypted installs (section 4,
+  "What is encrypted");
+- the migration requires `-o encryption=on`, feeds the key on fd 3, and
+  checks every copy's `encryptionroot` before the swap; clones stay clones;
+- `fox start` starts the containers Docker refused at boot;
+- the state directory is `~/.fox`, not `~/.foxbyte`;
+- the cost on ARM is said plainly in section 6, and `fox encryption setup`
+  and `migrate` print it on an aarch64 machine.
 
 **Then one branch, `feat/encryption-at-rest`:**
 1. Providers and the boot file, unit-tested with a fake provider and a
@@ -328,6 +419,10 @@ proves or disproves the four things the design leans on:
 
 - Root on the running machine can read everything: the data is unlocked
   while FoxByte runs.
+- **On ARM machines (aarch64), writes cost about a third of their
+  throughput** (Gate 0: −37% TPC-B tps), because OpenZFS has no
+  accelerated AES-GCM there. On x86-64 with AES-NI the cost is a few
+  percent. `setup` and `migrate` say so on an aarch64 machine.
 - If the customer's KMS is unreachable at boot, FoxByte does not start. That
   is the point of the customer holding the key. With a recovery copy
   (open question 2), the install can be unlocked by hand.
@@ -353,5 +448,5 @@ proves or disproves the four things the design leans on:
    
    A customer who wants revocation to be final simply never exports one.
 3. **Should joining a second machine require it to be encrypted too?**
-4. **The Gate 0 results** may change sections 4 and 5. If they do, this
-   document will say what changed and why.
+4. **The Gate 0 results** changed sections 4, 5 and 6; section 5 says what
+   changed and why.
