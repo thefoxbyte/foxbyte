@@ -470,7 +470,7 @@ func AtRestSetupCheck() error {
 		data = append(data, "the object store ("+objStoreVolume+")")
 	}
 	if len(data) > 0 {
-		return fmt.Errorf("this install has data: %s. Encryption at rest is set up on a new install, before its first start; an install with data is moved to it with `%s encryption migrate` (not in this build yet)",
+		return fmt.Errorf("this install has data: %s. Encryption at rest is set up on a new install, before its first start; an install with data is moved to it with `%s encryption migrate`",
 			strings.Join(data, ", "), brand.CLI)
 	}
 	return nil

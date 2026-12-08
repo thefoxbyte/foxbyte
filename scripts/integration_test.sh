@@ -7392,12 +7392,20 @@ assert_eq "main's record holds (§8's emptying was accepted)" \
 echo "### 12. fox uninstall (B1)"
 # Removal used to be a list of commands to run by hand. This runs last: it takes
 # the stack apart, so nothing after it has a stack to use.
+# An install encrypted at rest (B3; make test-vm-encrypted) keeps its archived
+# WAL in an encrypted dataset rather than the object store's volume.
+ENC_AT_REST="$(sudo test -f /etc/dbengine/encryption.json && echo yes || echo no)"
 $S uninstall --keep-data --yes >/tmp/uninstall-keep.log 2>&1
 assert_eq "uninstall --keep-data removes the containers" \
   "$(sudo docker ps -aq --filter "label=$DB_MANAGED_LABEL" | wc -l | tr -d ' ')" "0"
 assert_eq "…and keeps the storage pool" "$(sudo zpool list -H -o name "$DB_POOL" 2>/dev/null)" "$DB_POOL"
+if [ "$ENC_AT_REST" = yes ]; then
+  assert_eq "…and keeps archived WAL and base backups (encrypted, in their dataset)" \
+    "$(sudo zfs list -H -o name "$DB_POOL/objstore" 2>/dev/null)|$(sudo test -f /etc/dbengine/encryption.json && echo boot)" "$DB_POOL/objstore|boot"
+else
 assert_eq "…and keeps archived WAL and base backups" \
   "$(sudo docker volume ls --format '{{.Name}}' | grep -cx "$DB_OBJECT_STORE-data")" "1"
+fi
 assert_eq "…and keeps accounts and secrets" "$([ -f "$HOME/$BRAND_STATE_DIR/secrets.json" ] && echo kept)" "kept"
 assert_eq "…and keeps the vault's database, takes its networks" \
   "$(sudo docker volume ls --format '{{.Name}}' | grep -cx fox-vault-db)|$(sudo docker network ls --format '{{.Name}}' | grep -cx fox-vault)" "1|0"
@@ -7410,6 +7418,7 @@ assert_eq "…and the archived WAL and base backups" \
 assert_eq "…and the vault's database" "$(sudo docker volume ls --format '{{.Name}}' | grep -cx fox-vault-db)" "0"
 assert_eq "…and the accounts, keys and anchors" "$([ -d "$HOME/$BRAND_STATE_DIR" ] && echo present || echo gone)" "gone"
 assert_eq "…and says so" "$(grep -c "is removed" /tmp/uninstall-all.log)" "1"
+[ "$ENC_AT_REST" = yes ] && assert_eq "…and the encryption boot file" "$(sudo test -e /etc/dbengine/encryption.json && echo left || echo gone)" "gone"
 
 # Safe to run twice: everything checks before it removes.
 $S uninstall --yes >/tmp/uninstall-again.log 2>&1
