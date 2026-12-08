@@ -297,9 +297,9 @@ func TestMaskBranchSQL(t *testing.T) {
 			t.Errorf("the rewrite lacks %q", want)
 		}
 	}
-	if strings.Count(dropWALSQL, "pg_switch_wal()") != 3 || strings.Count(dropWALSQL, "CHECKPOINT;") != 3 ||
-		!strings.Contains(dropWALSQL, "ALTER SYSTEM SET wal_recycle = off") || !strings.Contains(dropWALSQL, "ALTER SYSTEM RESET wal_recycle") {
-		t.Error("three switches and checkpoints with recycling off, then back")
+	if sw := switchWALSQL(3); strings.Count(sw, "pg_switch_wal()") != 3 || strings.Count(sw, "CHECKPOINT;") != 3 ||
+		!strings.Contains(walOffSQL, "ALTER SYSTEM SET wal_recycle = off") || !strings.Contains(walBackSQL, "ALTER SYSTEM RESET wal_recycle") {
+		t.Error("switches and checkpoints with recycling off, then back")
 	}
 	if !strings.Contains(beforeWALSQL, "pg_drop_replication_slot") {
 		t.Error("the source's slots would keep the old WAL")
