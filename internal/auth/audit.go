@@ -361,6 +361,15 @@ const (
 	EvTransferCountry    = "transfers.country"
 	EvTransferIndiaOnly  = "transfers.india_only"
 	EvTransferRestricted = "transfers.restricted"
+	// Encryption at rest (review follow-up B3): set up with a provider and a
+	// key id, and each unlock at start. Never the key.
+	EvEncryptionSetup   = "encryption.setup"
+	EvEncryptionUnlock  = "encryption.unlock"
+	EvEncryptionMigrate = "encryption.migrate"
+	EvEncryptionRotate  = "encryption.rotate"
+	// EvEncryptionRecovery is a recovery copy of the data key exported, or
+	// imported to wrap the key again after its provider was lost.
+	EvEncryptionRecovery = "encryption.recovery"
 )
 
 // LicenseKindPrefix is what every licence event kind starts with. The licence

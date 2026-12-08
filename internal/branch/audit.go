@@ -125,7 +125,7 @@ func auditMount(name string) []string {
 	if !AuditOn() {
 		return nil
 	}
-	return []string{"-v", AuditDir(name) + ":" + AuditLogDirInContainer}
+	return bindMount(AuditDir(name), AuditLogDirInContainer, false)
 }
 
 // auditStartArgs are the settings that can only be given when the server

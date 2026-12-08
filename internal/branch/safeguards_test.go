@@ -147,3 +147,43 @@ func TestSafeguardDeclarationsAreRecorded(t *testing.T) {
 		t.Fatalf("withdrawn: %+v", ds)
 	}
 }
+
+// Encryption at rest (B3) is a checked line in 6(1)(a) only where it is set
+// up: an install without it reads as before.
+func TestSafeguardsEncryptionAtRest(t *testing.T) {
+	f := goodSafeguards()
+	f.target = Target{Kind: "local"}
+	plain := rule(reckonSafeguards(f), "6(1)(a)")
+	for _, c := range plain.Checks {
+		if strings.Contains(c.What, "encrypted at rest") {
+			t.Fatalf("a line without encryption at rest: %+v", c)
+		}
+	}
+	f.atRest = &AtRestStatus{On: true, Provider: "aws-kms", KeyID: "arn:k", Roots: []string{"dbpool/branches", "dbpool/state"}}
+	a := rule(reckonSafeguards(f), "6(1)(a)")
+	find := func(r SafeguardRule) SafeguardCheck {
+		for _, c := range r.Checks {
+			if strings.Contains(c.What, "encrypted at rest with the customer's key") {
+				return c
+			}
+		}
+		t.Fatalf("no line: %+v", r.Checks)
+		return SafeguardCheck{}
+	}
+	c := find(a)
+	if !c.OK || c.Basis != BasisChecked || !strings.Contains(c.Detail, "aws-kms, key arn:k") || !strings.Contains(c.Detail, "disk-encryption declaration covers") {
+		t.Fatalf("set up: %+v", c)
+	}
+	if a.Verdict != VaultMet || !strings.Contains(a.Checks[0].Detail, "encrypted at rest with the customer's key") {
+		t.Fatalf("(a) set up: %s, backups %q", a.Verdict, a.Checks[0].Detail)
+	}
+	f.atRest.Plain = []string{"dbpool/branches.plain"}
+	if c := find(rule(reckonSafeguards(f), "6(1)(a)")); c.OK || !strings.Contains(c.Detail, "--finalize") {
+		t.Fatalf("plain copies kept: %+v", c)
+	}
+	f.atRest.Plain, f.atRest.Problems = nil, []string{"dbpool/audit is not encrypted"}
+	r := rule(reckonSafeguards(f), "6(1)(a)")
+	if c := find(r); c.OK || c.Detail != "dbpool/audit is not encrypted" || r.Verdict != VaultNotMet {
+		t.Fatalf("a problem: %+v, %s", c, r.Verdict)
+	}
+}

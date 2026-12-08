@@ -3,7 +3,7 @@
 # FoxByte runs inside the Linux dev VM (ZFS + Docker); day-to-day operation is
 # via `lima /tmp/fox <command>`. This Makefile just builds/checks the CLI.
 
-.PHONY: integration-f1 integration-f4 integration-f5 integration-f6 integration-p13 license-key license-samples integration-realtime integration-upgrade integration-sdks integration-ui release-key build build-enterprise vet vet-enterprise fmt vm-build test test-enterprise integration web-dev web-build release release-linux wsl-zfs wsl-distro feature-doc integration-v2 integration-update integration-pg-upgrade integration-editions test-vm test-vm-stop test-vm-delete
+.PHONY: integration-f1 integration-f4 integration-f5 integration-f6 integration-p13 license-key license-samples integration-realtime integration-upgrade integration-sdks integration-ui release-key build build-enterprise vet vet-enterprise fmt vm-build test test-enterprise integration web-dev web-build release release-linux wsl-zfs wsl-distro feature-doc integration-v2 integration-update integration-pg-upgrade integration-pg-upgrade-encrypted integration-encryption test-vm-encrypted integration-editions test-vm test-vm-stop test-vm-delete
 
 VERSION ?= 0.1.0
 LDFLAGS := -s -w -X github.com/thefoxbyte/foxbyte/internal/version.Version=$(VERSION)
@@ -176,6 +176,15 @@ integration-upgrade: test-vm ## Check that previously released versions can upda
 
 integration-pg-upgrade: test-vm ## Run the export/restore and `fox pg upgrade` checks (16 -> the shipped major) in the test VM
 	$(IN_TEST_VM) bash -c 'cd "$(CURDIR)" && go build -o /tmp/fox ./cmd/fox' && $(IN_TEST_VM) bash "$(CURDIR)/scripts/integration_pg_upgrade.sh"
+
+integration-encryption: test-vm ## Run the encryption-at-rest checks (B3): every `fox encryption` command, a locked install, a revoked key
+	$(IN_TEST_VM) bash -c 'cd "$(CURDIR)" && scripts/build_test_fox.sh /tmp/fox' && $(IN_TEST_VM) bash "$(CURDIR)/scripts/integration_encryption.sh"
+
+test-vm-encrypted: test-vm ## Make the test VM's install a new one encrypted at rest, for the next suite to run on (B3)
+	$(IN_TEST_VM) bash -c 'cd "$(CURDIR)" && scripts/build_test_fox.sh /tmp/fox' && $(IN_TEST_VM) bash "$(CURDIR)/scripts/test_vm_encrypted.sh"
+
+integration-pg-upgrade-encrypted: test-vm ## The same, on an install made encrypted at rest first (Enterprise build)
+	$(IN_TEST_VM) bash -c 'cd "$(CURDIR)" && scripts/build_test_fox.sh /tmp/fox' && $(IN_TEST_VM) env PG_UPGRADE_ENCRYPTED=1 bash "$(CURDIR)/scripts/integration_pg_upgrade.sh"
 
 web-dev:          ## DEPRECATED: the engine serves the UI at https://localhost:8080 (`fox start`). Hot-reload dev server only.
 	@echo "note: 'make web-dev' is deprecated — 'fox start' serves the UI at https://localhost:8080."

@@ -80,6 +80,7 @@ func checks() []check {
 		one("web console", checkConsoleEmbedded),
 		one("storage", checkStorage),
 		group("storage health", checkPoolAndDisk),
+		one("encryption at rest", checkAtRest),
 		one("container profile", checkAppArmor),
 		one("main", checkMain),
 		group("servers", checkServers),
@@ -361,6 +362,15 @@ func checkStorage() checkLine {
 		return fail("storage", "no branch storage pool found", fmt.Sprintf("%s setup", brand.CLI))
 	}
 	return ok("storage", fmt.Sprintf("%s used, %s free", s.Used, s.Avail))
+}
+
+// checkAtRest is encryption at rest (B3): ok when every dataset in scope is
+// encrypted and unlocked, or when it is not set up; a warning while a
+// migration's plain copies are kept; a failure when something in scope is
+// plain or locked.
+func checkAtRest() checkLine {
+	state, detail, fix := branch.AtRestCheckLine(branch.AtRestStatusNow())
+	return checkLine{name: "encryption at rest", detail: detail, fix: fix, state: state}
 }
 
 // The pool's health and the disk under it, which the storage line does not

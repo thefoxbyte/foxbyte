@@ -3264,6 +3264,55 @@ paths:
         "400": { description: Not a branch name, or the branch is not running. }
         "403": { description: Not an admin. }
         "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/encryption:
+    get:
+      tags: [audit-log]
+      summary: Encryption at rest on this install (admins only; read-only).
+      description: >-
+        What `fox encryption status --json` prints: whether it is set up, the key provider and key id, when it was set
+        up, rotated and last unlocked, every dataset on the pool (encrypted, its encryption root, its key loaded), what
+        is wrong and the limit of what it protects. Every edition. Setting it up, migrating and rotating are CLI steps.
+      responses:
+        "200":
+          description: The status.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  on: { type: boolean }
+                  storage: { type: string }
+                  locked: { type: boolean }
+                  bootFile: { type: string }
+                  provider: { type: string }
+                  describe: { type: string }
+                  keyId: { type: string }
+                  createdAt: { type: string, format: date-time }
+                  rotatedAt: { type: string, format: date-time }
+                  migratedAt: { type: string, format: date-time }
+                  lastUnlock: { type: string, format: date-time }
+                  recoveryExportedAt: { type: string, format: date-time, description: "The last `fox encryption recovery export` (optional)" }
+                  recoveryCurrent: { type: boolean, description: "Whether that recovery copy opens the key in use now" }
+                  plainStandby: { type: boolean, description: "This machine is not encrypted and follows an encrypted primary" }
+                  roots: { type: array, items: { type: string } }
+                  plainCopies: { type: array, items: { type: string } }
+                  datasets:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string }
+                        encryption: { type: string }
+                        encryptionRoot: { type: string }
+                        keyStatus: { type: string }
+                        mounted: { type: boolean }
+                        inScope: { type: boolean }
+                  problems: { type: array, items: { type: string } }
+                  notes: { type: array, items: { type: string } }
+                  limit: { type: string }
+                  zfsLimit: { type: string }
+        "403": { description: Not an admin. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
   /api/hardening/fix:
     post:
       tags: [audit-log]

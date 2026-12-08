@@ -314,6 +314,11 @@ func startContainer(name string, primary bool) error {
 		return err
 	}
 	removeContainer(container(name))
+	// On an encrypted install the bind is of pgdata, which a new dataset
+	// does not have yet (atrest.go).
+	if err := ensurePGData(mountpoint(name)); err != nil {
+		return err
+	}
 	args := []string{"run", "-d",
 		"--name", container(name),
 		"--network", network,
@@ -322,8 +327,8 @@ func startContainer(name string, primary bool) error {
 		"--env-file", pgEnvFile(),
 		"-e", "POSTGRES_DB=" + pgDatabase,
 		"-e", "PGDATA=/var/lib/postgresql/data/pgdata",
-		"-v", mountpoint(name) + ":/var/lib/postgresql/data",
 	}
+	args = append(args, pgDataMount(mountpoint(name))...)
 	args = append(args, restartPolicy...)
 	// The masking keys, read-only, once masking is set up (mask.go).
 	args = append(args, maskMount(name)...)
@@ -1250,6 +1255,11 @@ func Up() error {
 	// the moment nobody is subscribed yet. Best-effort: this must never stop
 	// the stack from starting.
 	defer SweepRealtimeSlots()
+	// An encrypted install is unlocked before anything else (atrest.go): a
+	// container started on a locked dataset would find nothing, or worse.
+	if err := UnlockAtRest(); err != nil {
+		return err
+	}
 	if err := Provision(); err != nil {
 		return err
 	}
@@ -1268,8 +1278,9 @@ func Up() error {
 			// network; the host port is for the console. Docker's published
 			// ports bypass the host firewall, so an unbound one is public.
 			"-p", loopbackPort("9000", "9000"), "-p", loopbackPort("9001", "9001"),
-			"-v", objStoreVolume + ":/data",
 		}
+		// Its volume, or on an encrypted install its dataset (atrest.go).
+		args = append(args, objStoreDataMount()...)
 		args = append(args, restartPolicy...)
 		args = append(args, minioImage(), "server", "/data", "--console-address", ":9001")
 		if err := run("docker", args...); err != nil {

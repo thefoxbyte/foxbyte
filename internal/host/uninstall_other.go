@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"strings"
 
+	"github.com/thefoxbyte/foxbyte/internal/atrest"
 	"github.com/thefoxbyte/foxbyte/internal/branch"
 	"github.com/thefoxbyte/foxbyte/internal/brand"
 )
@@ -58,6 +59,13 @@ func uninstallSteps(o UninstallOptions) []removal {
 			sh("archived WAL and base backups",
 				`[ -n "$(sudo docker volume ls -q --filter name=^`+branch.ObjStoreVolume+`$)" ]`,
 				`sudo docker volume rm -f `+branch.ObjStoreVolume+` 2>/dev/null || true`, true),
+			// Encryption at rest (B3): the wrapped data key went with the pool's
+			// data; left behind, the boot file makes the next install read as
+			// encrypted and locked. With --keep-data it stays: the kept data
+			// cannot be unlocked without it.
+			sh("the encryption at rest boot file ("+atrest.BootPath()+")",
+				`sudo test -e '`+atrest.BootPath()+`' || sudo test -e '`+atrest.BootPath()+`.rotating'`,
+				`sudo rm -f '`+atrest.BootPath()+`' '`+atrest.BootPath()+`.rotating' '`+atrest.BootPath()+`.log-pending'`, true),
 			sh("the vault's database (every value in the vault, encrypted)",
 				`[ -n "$(sudo docker volume ls -q --filter name=^`+branch.VaultDBVolume+`$)" ]`,
 				`sudo docker volume rm -f `+branch.VaultDBVolume+` 2>/dev/null || true`, true),

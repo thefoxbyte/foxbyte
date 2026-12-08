@@ -54,6 +54,9 @@ type Joined struct {
 	Port    int       `json:"port"`
 	Role    string    `json:"role"`
 	At      time.Time `json:"at"`
+	// PrimaryEncrypted is the primary's token saying it is encrypted at
+	// rest (B3): a copy here without it is plain, which is warned of.
+	PrimaryEncrypted bool `json:"primary_encrypted,omitempty"`
 }
 
 func joinedPath() string { return brand.StatePath("node-joined.json") }
@@ -85,7 +88,7 @@ func joinedMount() []string {
 	if !IsStandbyNode() {
 		return nil
 	}
-	return []string{"-v", joinedCAPath() + ":" + joinedCAMount + ":ro"}
+	return bindMount(joinedCAPath(), joinedCAMount, true)
 }
 
 // remoteBaseBackupArgs copies a primary on another machine.
@@ -141,7 +144,13 @@ func NodeJoin(token string) error {
 		return fmt.Errorf("writing the primary's CA certificate: %w", err)
 	}
 
-	j := Joined{Address: p.Address, Port: p.Port, Role: p.Role, At: time.Now().UTC()}
+	j := Joined{Address: p.Address, Port: p.Port, Role: p.Role, At: time.Now().UTC(), PrimaryEncrypted: p.EncryptedAtRest}
+	if p.EncryptedAtRest && !AtRestOn() {
+		// Warned, not refused (decided 8 December 2026).
+		fmt.Printf("warning: %s:%d is encrypted at rest and this machine is not, so the copy made here will be plain.\n"+
+			"  To keep it encrypted: stop here, run `%s encryption setup` on this machine, then join again.\n\n",
+			p.Address, p.Port, brand.CLI)
+	}
 
 	fmt.Printf("1/4 copying %s:%d over TLS…\n", j.Address, j.Port)
 	store := activeStorage()

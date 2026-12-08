@@ -120,6 +120,15 @@ Stack:
   mask lookups [--branch b] [--limit n] [--json]
                        Who looked a person up, when, by which column, how many found: never the value
   mask branches [--json] The masked branches: how far each one's making got, and what it found
+  encryption setup --provider vault-transit|aws-kms|pkcs11|command … [--yes]
+                       Encrypt the databases, audit log, object store and state with your own key (Enterprise; a new install)
+  encryption migrate --provider … [--yes]   Encrypt an install that has data (plain copies kept)
+  encryption migrate --finalize|--rollback [--yes]   Remove the plain copies, or go back to them
+  encryption rotate [--wrap-only] [--yes]   A new data key (seconds), or the same one wrapped again
+  encryption status [--json]   Encryption at rest: provider, key, every dataset, what is wrong
+  encryption unlock    Unlock an encrypted install without starting it (fox start unlocks first)
+  encryption recovery export --out FILE | import FILE --provider … [--yes]
+                       Optional: the data key sealed under a passphrase, for a key provider that is lost
   vault [status] [--json] | kinds [--json]
                        The vault for sensitive values, Aadhaar first: its HSM, kinds, keys, records and log (Enterprise)
   vault setup [--yes] [--hsm-dir d --hsm-lib l --token t --pin-file f [--hsm-env N=V]]
@@ -427,6 +436,18 @@ func main() {
 		return
 	}
 
+	// An encrypted install that is locked has an empty directory where its
+	// state should be. Nothing may read or write it until `fox start` has
+	// unlocked it, so the licence below is read after that (B3).
+	if branch.AtRestLocked() {
+		switch {
+		case os.Args[1] == "start" || os.Args[1] == "up":
+			must(branch.UnlockAtRest())
+		case !lockedAllowed(os.Args[1]):
+			die(branch.ErrAtRestLocked)
+		}
+	}
+
 	// Past here this process is the engine, so tell internal/edition what the
 	// installed licence unlocks. Before here it is the launcher, which forwards
 	// rather than runs and has nothing to entitle.
@@ -551,6 +572,8 @@ func main() {
 		hardeningCmd(os.Args[2:])
 	case "mask":
 		maskCmd(os.Args[2:])
+	case "encryption":
+		encryptionCmd(os.Args[2:])
 	case "vault":
 		vaultCmd(os.Args[2:])
 	case "sessions":
@@ -1927,6 +1950,9 @@ func exportCmd(args []string, announce bool) error {
 	}
 	if announce {
 		fmt.Printf("Export written to %s — %d branch(es), verified.\n", out, len(m.Branches))
+	}
+	if branch.AtRestOn() && (a.As != "" || !branch.AtRestCovers(out)) {
+		fmt.Fprintln(os.Stderr, "note: this install is encrypted at rest, and this export is not: it is a plain tar outside the encrypted datasets. Keep it somewhere encrypted, or remove it when done.")
 	}
 	return nil
 }

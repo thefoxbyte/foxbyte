@@ -238,7 +238,7 @@
       <li class="ok">ZFS snapshot + clone per branch (macOS VM, Linux)</li><li class="ok">btrfs subvolume snapshots (Windows)</li>
       <li class="ok">Pool / filesystem created on a loopback file</li><li class="ok">One storage interface for both</li>
       <li class="ok">Delete removes the clone's own origin snapshot, so a non-main parent can be re-used</li>
-      <li class="next">B3 Encryption at rest with the customer's key (Enterprise; <code>docs/FOX_B3_Encryption_Design.md</code>, proposed): ZFS native encryption of the branches, the standby, the local object store and the state directory; a data key wrapped by the customer's KMS or HSM, unlocked at <code>fox start</code>; a guided migration of an existing install</li></ul></td><td class="tb">Unit; VM §2, §2b (ZFS); btrfs manual on Windows</td></tr>
+      <li class="ok">B3 Encryption at rest with the customer's key: see C9</li></ul></td><td class="tb">Unit; VM §2, §2b (ZFS); btrfs manual on Windows</td></tr>
     <tr data-id="C2" data-st="done"><td class="c"><i class="ck done"></i></td><td class="id">C2</td><td><b>Branch lifecycle</b><ul class="subs">
       <li class="ok">Create, list, delete</li><li class="ok">Reset to parent</li><li class="ok">Suspend / resume</li>
       <li class="ok">Recreate a container from its surviving data</li><li class="ok">Create from any branch (<code>--from</code>, REST <code>from</code>, Dashboard picker)</li><li class="ok">Names validated in the CLI and at the API boundary (one check, branch.checkName)</li><li class="ok">A removed container takes its anonymous Docker volume with it (<code>docker rm -f -v</code>); named volumes are kept</li></ul></td><td class="tb">Unit; VM §2, §2b, §4, §11e2</td></tr>
@@ -257,6 +257,17 @@
     <tr data-id="C8" data-st="done"><td class="c"><i class="ck done"></i></td><td class="id">C8</td><td><b>Provisioning &amp; image pull</b><ul class="subs">
       <li class="ok">Docker, storage pool and image prepared on <code>up</code></li><li class="ok">Pulls from GHCR, builds locally as fallback</li>
       <li class="ok">The build context is built into fox, so the fallback works on any install</li></ul></td><td class="tb">Unit; VM §11b</td></tr>
+    <tr data-id="C9" data-st="done"><td class="c"><i class="ck done"></i></td><td class="id">C9</td><td><b>Encryption at rest with the customer&rsquo;s key (Enterprise, B3)</b><ul class="subs">
+      <li class="ok">ZFS native encryption (aes-256-gcm) of the branches, the standby, the audit log, the local object store and the state directory</li>
+      <li class="ok">A data key kept only wrapped by the customer&rsquo;s key: Vault Transit, AWS KMS, the vault&rsquo;s PKCS#11 HSM, or a command</li>
+      <li class="ok"><code>fox encryption setup</code> on a new install; <code>migrate</code> one with data while it serves, <code>--finalize</code>, <code>--rollback</code></li>
+      <li class="ok">Unlocked at <code>fox start</code> in every edition; a revoked key leaves it locked with nothing started; commands refused while locked; <code>--mount</code> binds refuse a locked dataset</li>
+      <li class="ok"><code>rotate</code> (a new data key, a stopped rotation finished) and <code>--wrap-only</code> (another key or provider)</li>
+      <li class="ok"><code>status [--json]</code>, <code>GET /api/encryption</code>, a <code>fox check</code> line, a Rule 6(1)(a) evidence line, the Hardening page&rsquo;s panel</li>
+      <li class="ok">An optional recovery copy, sealed under a passphrase (<code>recovery export|import</code>)</li>
+      <li class="ok">PostgreSQL upgrades keep their old databases inside the encryption root</li>
+      <li class="ok">A plain second machine joining an encrypted primary is warned</li>
+      <li class="lim">Protects a stolen disk or image, not root on the running machine; ZFS only (not Windows&rsquo; btrfs); Docker volumes not in it; writes about 37% slower on ARM</li></ul></td><td class="tb">Unit; VM integration-encryption, pg-upgrade-encrypted; the suites on an encrypted install (<code>make test-vm-encrypted</code>); hardening.spec.ts</td></tr>
   </table>
 </section>
 

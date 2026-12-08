@@ -1,9 +1,10 @@
 # Encryption at rest, with the customer's own key (review follow-up B3)
 
-Status: proposed (7 December 2026). Enterprise, behind a new `encryption`
-feature. Nothing here is built yet. Section 5 starts with a prototype on the
-test VM, because four of the ZFS behaviours this relies on have not been
-tried in FoxByte's own layout.
+Status: built (8 December 2026; proposed 7 December). Enterprise, behind a
+new `encryption` feature. What building it changed is in the build notes
+below each section; the feature is C9 in `docs/FOX_Feature_Implemented.html`.
+Section 5 began with a prototype on the test VM (Gate 0), because four of the
+ZFS behaviours this relies on had not been tried in FoxByte's own layout.
 
 ## 1. What is asked
 
@@ -83,7 +84,9 @@ is the same honesty as the Blackbox record's "unsigned" line (B2).
     engine's memory only while it unlocks, then dropped.
 - **The wrapped data key, and how to unwrap it**, live in a boot file
   outside everything encrypted:
-  - the file is `/etc/foxbyte/encryption.json` (root, 0600), because the
+  - the file is `/etc/dbengine/encryption.json` (root, 0600, in a 0755
+    directory so an unprivileged `fox` can see the install is encrypted),
+    because the
     state directory is itself encrypted;
   - it holds the provider, its settings (no secrets), the wrapped key, the
     key's id and when it was made.
@@ -95,7 +98,7 @@ is the same honesty as the Blackbox record's "unsigned" line (B2).
   - `aws-kms`: AWS KMS `Encrypt` and `Decrypt` on a key ARN, with the
     machine's role or keys from the environment.
   - `pkcs11`: the customer's HSM, the same library, token and PIN file the
-    vault takes. PKCS#11 needs cgo, and `fox` is built without it, so the
+    vault takes (the PIN file kept outside the state directory). PKCS#11 needs cgo, and `fox` is built without it, so the
     unwrap runs in a one-off container from the vault's own image, which
     has the library. It runs at start only, never on a schedule (Chromium
     drops requests when containers come and go; B1 learned that).
@@ -117,18 +120,21 @@ engine feeds the key on stdin):
 |---|---|---|
 | `dbpool/branches` | `/dbpool/branches` | main and every branch: clones inherit the encryption |
 | `dbpool/standby` | (as now) | the HA standby on this machine |
+| `dbpool/audit` | `/dbpool/audit` | pgAudit's logs, one directory a database (added in the build: the logs can name tables, roles and statements) |
 | `dbpool/objstore` | `/dbpool/objstore` | the object store's data, bind-mounted into its container instead of the `objstore-data` volume |
-| `dbpool/state` | the state directory | `auth.db`, anchors, settings: everything under `~/.foxbyte` |
-| `dbpool/<lot>` | — | a PostgreSQL upgrade's held copies |
+| `dbpool/state` | the state directory | `auth.db`, anchors, settings: everything under `~/.fox` (`brand.StateDir()`) |
+| `dbpool/branches/.lot-<from>` | — | a PostgreSQL upgrade's held copies, inside the root (Gate 0, finding 2) |
 
 - Dataset names do not change. `dbpool/branches` stays the base every
   branch path is built from, so no code that names a branch changes.
 - Clones, snapshots, `zfs send` between them, and the pipeline snapshots all
   stay within one encryption root and need nothing new.
 - **A held copy is the exception.** A PostgreSQL upgrade moves a branch out
-  to `dbpool/<lot>`, and ZFS does not rename a dataset across encryption
-  roots. Gate 0 checks whether the move has to make the branch its own root
-  first (`zfs change-key` with the same key).
+  to `dbpool/<lot>`, and ZFS does not rename a dataset out of its encryption
+  root. Gate 0 showed there is no way round it (finding 2), so on an
+  encrypted install the lot is `dbpool/branches/.lot-<from>`, inside the
+  root. A branch name cannot start with a dot, and branch listings skip
+  names that do. Plain installs keep `dbpool/<lot>` as now.
 
 ### Nothing starts before the unlock
 
@@ -144,11 +150,17 @@ This is the part that can lose data if it is wrong.
   and the later mount would fail or hide it.
 
 **On an encrypted install:**
-1. Postgres and the object store are started with
-   `--mount type=bind,source=…`, which refuses a missing source. Each
-   container's source is a directory that exists only inside its mounted
-   dataset (`<mountpoint>/data`, made at setup). A container restarted at
-   boot fails to start and waits; it does not make a database.
+1. Every container Docker restarts at boot is started with
+   `--mount type=bind,source=…`, which refuses a missing source: Postgres
+   (main, branches, the standby), the object store, and the vault's
+   service and database, whose files are in the state directory. Each
+   source exists only inside its mounted dataset:
+   - Postgres binds `<mountpoint>/pgdata` to its `PGDATA`, not the
+     mountpoint, so the layout inside a dataset is unchanged;
+   - the object store binds `/dbpool/objstore/data`, made at setup.
+
+   A container restarted at boot fails to start and waits; it does not make
+   a database. Plain installs keep their `-v` binds, byte for byte.
 2. `fox start` unlocks first, before Provision does anything else:
    - read the boot file;
    - unwrap the key;
@@ -156,19 +168,22 @@ This is the part that can lose data if it is wrong.
    - `zfs mount -a`;
    - check a marker file in each dataset;
    - then start the containers as now.
-3. **The state directory** is mounted over `~/.foxbyte`.
+3. **The state directory** is mounted over `~/.fox`.
    - While it is locked, every `fox` command except `start`, `encryption
      status` and `encryption unlock` refuses: "this install is encrypted and
      locked: run `fox start`".
    - The check is a marker file only the mounted dataset has. So nothing is
      written into the empty directory underneath, where a later mount would
      hide it.
+   - `brand.StateDir()` renames a retired state directory when `~/.fox` is
+     missing. On an encrypted install it never does that while locked.
 4. **The control plane, the gateway and the reaper** are started by
    `fox start` after the unlock, as now. They never run against a locked
    install.
 
-Gate 0 proves step 1 on the VM. It reboots a locked install and checks that
-no container makes a database.
+Gate 0 proved step 1 on the VM (finding 1). Docker does not retry a
+container whose mount it refused at boot, so `fox start` starts each one
+after the unlock, as Provision already does for a stopped container.
 
 ### Setting it up on a new install
 
@@ -195,20 +210,26 @@ fox encryption setup --provider command --wrap "/usr/local/bin/mykms wrap" --unw
 
 1. **Plan:**
    - it lists what will be copied and the space each copy needs;
-   - it refuses when the pool has less free space than the largest of them
-     plus a margin;
-   - it says how long the stop will be, measured from the sizes.
+   - it refuses when the pool has less free space than all of them together
+     plus a margin, since the plain copies stay until `--finalize`.
 2. **Copy while running:**
    - a snapshot of each dataset;
-   - `zfs send | zfs receive -o encryption=on …` into a new encrypted
-     dataset beside it (`dbpool/branches.enc`, `dbpool/objstore`, …);
+   - `zfs send -R | zfs receive -o encryption=on -o keyformat=raw
+     -o keylocation=file:///dev/fd/3 …` into a new encryption root beside it
+     (`dbpool/branches.enc`, `dbpool/objstore`, …). The key goes on a pipe
+     (fd 3), because stdin carries the stream; it never touches the disk.
+     `keylocation` is set back to `prompt` after;
+   - **never** a receive under an encrypted parent without
+     `-o encryption=on`: Gate 0 showed such a copy stays plain (finding 3).
+     Every copy's `encryptionroot` is checked before the swap, and the swap
+     is refused if any dataset is not encrypted;
    - the object store's volume and the state directory are copied file by
      file into theirs.
 3. **Stop:**
    - the containers and servers stop;
    - an incremental send of what changed since the snapshot;
-   - a check: each copy's Blackbox head and row count, the state
-     directory's files and hashes.
+   - a check: every snapshot's GUID against its source's, the object
+     store's and the state directory's files (step 3 in section 5 says why).
 4. **Swap:**
    - the plain datasets are renamed aside (`dbpool/branches.plain`);
    - the encrypted ones take their names;
@@ -222,10 +243,10 @@ fox encryption setup --provider command --wrap "/usr/local/bin/mykms wrap" --unw
      until then.
 
 What is not carried, and why:
-- Branch clones become independent copies in the receive, unless Gate 0
-  shows `zfs send -R` keeps the clone relationship into an encrypted root.
-  If it does not, the pool grows by the branches' size. The plan says so,
-  and counts it in the space check.
+- Branch clones stay clones: Gate 0 showed `zfs send -R | receive
+  -o encryption=on` keeps each clone's origin (finding 3), so the copy needs
+  about main's size plus what the branches changed, not one full copy per
+  branch.
 - A held upgrade lot is refused. Finalize or roll back the upgrade first.
 
 ### Rotation
@@ -296,8 +317,9 @@ What is not carried, and why:
 
 ## 5. Build steps
 
-**Gate 0, a prototype on fox-test.** Scripts only, no product code. It
-proves or disproves the four things the design leans on:
+**Gate 0, a prototype on fox-test.** Scripts only, no product code; run on
+8 December 2026 (results below). It proves or disproves the four things the
+design leans on:
 1. A locked install rebooted: Docker's containers on `--mount` sources
    fail rather than initialise a database. The same check runs on `-v`, to
    show today's danger.
@@ -306,7 +328,217 @@ proves or disproves the four things the design leans on:
 3. Whether `zfs send -R | receive -o encryption=on` keeps clones as clones.
 4. The cost: pgbench on main, plain and encrypted, on the VM's file vdev.
    Expected to be a few percent with AES-NI or ARMv8 crypto. It is
-   measured and written into this document.
+   measured and written into this document (below: about 37% on writes on
+   ARM, where OpenZFS has no accelerated AES-GCM).
+
+### Gate 0 results (8 December 2026)
+
+Run on fox-test: Ubuntu, kernel 7.0.0-38, OpenZFS 2.4.1, aarch64 (Apple
+silicon under Lima, 4 CPUs), a throwaway pool on a 6 GB file vdev, the
+`postgres-walg:18` image under the `fox-default` AppArmor profile. The
+pool, containers and key were removed after.
+
+1. **A locked install rebooted.** Two Postgres containers, each with a
+   marker row, both `--restart unless-stopped`, both in one encryption
+   root, then the VM restarted with the key not loaded:
+   - **`-v` on the mountpoint (today):** Docker made the missing directory
+     on the plain dataset underneath and Postgres initialised a new, empty
+     database there (11 MB, no marker table). The unlock's `zfs mount -a`
+     then succeeded over it (`overlay=on`, the Linux default) and hid it. A
+     restarted container saw the real data again, but anything written in
+     between went into the hidden database. **The danger is real.**
+   - **`--mount` on `<mountpoint>/data` (this design):** the container
+     refused to start ("failed to fulfil mount request: … no such file or
+     directory") and nothing was written. Docker did not retry it
+     (`RestartCount` 0). After the unlock, `docker start` brought it up
+     with its marker row.
+2. **Clones and moves.**
+   - Inside one root, all of these work: snapshot, clone (the clone's
+     `encryptionroot` is the parent's), `zfs promote` both ways, and
+     `zfs rename`.
+   - **Out of the root, every move is refused** ("cannot move encrypted
+     child outside of its encryption root"):
+     - to a plain lot (today's stash);
+     - to a lot that is its own root with the same key.
+   - `zfs change-key` can make main its own root, which then moves. But
+     **"Keys cannot be changed on clones"**, and main's clones stay tied to
+     it, so a branch can never leave.
+   - A lot *inside* the root (`branches/.lot-pg17`) takes main and its
+     clones and gives them back, data intact. The design uses that.
+3. **Migration by send and receive.**
+   - `zfs send -R | zfs receive -o encryption=on -o keyformat=raw` makes a
+     new root and **keeps clones as clones**: the branch kept its origin and
+     used 168 KB, not another copy of main.
+   - The key can go on fd 3 (`keylocation=file:///dev/fd/3`), so it never
+     touches the disk.
+   - An incremental `send -R -I … | receive -F` into the encrypted copy
+     works (the stop step).
+   - After `unload-key`, `load-key` from stdin and `mount -a`, the copy is
+     whole.
+   - **A trap:** the same stream received *under* an encrypted parent,
+     without `-o encryption=on`, came out **unencrypted** (`encryptionroot`
+     empty). A rename into place does not change that. Section 4 now
+     requires the option and checks every copy before the swap.
+4. **The cost** (pgbench scale 30, 8 clients, 4 threads, 45 s a run,
+   alternating plain and encrypted datasets on the same pool, `lz4` on both):
+
+   | Workload | Plain, tps | Encrypted, tps | Change |
+   |---|---|---|---|
+   | Read and write (TPC-B), mean of 6 runs | 4,490 | 2,816 | **−37%** |
+   | Read only (`-S`), 2 runs | 61,417 / 72,675 | 51,881 / 70,219 | −16% / −3% |
+   | Initialise scale 30 | 2 s | 7 s | |
+   | Count 3 M rows after a restart (from the ARC) | 183 ms | 154 ms | none |
+
+   **Much more than the few percent expected, and the reason is the
+   platform:** on aarch64, OpenZFS 2.4.1's crypto has only its `generic`
+   implementations (`icp_aes_impl` and `icp_gcm_impl` both offer `cycle
+   fastest generic`), with no ARMv8 crypto. On x86-64 it uses AES-NI and
+   PCLMULQDQ/AVX for GCM, where the published cost is a few percent. Gate 0
+   had no x86 machine; the build's suite run on an x86 runner measures it.
+   Reads served from the ARC are decrypted once, so warm reads cost little.
+   Writes pay on every block.
+
+**What the build changed (step 2, 8 December 2026),** each seen on fox-test:
+- `dbpool/audit` is encrypted too;
+- Postgres binds `pgdata` inside its dataset rather than a new `data`
+  directory, which keeps every dataset's layout as it is;
+- the vault's service and database bind with `--mount` too: a locked
+  reboot showed Docker making their directories, as root, in the empty
+  directory under the locked state;
+- the unlock warns when anything is found in that directory before it
+  mounts over it;
+- a PostgreSQL upgrade is refused on an encrypted install until its held
+  copies move inside the root (done: see "PostgreSQL upgrades" below).
+
+**What the build changed (step 3, 8 December 2026),** each seen on fox-test:
+- the check compares every snapshot's GUID with its source's, which a send
+  and receive keeps only for the same blocks, instead of the Blackbox head
+  and row counts: it covers every database and branch at once, and needs
+  none of them running. The object store's files are compared with
+  `diff -rq`, the state directory's as at setup;
+- every dataset under each copy must have that copy as its encryption root:
+  a branch made during the copy reaches the copy in the incremental stream
+  as a new dataset, which ZFS receives plain, and the migration is then
+  refused and its copies removed, to be run again;
+- the plan refuses when the pool's free space is less than all the copies
+  together plus 10% and 512 MB, and refuses HA (on, or failed over), a held
+  upgrade lot, and any dataset on the pool it does not know (an earlier
+  migration stopped half-way);
+- it does not estimate the stop: on fox-test it was 2–3 s with writes going
+  on all the while, and every acknowledged write was in the encrypted copy;
+- the reservations are not copied; main's is set again when it starts;
+- a failure before the swap removes the copies and leaves the install as it
+  was; a failure in the swap undoes the renames first;
+- `--rollback` needs no licence and no key, so it works on a locked install
+  too. The migration's own audit event was in the encrypted state directory
+  and goes with it; the rollback's event names when the migration was.
+
+**What the build changed (step 4, 8 December 2026),** each seen on fox-test:
+- a rotation writes its new boot file beside the old one
+  (`encryption.json.rotating`) before any `change-key`, and renames it over
+  the old one last. If it stops half-way, the unlock tries both keys on
+  each root and warns, `status` and `fox check` fail on it, and running
+  `rotate` again finishes it with the same new key. On fox-test a half
+  rotation made by hand (two roots on a new key) unlocked after a reboot,
+  and `rotate` finished it;
+- a full rotation of four roots took 0.13 s;
+- `--wrap-only` with provider flags moves the data key to another key or
+  provider (checked with a test wrap first); without them it wraps again
+  with the boot file's. Provider flags without `--wrap-only` are refused:
+  the two are separate steps;
+- `status` reads only the boot file and ZFS, and the security log for the
+  last unlock only when unlocked: a locked install's log is in the locked
+  state directory, and opening it there would write into the directory the
+  mount hides;
+- `fox check` warns, rather than fails, while a migration's plain copies
+  are kept, and points at `--finalize`;
+- the evidence line appears only where encryption at rest is set up: an
+  install without it reads exactly as before. The local backups' line then
+  says they are in the encrypted object store;
+- `fox backup export` notes when an encrypted install's tar lies outside
+  the encrypted datasets (`--out` elsewhere, or copied to the host). The
+  default place, `exports/` in the state directory, is inside;
+- the console panel sits at the foot of the Hardening page, after the
+  branch report, so the report's layout is unchanged.
+
+**What the build changed (the pkcs11 provider, 8 December 2026),** each
+seen on fox-test with SoftHSM2:
+- `fox-vault keywrap wrap|unwrap` in the vault's image (revision 5):
+  AES-256-GCM under an AES key on the token, made at setup when the token
+  has none by that label (sensitive, not extractable); an unwrap never
+  makes one. `fox` runs it with `docker run --rm` for one call, as root in
+  the container to read a root-only PIN file, with every source
+  `--mount`ed and the PIN file read-only;
+- the settings are the vault's (`--hsm-dir`, `--hsm-lib` inside it,
+  `--token`, `--pin-file`) and `--key`, plus `--hsm-env-file` for what the
+  HSM client needs. The PIN file, the directory and the env file are
+  refused inside the state directory: it is locked when the unlock needs
+  them. So the vault's own software token, which lives there, cannot be
+  this key; an HSM, or a token kept elsewhere, can;
+- the unlock finds or builds the vault image at each start;
+  `FOX_VAULT_IMAGE_CONTEXT`, which names the checkout to build it from, was
+  read without its prefix and never worked (the suites run from the
+  repository, where the fallback finds it). Fixed;
+- the boot file's format is `encryption-boot/1` and the key check's label
+  names no product: both are stored, in effect.
+
+**What the build changed (PostgreSQL upgrades, 8 December 2026),** each seen
+on fox-test (`make integration-pg-upgrade`: 73 passed; `make
+integration-pg-upgrade-encrypted`: 84 passed):
+- `fox pg upgrade` runs on an encrypted install. Its held copies are
+  `dbpool/branches/.lot-<from>`, inside the branches' encryption root; a
+  plain install keeps `dbpool/pre-upgrade-pg<from>`. `fox branch list` and
+  the per-branch usage skip the dot-name, and `--rollback`/`--finalize`
+  find a lot by either name;
+- an upgrade is refused while `fox encryption migrate` still keeps its
+  plain copies (a rollback of the migration would undo it), and
+  `fox encryption migrate --rollback` is refused while an upgrade's lot is
+  held;
+- `fox uninstall` removes the boot file with the data. Left behind, it made
+  the next install read as encrypted and locked; with `--keep-data` it stays;
+- the pg-upgrade suite has an encrypted mode, `PG_UPGRADE_ENCRYPTED=1`
+  (`make integration-pg-upgrade-encrypted`, an Enterprise build): it
+  migrates the filled PostgreSQL 16 install, then upgrades, rolls back,
+  upgrades and finalizes, checking the lot's encryption root, `encryption
+  status`, `fox check`, and that every dataset is still encrypted.
+
+**What the build changed (open questions 2 and 3, decided 8 December
+2026),** each seen on fox-test:
+- **a recovery copy, offered and never required:** `fox encryption recovery
+  export --out FILE` seals the data key under a passphrase (scrypt, then
+  AES-256-GCM, format `encryption-recovery/1`), refused inside the
+  encrypted data it has to open; `fox encryption recovery import FILE
+  --provider …` opens it, checks the key against the boot file's key check
+  and asks ZFS without loading it (`zfs load-key -n`), then wraps it with
+  the new provider. With no boot file (a machine rebuilt around its data
+  disk) the roots are found on the pool. The import never asks for a
+  licence. The boot file records the last export; after a full rotation,
+  `status`, `fox check` (warn) and the console say that copy opens nothing
+  now. On fox-test: exported; the provider's key deleted and a reboot left
+  the data locked; the copy imported with a new key and `fox start`
+  unlocked with the data intact; after a rotation the old copy was refused;
+  with the boot file removed too, the old copy was refused by ZFS and the
+  current one found all four roots;
+- **entries made while locked:** the security log is in the locked state
+  directory, so an import made then was not recorded. Such entries now wait
+  in `<boot file>.log-pending` and the next unlock writes them (seen on
+  fox-test); `fox uninstall` removes that file with the boot file;
+- **a second machine is warned, not refused:** the join token says whether
+  the primary is encrypted. A plain machine joining an encrypted primary
+  is told its copy will be plain. Afterwards `fox encryption status`, `fox
+  check` (warn) and the console say so. An encrypted primary that publishes
+  Postgres for a standby notes that the standby's copy is encrypted only
+  if it was set up first.
+
+**What changed in this document because of Gate 0:**
+- the upgrade lot moves inside the root on encrypted installs (section 4,
+  "What is encrypted");
+- the migration requires `-o encryption=on`, feeds the key on fd 3, and
+  checks every copy's `encryptionroot` before the swap; clones stay clones;
+- `fox start` starts the containers Docker refused at boot;
+- the state directory is `~/.fox`, not `~/.foxbyte`;
+- the cost on ARM is said plainly in section 6, and `fox encryption setup`
+  and `migrate` print it on an aarch64 machine.
 
 **Then one branch, `feat/encryption-at-rest`:**
 1. Providers and the boot file, unit-tested with a fake provider and a
@@ -328,6 +560,10 @@ proves or disproves the four things the design leans on:
 
 - Root on the running machine can read everything: the data is unlocked
   while FoxByte runs.
+- **On ARM machines (aarch64), writes cost about a third of their
+  throughput** (Gate 0: −37% TPC-B tps), because OpenZFS has no
+  accelerated AES-GCM there. On x86-64 with AES-NI the cost is a few
+  percent. `setup` and `migrate` say so on an aarch64 machine.
 - If the customer's KMS is unreachable at boot, FoxByte does not start. That
   is the point of the customer holding the key. With a recovery copy
   (open question 2), the install can be unlocked by hand.
@@ -344,7 +580,8 @@ proves or disproves the four things the design leans on:
 
 1. **Which providers in the first PR?** Proposed: `vault-transit`,
    `aws-kms` and `command`, which covers the rest, then `pkcs11`.
-2. **A recovery copy of the data key?** If the KMS is lost, the data is
+2. **A recovery copy of the data key?** *Decided 8 December 2026: offered,
+   optional; built (section 5).* If the KMS is lost, the data is
    lost. Proposed:
    - `fox encryption recovery export` seals the data key under a
      passphrase (scrypt, AES-256-GCM, as `fox vault token export` does);
@@ -352,6 +589,7 @@ proves or disproves the four things the design leans on:
    - the security log records each export.
    
    A customer who wants revocation to be final simply never exports one.
-3. **Should joining a second machine require it to be encrypted too?**
-4. **The Gate 0 results** may change sections 4 and 5. If they do, this
-   document will say what changed and why.
+3. **Should joining a second machine require it to be encrypted too?** *Decided 8
+   December 2026: warned, not refused; built (section 5).*
+4. **The Gate 0 results** changed sections 4, 5 and 6; section 5 says what
+   changed and why.
