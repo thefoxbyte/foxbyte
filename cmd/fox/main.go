@@ -124,6 +124,8 @@ Stack:
                        Encrypt the databases, audit log, object store and state with your own key (Enterprise; a new install)
   encryption migrate --provider … [--yes]   Encrypt an install that has data (plain copies kept)
   encryption migrate --finalize|--rollback [--yes]   Remove the plain copies, or go back to them
+  encryption rotate [--wrap-only] [--yes]   A new data key (seconds), or the same one wrapped again
+  encryption status [--json]   Encryption at rest: provider, key, every dataset, what is wrong
   encryption unlock    Unlock an encrypted install without starting it (fox start unlocks first)
   vault [status] [--json] | kinds [--json]
                        The vault for sensitive values, Aadhaar first: its HSM, kinds, keys, records and log (Enterprise)
@@ -1946,6 +1948,9 @@ func exportCmd(args []string, announce bool) error {
 	}
 	if announce {
 		fmt.Printf("Export written to %s — %d branch(es), verified.\n", out, len(m.Branches))
+	}
+	if branch.AtRestOn() && (a.As != "" || !branch.AtRestCovers(out)) {
+		fmt.Fprintln(os.Stderr, "note: this install is encrypted at rest, and this export is not: it is a plain tar outside the encrypted datasets. Keep it somewhere encrypted, or remove it when done.")
 	}
 	return nil
 }

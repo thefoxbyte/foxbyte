@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { applyHardeningFix, applyHardeningProfile, getHardening, hardeningJsonUrl, planHardeningFix, planHardeningProfile, type HardeningCheck, type HardeningFix, type HardeningReport } from '../api'
 import { useConfirm } from '../confirm'
+import EncryptionAtRest from './EncryptionAtRest'
 import { useFeatures, why } from '../features'
 import { useBranches } from '../useBranches'
 import { useLatest } from '../useLatest'
@@ -193,6 +194,7 @@ export default function Hardening() {
           </div>
         </>
       )}
+      <EncryptionAtRest />
     </div>
   )
 }

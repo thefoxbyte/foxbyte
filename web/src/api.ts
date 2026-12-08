@@ -1612,6 +1612,16 @@ export type HardeningReport = {
   summary: Record<HardeningStatus, number>; checks: HardeningCheck[]; limits: string[]
   profile?: { profile: string; by: string; at: string } | null
 }
+// Encryption at rest (B3): admins, every edition, read-only. Setting it up,
+// migrating and rotating are CLI steps (`fox encryption`).
+export type EncryptionDataset = { name: string; encryption: string; encryptionRoot: string; keyStatus: string; mounted: boolean; inScope: boolean }
+export type EncryptionStatus = {
+  on: boolean; storage: string; locked: boolean; bootFile?: string; provider?: string; describe?: string; keyId?: string
+  createdAt?: string; rotatedAt?: string; migratedAt?: string; lastUnlock?: string
+  roots?: string[]; plainCopies?: string[]; datasets?: EncryptionDataset[]; problems?: string[]; notes?: string[]
+  limit: string; zfsLimit?: string
+}
+export const getEncryption = () => req('GET', `${API}/api/encryption`) as Promise<EncryptionStatus>
 // Fixes and profiles (points 3.3, 3.4): admins, Enterprise.
 export type HardeningFix = { id: string; title: string; level: string; changes: string[]; sql: string[] | null; note?: string }
 export type HardeningFixResult = { fix: HardeningFix; before: HardeningCheck; after: HardeningCheck; error?: string }

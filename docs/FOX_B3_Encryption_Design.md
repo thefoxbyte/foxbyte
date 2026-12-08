@@ -432,6 +432,34 @@ pool, containers and key were removed after.
   too. The migration's own audit event was in the encrypted state directory
   and goes with it; the rollback's event names when the migration was.
 
+**What the build changed (step 4, 8 December 2026),** each seen on fox-test:
+- a rotation writes its new boot file beside the old one
+  (`encryption.json.rotating`) before any `change-key`, and renames it over
+  the old one last. If it stops half-way, the unlock tries both keys on
+  each root and warns, `status` and `fox check` fail on it, and running
+  `rotate` again finishes it with the same new key. On fox-test a half
+  rotation made by hand (two roots on a new key) unlocked after a reboot,
+  and `rotate` finished it;
+- a full rotation of four roots took 0.13 s;
+- `--wrap-only` with provider flags moves the data key to another key or
+  provider (checked with a test wrap first); without them it wraps again
+  with the boot file's. Provider flags without `--wrap-only` are refused:
+  the two are separate steps;
+- `status` reads only the boot file and ZFS, and the security log for the
+  last unlock only when unlocked: a locked install's log is in the locked
+  state directory, and opening it there would write into the directory the
+  mount hides;
+- `fox check` warns, rather than fails, while a migration's plain copies
+  are kept, and points at `--finalize`;
+- the evidence line appears only where encryption at rest is set up: an
+  install without it reads exactly as before. The local backups' line then
+  says they are in the encrypted object store;
+- `fox backup export` notes when an encrypted install's tar lies outside
+  the encrypted datasets (`--out` elsewhere, or copied to the host). The
+  default place, `exports/` in the state directory, is inside;
+- the console panel sits at the foot of the Hardening page, after the
+  branch report, so the report's layout is unchanged.
+
 **What changed in this document because of Gate 0:**
 - the upgrade lot moves inside the root on encrypted installs (section 4,
   "What is encrypted");

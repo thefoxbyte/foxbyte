@@ -177,6 +177,7 @@ type safeguardFacts struct {
 	ha           HAState
 	historyDays  int
 	decl         map[string]*auth.VaultDeclaration
+	atRest       *AtRestStatus // nil when encryption at rest is not set up
 }
 
 var gatherSafeguards = realSafeguardFacts
@@ -229,6 +230,10 @@ func realSafeguardFacts(st *auth.Store, o SafeguardsOptions) safeguardFacts {
 	}
 	if fw := AuditForwardStatus(); fw != nil && fw.AuditForward != nil {
 		f.forward = fw.URL
+	}
+	if AtRestOn() {
+		a := AtRestStatusNow()
+		f.atRest = &a
 	}
 	f.ha = HAInfo()
 	if h, err := st.HistorySettings(); err == nil {
@@ -315,8 +320,21 @@ func (f safeguardFacts) ruleA() SafeguardRule {
 	case f.target.Remote():
 		cs = append(cs, sgCheck("Backups on another machine are encrypted by FoxByte", f.target.Encrypted, BasisChecked,
 			fmt.Sprintf("%s; encrypted: %v", f.target.Describe(), f.target.Encrypted)))
+	case f.atRest != nil:
+		cs = append(cs, sgCheck("Backups stay on this machine", true, BasisChecked, f.target.Describe()+": in the object store, encrypted at rest with the customer's key (below)"))
 	default:
 		cs = append(cs, sgCheck("Backups stay on this machine", true, BasisChecked, f.target.Describe()+": their encryption at rest is the disk's (declared below)"))
+	}
+	if a := f.atRest; a != nil {
+		d := fmt.Sprintf("%s, key %s; encryption roots %s. The disk-encryption declaration covers what this does not: the machine's own disk, the vault's volume, other machines",
+			a.Provider, a.KeyID, strings.Join(a.Roots, ", "))
+		if len(a.Problems) > 0 {
+			d = strings.Join(a.Problems, "; ")
+		} else if len(a.Plain) > 0 {
+			d += fmt.Sprintf(". The plain copies a migration kept are still on the disk (%s encryption migrate --finalize)", brand.CLI)
+		}
+		cs = append(cs, sgCheck("The databases, the local backups and FoxByte's own state are encrypted at rest with the customer's key",
+			len(a.Problems) == 0 && len(a.Plain) == 0, BasisChecked, d))
 	}
 	cs = append(cs, sgCheck("Connections from other machines are encrypted (TLS)", true, BasisBuiltIn,
 		"the console, the API and the Gateway serve TLS, and refuse a client on another machine that does not use it"))

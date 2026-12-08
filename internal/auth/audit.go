@@ -366,6 +366,7 @@ const (
 	EvEncryptionSetup   = "encryption.setup"
 	EvEncryptionUnlock  = "encryption.unlock"
 	EvEncryptionMigrate = "encryption.migrate"
+	EvEncryptionRotate  = "encryption.rotate"
 )
 
 // LicenseKindPrefix is what every licence event kind starts with. The licence

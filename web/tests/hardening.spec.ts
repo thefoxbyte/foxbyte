@@ -53,3 +53,22 @@ test('a failing check is fixed from the page after showing what changes, and a p
   await profiles.getByRole('button', { name: 'Preview' }).click()
   await expect(page.getByTestId('profile-preview')).toContainText('idle_in_transaction_session_timeout')
 })
+
+// B3: the Encryption at rest panel, read-only, from the engine's own status.
+// The suite runs on a plain install and, in step 5, on an encrypted one: the
+// panel says which, and on an encrypted one lists every root, unlocked.
+test('the Hardening page says whether the data is encrypted at rest, and changes nothing', async ({ page }) => {
+  await signIn(page)
+  await page.getByRole('link', { name: 'Hardening' }).click()
+  const panel = page.getByTestId('encryption-at-rest')
+  await expect(panel.getByTestId('encryption-state')).toHaveText(/^(on|off)$/, { timeout: 30_000 })
+  await expect(panel).toContainText('This protects a stolen disk')
+  await expect(panel.getByRole('button')).toHaveCount(0)
+  if ((await panel.getByTestId('encryption-state').textContent()) === 'on') {
+    for (const root of ['dbpool/branches', 'dbpool/audit', 'dbpool/objstore', 'dbpool/state']) {
+      await expect(panel.getByTestId(`dataset-${root}`)).toContainText('available')
+    }
+  } else {
+    await expect(panel).toContainText('not set up: `fox encryption setup`')
+  }
+})

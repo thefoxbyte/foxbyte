@@ -143,8 +143,10 @@ func runInput(input []byte, name string, args ...string) error {
 }
 
 // readAtRestBoot reads the boot file, through sudo when this fox may not.
-func readAtRestBoot() (atrest.Boot, error) {
-	path := atRestBootPath()
+func readAtRestBoot() (atrest.Boot, error) { return readBootAt(atRestBootPath()) }
+
+// readBootAt reads a boot file at path (the boot file, or a rotation's).
+func readBootAt(path string) (atrest.Boot, error) {
 	b, err := atrest.ReadBoot(path)
 	if err == nil || !errors.Is(err, fs.ErrPermission) {
 		return b, err
@@ -240,13 +242,25 @@ func UnlockAtRest() error {
 		if err != nil {
 			return fmt.Errorf("%w\nThe data stays locked, and nothing was started", err)
 		}
+		// A rotation that stopped half-way left some roots on the new key:
+		// they are loaded with it.
+		next := rotationKey()
 		for _, r := range locked {
-			if err := runInput(key, "zfs", "load-key", r); err != nil {
+			err := runInput(key, "zfs", "load-key", r)
+			if err != nil && next != nil {
+				err = runInput(next, "zfs", "load-key", r)
+			}
+			if err != nil {
 				atrest.Wipe(key)
+				atrest.Wipe(next)
 				return fmt.Errorf("loading the key into %s: %w", r, err)
 			}
 		}
 		atrest.Wipe(key)
+		atrest.Wipe(next)
+		if next != nil {
+			fmt.Fprintf(os.Stderr, "warning: a key rotation stopped half-way: run `%s encryption rotate` again to finish it\n", brand.CLI)
+		}
 	}
 	// Mounts everything that can be; what matters is checked below.
 	_, _ = captureCombined("zfs", "mount", "-a")

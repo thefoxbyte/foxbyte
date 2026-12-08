@@ -4,11 +4,13 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
 
 	"github.com/thefoxbyte/foxbyte/internal/atrest"
+	"github.com/thefoxbyte/foxbyte/internal/auth"
 	"github.com/thefoxbyte/foxbyte/internal/branch"
 	"github.com/thefoxbyte/foxbyte/internal/brand"
 	"github.com/thefoxbyte/foxbyte/internal/daemon"
@@ -24,6 +26,8 @@ import (
 //	fox encryption migrate --provider … [--yes]   an install that has data
 //	fox encryption migrate --finalize [--yes]     remove the plain copies it kept
 //	fox encryption migrate --rollback [--yes]     return to them
+//	fox encryption rotate [--wrap-only] [--provider … ] [--yes]
+//	fox encryption status [--json]
 //	fox encryption unlock     unlock without starting anything
 //
 // Setting up is Enterprise; unlocking never asks for a licence.
@@ -36,6 +40,10 @@ func encryptionCmd(args []string) {
 		encryptionSetup(args[1:])
 	case "migrate":
 		encryptionMigrate(args[1:])
+	case "rotate":
+		encryptionRotate(args[1:])
+	case "status":
+		encryptionStatus(args[1:])
 	case "unlock":
 		must(branch.UnlockAtRest())
 		if !branch.AtRestOn() {
@@ -57,6 +65,11 @@ func encryptionUsage() {
   %[1]s encryption migrate --provider <as for setup> … [--yes]
   %[1]s encryption migrate --finalize [--yes]
   %[1]s encryption migrate --rollback [--yes]
+  %[1]s encryption rotate [--yes]                 a new data key in every root (seconds; no data rewritten)
+  %[1]s encryption rotate --wrap-only [--provider <as for setup> …] [--yes]
+                                                  the same data key wrapped again (a key rotated at the provider,
+                                                  or another key or provider)
+  %[1]s encryption status [--json]
   %[1]s encryption unlock
 `, brand.CLI)
 	os.Exit(2)
@@ -135,6 +148,9 @@ func encryptionSetup(args []string) {
 	if note := branch.AtRestARMNote(); note != "" {
 		fmt.Println(note)
 	}
+	if w := branch.AtRestBackupWarning(); w != "" {
+		fmt.Println(w)
+	}
 	if !hasFlag(args, "--yes") {
 		fmt.Println("\nNothing was changed. Run it again with --yes to set it up.")
 		return
@@ -190,6 +206,9 @@ func encryptionMigrate(args []string) {
 	fmt.Println(branch.AtRestLimit)
 	if note := branch.AtRestARMNote(); note != "" {
 		fmt.Println(note)
+	}
+	if w := branch.AtRestBackupWarning(); w != "" {
+		fmt.Println(w)
 	}
 	if !hasFlag(args, "--yes") {
 		fmt.Println("\nNothing was changed. Run it again with --yes to migrate.")
@@ -272,4 +291,99 @@ func startStack() error {
 		}
 	}
 	return nil
+}
+
+// encryptionRotate rotates the key: a new data key in every root, or with
+// --wrap-only the same one wrapped again (and with provider flags, by
+// another key or provider).
+func encryptionRotate(args []string) {
+	requireFeature(edition.Encryption)
+	if !branch.AtRestOn() {
+		die(fmt.Errorf("this install is not encrypted at rest"))
+	}
+	wrapOnly := hasFlag(args, "--wrap-only")
+	var p atrest.Provider
+	if optValue(args, "--provider") != "" {
+		if !wrapOnly {
+			die(fmt.Errorf("--provider moves the data key to another key or provider: it goes with --wrap-only (rotate the data key itself separately)"))
+		}
+		var rest []string
+		for _, a := range args {
+			if a != "--wrap-only" {
+				rest = append(rest, a)
+			}
+		}
+		name, settings, err := providerSettings(rest)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+			encryptionUsage()
+		}
+		p, err = atrest.New(name, settings)
+		must(err)
+	} else {
+		for _, a := range args {
+			if a != "--yes" && a != "--wrap-only" {
+				fmt.Fprintf(os.Stderr, "error: unexpected %q\n", a)
+				encryptionUsage()
+			}
+		}
+	}
+	st := branch.AtRestStatusNow()
+	if st.Locked {
+		die(branch.ErrAtRestLocked)
+	}
+	if p != nil {
+		fmt.Printf("Checking %s: wrapping a test key and unwrapping it…\n", p.Describe())
+		id, err := atrest.SelfTest(context.Background(), p)
+		must(err)
+		fmt.Printf("  ok, key %s\n\n", id)
+	}
+	if wrapOnly {
+		to := "the same provider and key"
+		if p != nil {
+			to = p.Describe()
+		}
+		fmt.Printf("Rotating will wrap the data key again with %s and replace the boot file.\n", to)
+		fmt.Println("The data and the datasets' keys are not touched.")
+	} else {
+		fmt.Printf("Rotating will make a new data key, give it to %s with `zfs change-key`\n", strings.Join(st.Roots, ", "))
+		fmt.Printf("(seconds; no data is rewritten), and wrap it with %s, key %s.\n", st.Provider, st.KeyID)
+		fmt.Println(branch.AtRestZFSLimit)
+	}
+	if !hasFlag(args, "--yes") {
+		fmt.Println("\nNothing was changed. Run it again with --yes to rotate.")
+		return
+	}
+	fmt.Println()
+	b, err := branch.RotateAtRest(p, cliActor(), wrapOnly)
+	must(err)
+	fmt.Printf("\nRotated: %s, key %s.\n", b.Provider, b.KeyID)
+}
+
+// encryptionStatus prints encryption at rest on this install. Every
+// edition; it reads the security log only when unlocked.
+func encryptionStatus(args []string) {
+	for _, a := range args {
+		if a != "--json" {
+			fmt.Fprintf(os.Stderr, "error: unexpected %q\n", a)
+			encryptionUsage()
+		}
+	}
+	st := branch.AtRestStatusNow()
+	if st.On && !st.Locked {
+		if s, err := auth.OpenFromEnv(); err == nil {
+			st = st.WithLastUnlock(s)
+			s.Close()
+		}
+	}
+	if hasFlag(args, "--json") {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		must(enc.Encode(st))
+	} else {
+		st.Render(os.Stdout)
+	}
+	if st.On && !st.OK() {
+		os.Exit(1)
+	}
 }

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('../api', async () => {
   const actual = await vi.importActual<typeof import('../api')>('../api')
   return { ...actual, getHardening: vi.fn(), getBranches: vi.fn().mockResolvedValue([{ name: 'main' }, { name: 'dev' }]),
-    getStatus: vi.fn(), planHardeningFix: vi.fn(), applyHardeningFix: vi.fn(), planHardeningProfile: vi.fn(), applyHardeningProfile: vi.fn() }
+    getStatus: vi.fn(), getEncryption: vi.fn().mockResolvedValue({ on: false, storage: 'zfs', locked: false, limit: 'x', notes: ['not set up'] }), planHardeningFix: vi.fn(), applyHardeningFix: vi.fn(), planHardeningProfile: vi.fn(), applyHardeningProfile: vi.fn() }
 })
 
 import { applyHardeningFix, applyHardeningProfile, getHardening, getStatus, planHardeningFix, planHardeningProfile, type HardeningReport, type Status } from '../api'
