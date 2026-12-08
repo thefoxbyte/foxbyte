@@ -209,9 +209,8 @@ fox encryption setup --provider command --wrap "/usr/local/bin/mykms wrap" --unw
 
 1. **Plan:**
    - it lists what will be copied and the space each copy needs;
-   - it refuses when the pool has less free space than the largest of them
-     plus a margin;
-   - it says how long the stop will be, measured from the sizes.
+   - it refuses when the pool has less free space than all of them together
+     plus a margin, since the plain copies stay until `--finalize`.
 2. **Copy while running:**
    - a snapshot of each dataset;
    - `zfs send -R | zfs receive -o encryption=on -o keyformat=raw
@@ -228,8 +227,8 @@ fox encryption setup --provider command --wrap "/usr/local/bin/mykms wrap" --unw
 3. **Stop:**
    - the containers and servers stop;
    - an incremental send of what changed since the snapshot;
-   - a check: each copy's Blackbox head and row count, the state
-     directory's files and hashes.
+   - a check: every snapshot's GUID against its source's, the object
+     store's and the state directory's files (step 3 in section 5 says why).
 4. **Swap:**
    - the plain datasets are renamed aside (`dbpool/branches.plain`);
    - the encrypted ones take their names;
@@ -409,6 +408,29 @@ pool, containers and key were removed after.
   mounts over it;
 - a PostgreSQL upgrade is refused on an encrypted install until its held
   copies move inside the root.
+
+**What the build changed (step 3, 8 December 2026),** each seen on fox-test:
+- the check compares every snapshot's GUID with its source's, which a send
+  and receive keeps only for the same blocks, instead of the Blackbox head
+  and row counts: it covers every database and branch at once, and needs
+  none of them running. The object store's files are compared with
+  `diff -rq`, the state directory's as at setup;
+- every dataset under each copy must have that copy as its encryption root:
+  a branch made during the copy reaches the copy in the incremental stream
+  as a new dataset, which ZFS receives plain, and the migration is then
+  refused and its copies removed, to be run again;
+- the plan refuses when the pool's free space is less than all the copies
+  together plus 10% and 512 MB, and refuses HA (on, or failed over), a held
+  upgrade lot, and any dataset on the pool it does not know (an earlier
+  migration stopped half-way);
+- it does not estimate the stop: on fox-test it was 2–3 s with writes going
+  on all the while, and every acknowledged write was in the encrypted copy;
+- the reservations are not copied; main's is set again when it starts;
+- a failure before the swap removes the copies and leaves the install as it
+  was; a failure in the swap undoes the renames first;
+- `--rollback` needs no licence and no key, so it works on a locked install
+  too. The migration's own audit event was in the encrypted state directory
+  and goes with it; the rollback's event names when the migration was.
 
 **What changed in this document because of Gate 0:**
 - the upgrade lot moves inside the root on encrypted installs (section 4,

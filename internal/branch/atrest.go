@@ -448,7 +448,7 @@ func SetupAtRest(p atrest.Provider, actor string) (atrest.Boot, error) {
 	if err := run("install", "-d", "-m", "0700", objStoreDataDir); err != nil {
 		return fail(err)
 	}
-	if err := moveStateIntoDataset(key, &undo); err != nil {
+	if err := moveStateIntoDataset(key, &undo, false); err != nil {
 		return fail(err)
 	}
 	if err := run("mv", pending, final); err != nil {
@@ -461,8 +461,9 @@ func SetupAtRest(p atrest.Provider, actor string) (atrest.Boot, error) {
 
 // moveStateIntoDataset copies the state directory into a new encryption
 // root, checks the copy, mounts the root over the directory, and removes the
-// plain copy.
-func moveStateIntoDataset(key []byte, undo *[]func()) error {
+// plain copy, or keeps it beside as <dir>.plain (a migration, until
+// --finalize).
+func moveStateIntoDataset(key []byte, undo *[]func(), keepPlain bool) error {
 	dir := atRestStateDir()
 	if dir == "" || !filepath.IsAbs(dir) || filepath.Dir(dir) == dir {
 		return fmt.Errorf("the state directory %q is not a path this can move", dir)
@@ -505,7 +506,7 @@ func moveStateIntoDataset(key []byte, undo *[]func()) error {
 		return fmt.Errorf("%s did not mount over %s", stateDataset, dir)
 	}
 	quiet("rmdir", staging)
-	if !strings.HasSuffix(plain, ".plain") || len(plain) < len("/x/.plain") {
+	if keepPlain || !strings.HasSuffix(plain, ".plain") || len(plain) < len("/x/.plain") {
 		return nil
 	}
 	if err := run("rm", "-rf", "--one-file-system", plain); err != nil {

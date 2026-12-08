@@ -21,6 +21,9 @@ import (
 //	fox encryption setup --provider vault-transit --vault-addr <url> --key <name> [--mount m] [--namespace n] [--token-file f | --token-env V] [--ca-file f] [--yes]
 //	fox encryption setup --provider aws-kms --key <arn> [--region r] [--endpoint url] [--profile p] [--context k=v] [--yes]
 //	fox encryption setup --provider command --wrap "<cmd>" --unwrap "<cmd>" [--key-id id] [--yes]
+//	fox encryption migrate --provider … [--yes]   an install that has data
+//	fox encryption migrate --finalize [--yes]     remove the plain copies it kept
+//	fox encryption migrate --rollback [--yes]     return to them
 //	fox encryption unlock     unlock without starting anything
 //
 // Setting up is Enterprise; unlocking never asks for a licence.
@@ -31,6 +34,8 @@ func encryptionCmd(args []string) {
 	switch args[0] {
 	case "setup":
 		encryptionSetup(args[1:])
+	case "migrate":
+		encryptionMigrate(args[1:])
 	case "unlock":
 		must(branch.UnlockAtRest())
 		if !branch.AtRestOn() {
@@ -49,6 +54,9 @@ func encryptionUsage() {
                           [--token-file <f> | --token-env <VAR>] [--ca-file <f>] [--yes]
   %[1]s encryption setup --provider aws-kms --key <arn> [--region <r>] [--endpoint <url>] [--profile <p>] [--context k=v,…] [--yes]
   %[1]s encryption setup --provider command --wrap "<cmd>" --unwrap "<cmd>" [--key-id <id>] [--yes]
+  %[1]s encryption migrate --provider <as for setup> … [--yes]
+  %[1]s encryption migrate --finalize [--yes]
+  %[1]s encryption migrate --rollback [--yes]
   %[1]s encryption unlock
 `, brand.CLI)
 	os.Exit(2)
@@ -148,4 +156,120 @@ func lockedAllowed(cmd string) bool {
 		return true
 	}
 	return false
+}
+
+// encryptionMigrate moves an install that has data to encryption at rest:
+// copies while it serves, a short stop for the last copy and the swap, and
+// the plain copies kept until --finalize (or returned to by --rollback).
+func encryptionMigrate(args []string) {
+	switch {
+	case hasFlag(args, "--finalize"):
+		encryptionMigrateFinalize(args)
+		return
+	case hasFlag(args, "--rollback"):
+		encryptionMigrateRollback(args)
+		return
+	}
+	requireFeature(edition.Encryption)
+	name, settings, err := providerSettings(args)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		encryptionUsage()
+	}
+	plan := branch.PlanAtRestMigrate()
+	plan.Render(os.Stdout)
+	if len(plan.Refusals) > 0 {
+		os.Exit(1)
+	}
+	p, err := atrest.New(name, settings)
+	must(err)
+	fmt.Printf("\nChecking %s: wrapping a test key and unwrapping it…\n", p.Describe())
+	id, err := atrest.SelfTest(context.Background(), p)
+	must(err)
+	fmt.Printf("  ok, key %s\n\n", id)
+	fmt.Println(branch.AtRestLimit)
+	if note := branch.AtRestARMNote(); note != "" {
+		fmt.Println(note)
+	}
+	if !hasFlag(args, "--yes") {
+		fmt.Println("\nNothing was changed. Run it again with --yes to migrate.")
+		return
+	}
+	fmt.Println()
+	running := stackRunning()
+	b, err := branch.MigrateAtRest(p, cliActor(), stopStack)
+	if running {
+		fmt.Println("\nStarting the install again…")
+		if serr := startStack(); serr != nil {
+			fmt.Fprintf(os.Stderr, "warning: starting it again: %v\n", serr)
+		}
+	}
+	must(err)
+	fmt.Printf("\nThis install is encrypted at rest: %s, key %s.\n", b.Provider, b.KeyID)
+	fmt.Printf("The plain copies are kept: %s.\n", strings.Join(b.Plain, ", "))
+	fmt.Printf("Check the install, then remove them with `%s encryption migrate --finalize`,\n", brand.CLI)
+	fmt.Printf("or go back to them (losing what was written since) with `%s encryption migrate --rollback`.\n", brand.CLI)
+}
+
+func encryptionMigrateFinalize(args []string) {
+	_, err := branch.ShowAtRestPlain(os.Stdout)
+	must(err)
+	fmt.Println("\n--finalize removes them for good: --rollback will no longer be possible.")
+	if !hasFlag(args, "--yes") {
+		fmt.Println("Nothing was changed. Run it again with --yes to remove them.")
+		return
+	}
+	must(branch.FinalizeAtRestMigrate(cliActor()))
+	fmt.Println("Finalized: only the encrypted data is left.")
+}
+
+func encryptionMigrateRollback(args []string) {
+	_, err := branch.ShowAtRestPlain(os.Stdout)
+	must(err)
+	fmt.Println("\n--rollback stops the install, puts these back, and removes the encrypted data and the")
+	fmt.Println("boot file: whatever was written since the migration is lost.")
+	if !hasFlag(args, "--yes") {
+		fmt.Println("Nothing was changed. Run it again with --yes to roll back.")
+		return
+	}
+	running := stackRunning()
+	err = branch.RollbackAtRestMigrate(cliActor(), stopStack)
+	if err == nil && running {
+		fmt.Println("Starting the install again…")
+		err = startStack()
+	}
+	must(err)
+	fmt.Println("Rolled back: the install is plain again, as it was before the migration.")
+}
+
+// stackRunning says whether any server or main's database is running.
+func stackRunning() bool {
+	for svc := range services {
+		if daemon.Alive(svc) {
+			return true
+		}
+	}
+	running, _ := branch.RunningBranches()
+	return len(running) > 0
+}
+
+// stopStack is `fox stop`: the servers, then every container.
+func stopStack() error {
+	for name := range services {
+		daemon.Stop(name)
+	}
+	return branch.Down()
+}
+
+// startStack is what `fox start` starts.
+func startStack() error {
+	if err := branch.Up(); err != nil {
+		return err
+	}
+	for name, args := range services {
+		if err := daemon.Start(name, args); err != nil {
+			return err
+		}
+	}
+	return nil
 }

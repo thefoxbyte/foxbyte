@@ -122,6 +122,8 @@ Stack:
   mask branches [--json] The masked branches: how far each one's making got, and what it found
   encryption setup --provider vault-transit|aws-kms|command … [--yes]
                        Encrypt the databases, audit log, object store and state with your own key (Enterprise; a new install)
+  encryption migrate --provider … [--yes]   Encrypt an install that has data (plain copies kept)
+  encryption migrate --finalize|--rollback [--yes]   Remove the plain copies, or go back to them
   encryption unlock    Unlock an encrypted install without starting it (fox start unlocks first)
   vault [status] [--json] | kinds [--json]
                        The vault for sensitive values, Aadhaar first: its HSM, kinds, keys, records and log (Enterprise)

@@ -72,6 +72,11 @@ type Boot struct {
 	Rotated  *time.Time `json:"rotated_at,omitempty"`
 	// Roots are the ZFS encryption roots this key unlocks.
 	Roots []string `json:"roots,omitempty"`
+	// Plain are the plain copies a migration keeps until `fox encryption
+	// migrate --finalize` removes them or `--rollback` returns to them:
+	// datasets, "volume:<name>" and "dir:<path>".
+	Plain    []string   `json:"plain_copies,omitempty"`
+	Migrated *time.Time `json:"migrated_at,omitempty"`
 }
 
 // ErrNoBoot is the boot file not being there: the install has not set up

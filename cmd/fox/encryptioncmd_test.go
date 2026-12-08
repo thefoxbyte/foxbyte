@@ -45,6 +45,9 @@ func TestLockedAllowsOnlyWhatTouchesNoState(t *testing.T) {
 			t.Errorf("%s allowed while locked", c)
 		}
 	}
+	if !strings.Contains(usage, "encryption migrate --finalize|--rollback") {
+		t.Fatal("encryption migrate is not in the help")
+	}
 	if !strings.Contains(usage, "encryption setup --provider") {
 		t.Fatal("encryption is not in the help")
 	}
