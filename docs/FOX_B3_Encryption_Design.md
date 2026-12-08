@@ -1,9 +1,10 @@
 # Encryption at rest, with the customer's own key (review follow-up B3)
 
-Status: proposed (7 December 2026). Enterprise, behind a new `encryption`
-feature. Nothing here is built yet. Section 5 starts with a prototype on the
-test VM, because four of the ZFS behaviours this relies on have not been
-tried in FoxByte's own layout.
+Status: built (8 December 2026; proposed 7 December). Enterprise, behind a
+new `encryption` feature. What building it changed is in the build notes
+below each section; the feature is C9 in `docs/FOX_Feature_Implemented.html`.
+Section 5 began with a prototype on the test VM (Gate 0), because four of the
+ZFS behaviours this relies on had not been tried in FoxByte's own layout.
 
 ## 1. What is asked
 
