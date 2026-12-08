@@ -228,7 +228,7 @@ pg pg-main "INSERT INTO plain_rows VALUES ('written after the migration');" >/de
 OUT="$($S encryption migrate --rollback --yes 2>&1)"
 assert_eq "rollback succeeds" "$?" "0"
 assert_eq "…the install is plain again" "$(sudo test -e "$BOOT" && echo there || echo none)|$(sudo zfs get -H -o value encryption "$DB_POOL/branches")" "none|off"
-assert_eq "…with what it had before, and not what came after" "$(pgw pg-main 'SELECT string_agg(v, ",") FROM plain_rows')" "written plain"
+assert_eq "…with what it had before, and not what came after" "$(pgw pg-main "SELECT string_agg(v, ',') FROM plain_rows")" "written plain"
 OUT="$(withp kek3 encryption migrate --yes 2>&1)"
 assert_eq "migrate again" "$?" "0"
 assert_eq "finalize removes the plain copies" \

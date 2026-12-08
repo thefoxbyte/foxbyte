@@ -3913,11 +3913,13 @@ assert_eq "its marked columns hold their masks, for anyone, the superuser includ
   "t|XXXXXXXXXXX3210|XXXXXXXX0124|XXXXXXXXXXX3210|dark|Pune|0"
 assert_eq "…and joins on the hash, as on main for a masked account" \
   "$(pg pg-mb1 "SELECT count(*) FROM b_people p JOIN b_orders o ON o.customer_email = p.email")" "2000"
-MBDIR="$(sudo docker inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Source}}{{end}}{{end}}' pg-mb1)"
+# Its PGDATA on the host: the dataset bound at .../data (PGDATA its pgdata), or
+# on an encrypted install pgdata itself bound at .../data/pgdata.
+MBDIR="$(sudo docker inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Source}}/pgdata{{end}}{{if eq .Destination "/var/lib/postgresql/data/pgdata"}}{{.Source}}{{end}}{{end}}' pg-mb1)"
 left_mb() { sudo grep -rlaE 'asha\.b@example\.com|98765 43210|234567890124' "$MBDIR/$1" 2>/dev/null | wc -l | tr -d ' '; }
 assert_eq "no file of its tables, statistics or WAL holds a real value; its Blackbox none of main's entries" \
   "$(left_mb base)|$(left_mb pg_wal)|$(pg pg-mb1 "SELECT count(*) FROM bb.schema_ledger WHERE id <= $FORK")|$(pg pg-mb1 "SELECT count(*) FROM bb.schema_ledger WHERE statement LIKE '%asha.b@%'")" "0|0|0|0"
-[ -n "$MBDIR" ] || bad "the masked branch's data folder was not found"
+[ -n "$MBDIR" ] && sudo test -d "$MBDIR/base" -a -d "$MBDIR/pg_wal" || bad "the masked branch's data folder was not found (${MBDIR:-none})"
 assert_eq "the masks' machinery is gone and the key never mounted: nothing there can make a mask" \
   "$(pg pg-mb1 "SELECT to_regnamespace('bb_mask') IS NULL, (SELECT count(*) FROM pg_event_trigger WHERE evtname = 'bb_mask_close'), to_regclass('bb.mask_rules') IS NULL")|$(sudo docker inspect -f '{{range .Mounts}}{{.Destination}} {{end}}' pg-mb1 | grep -c '/run/bb-mask')" "t|0|t|0"
 # Made through the API by the masked account itself: it owns it, and reads it.
@@ -7252,9 +7254,15 @@ assert_eq "…the replication role is let in from the standby's address only, be
   "1|4 5 "
 VR1="$(printf 'b1 suite one\n' | $S vault tokenise --kind text - 2>&1 | tail -1 | awk '{print $1}')"; sleep 2
 assert_eq "…a value written reaches it" "$(sudo docker exec -u postgres fox-vault-standby psql -d vault -tAc "select count(*) from vault.records where ref = '$VR1'")" "1"
-EV1="$($S vault evidence --kind aadhaar --json)"
-assert_eq "7(f)'s three checks hold on this machine: backed up, restore proven, a standby streaming" \
-  "$(hjson "print([c['ok'] for r in d['kinds'][0]['rows'] if r['para'] == '7(f)' for c in r['checks']])" <<<"$EV1")" "[True, True, True]"
+# The bucket was down above: the server's next copy to it (every minute)
+# clears that error, so the evidence may wait for it.
+for _ in $(seq 18); do
+  EV1="$($S vault evidence --kind aadhaar --json)"
+  F7="$(hjson "print([c['ok'] for r in d['kinds'][0]['rows'] if r['para'] == '7(f)' for c in r['checks']])" <<<"$EV1")"
+  [ "$F7" = "[True, True, True]" ] && break; sleep 5
+done
+assert_eq "7(f)'s three checks hold on this machine: backed up, restore proven, a standby streaming" "$F7" "[True, True, True]"
+[ "$F7" = "[True, True, True]" ] || $S vault backup status --json | VJ "print(d.get('problems'))" | sed 's/^/      /'
 CHK="$($S check 2>&1)"
 assert_eq "fox check: the vault's backup, restore, standby and token export lines hold" \
   "$(grep -c '^ok    vault backup\|^ok    vault restore\|^ok    vault standby\|^ok    vault token export' <<<"$CHK")" "4"
