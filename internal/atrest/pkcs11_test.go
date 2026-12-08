@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -14,11 +15,22 @@ import (
 	"github.com/thefoxbyte/foxbyte/internal/brand"
 )
 
+// linuxHostOnly skips a test of the HSM's paths on Windows: they are paths on
+// the Linux host Docker runs on, and encryption at rest is refused on any
+// install whose storage is not ZFS, so Windows never reaches them.
+func linuxHostOnly(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("encryption at rest is ZFS on a Linux host; the HSM's paths are that host's")
+	}
+}
+
 func pkcs11Settings() map[string]string {
 	return map[string]string{"hsm_dir": "/opt/luna", "hsm_lib": "lib/libCryptoki2_64.so", "token": "bank-hsm", "pin_file": "/etc/dbengine/hsm-pin", "key": "data-kek"}
 }
 
 func TestPKCS11Settings(t *testing.T) {
+	linuxHostOnly(t)
 	p, err := New("pkcs11", pkcs11Settings())
 	if err != nil {
 		t.Fatal(err)
@@ -48,6 +60,7 @@ func TestPKCS11Settings(t *testing.T) {
 // The provider hands keywrap the key on stdin and the PIN as a file, makes
 // the HSM key only on wrap, and round-trips through Seal and Open.
 func TestPKCS11WrapAndUnwrapThroughKeywrap(t *testing.T) {
+	linuxHostOnly(t)
 	var calls []HSMCall
 	old := RunHSM
 	t.Cleanup(func() { RunHSM = old })
@@ -97,6 +110,7 @@ func TestPKCS11WrapAndUnwrapThroughKeywrap(t *testing.T) {
 }
 
 func TestPKCS11Refusals(t *testing.T) {
+	linuxHostOnly(t)
 	old := RunHSM
 	t.Cleanup(func() { RunHSM = old })
 	p, _ := New("pkcs11", pkcs11Settings())

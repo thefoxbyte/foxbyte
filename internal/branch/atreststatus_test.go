@@ -4,6 +4,7 @@ package branch
 
 import (
 	"bytes"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -117,6 +118,9 @@ func TestAtRestRotatingFile(t *testing.T) {
 }
 
 func TestAtRestCovers(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("encryption at rest is refused off ZFS, so on Windows; its datasets are the Linux host's paths")
+	}
 	state := withAtRest(t, false)
 	if AtRestCovers(state + "/exports/x.tar") {
 		t.Fatal("a plain install covers nothing")
