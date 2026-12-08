@@ -12,6 +12,11 @@
 # then exports it, restores from the export, shows the upgrade plan and its
 # refusals, upgrades it to the major this fox ships, rolls back, upgrades
 # again and finalizes. It starts and ends by uninstalling everything.
+#
+# With PG_UPGRADE_ENCRYPTED=1 (make integration-pg-upgrade-encrypted, against
+# an Enterprise build) the filled install is first made encrypted at rest with
+# `fox encryption migrate`, and the upgrade then keeps the old databases inside
+# the branches' encryption root (B3).
 set -uo pipefail
 
 # Refuses to run anywhere but the throwaway test VM (see scripts/lib/test_guard.sh).
@@ -23,6 +28,7 @@ GATEWAY="postgresql://$DB_SUPERUSER@127.0.0.1:6432"
 IMG16="ghcr.io/${BRAND_REPO%%/*}/postgres-walg:16"
 T="$(mktemp -d /tmp/pgup.XXXXXX)"
 EMAIL="upgrade@$BRAND_SLUG.dev"
+ENC="${PG_UPGRADE_ENCRYPTED:-0}"
 PASS=0
 FAIL=0
 
@@ -41,7 +47,11 @@ ledger_digest() { pg "$1" "SELECT count(*) || ':' || coalesce(md5(string_agg(row
 maxid() { pg "$1" 'SELECT coalesce(max(id), 0) FROM bb.schema_ledger'; }
 gw() { PGPASSWORD="$KEY" psql "$GATEWAY/$1" -tAc "$2" 2>&1; }
 backups() { $S backup list 2>/dev/null | grep -c 'base_'; }
-held() { sudo zfs list -H -o name "$DB_POOL/pre-upgrade-pg16" >/dev/null 2>&1 && echo held || echo gone; }
+# The lot: beside the branches on a plain install, inside them (a dot-name no
+# branch can have) on an encrypted one.
+LOT="$DB_POOL/pre-upgrade-pg16"
+[ "$ENC" = 1 ] && LOT="$DB_POOL/branches/.lot-16"
+held() { sudo zfs list -H -o name "$LOT" >/dev/null 2>&1 && echo held || echo gone; }
 
 cleanup() {
 	unset FOX_PG_IMAGE
@@ -53,6 +63,8 @@ trap cleanup EXIT
 echo "### 0. a PostgreSQL 16 install, filled the way a user would"
 $S uninstall --yes >/dev/null 2>&1
 FOX_PG_IMAGE="$IMG16" $S start >"$T/start16.log" 2>&1
+# The uninstall took the licence build_test_fox.sh activated with the state.
+[ -f "$S.licence.json" ] && $S license activate "$S.licence.json" >/dev/null 2>&1
 assert_eq "an install pinned to 16 starts on PostgreSQL 16" "$(major pg-main)" "16"
 # From here nothing pins it: the data decides.
 $S stop >/dev/null 2>&1
@@ -78,6 +90,26 @@ BK16="$(backups)"
 # Three: the one `fox start` takes on a new install (audit v2 G19), and two more.
 assert_eq "three base backups on 16 (the first taken at install)" "$BK16" "3"
 MAIN_MAX="$(maxid pg-main)"; MAIN_DIGEST="$(ledger_digest pg-main "$MAIN_MAX")"
+
+if [ "$ENC" = 1 ]; then
+	echo "### 0b. made encrypted at rest"
+	K="$T/kek"; head -c 32 /dev/urandom | base64 >"$K"; chmod 600 "$K"
+	OUT="$($S encryption migrate --provider command --wrap "openssl enc -aes-256-cbc -pbkdf2 -salt -pass file:$K" \
+		--unwrap "openssl enc -d -aes-256-cbc -pbkdf2 -pass file:$K" --key-id pgup-test --yes 2>&1)"
+	RC=$?
+	assert_eq "encryption migrate succeeds" "$RC" "0"
+	[ "$RC" = 0 ] || tail -n 25 <<<"$OUT" | sed 's/^/      /'
+	OUT="$($S pg upgrade --dry-run 2>&1)"
+	assert_eq "while the plain copies are kept, the upgrade is refused" "$?" "1"
+	contains "…and says to finish the migration first" "encryption migrate --finalize" "$OUT"
+	assert_eq "encryption migrate --finalize succeeds" "$($S encryption migrate --finalize --yes >/dev/null 2>&1; echo $?)" "0"
+	assert_eq "the branches are an encryption root" "$(sudo zfs get -H -o value encryptionroot "$DB_POOL/branches")" "$DB_POOL/branches"
+	assert_eq "…and main's data came across, still on 16" "$(major pg-main)|$(pg pg-main 'SELECT count(*) FROM people')" "16|100"
+	assert_eq "…with its Blackbox unchanged" "$(ledger_digest pg-main "$MAIN_MAX")" "$MAIN_DIGEST"
+	$S branch suspend qa >/dev/null 2>&1
+	BK16="$(backups)"
+	MAIN_MAX="$(maxid pg-main)"; MAIN_DIGEST="$(ledger_digest pg-main "$MAIN_MAX")"
+fi
 
 echo "### 1. export and restore"
 OUT="$($S backup export --out "$T/e16.tar" 2>&1)"
@@ -148,6 +180,12 @@ assert_eq "the new cluster has its own base backup, and none of 16's" "$(backups
 contains "…archived under its own prefix" "pg18-" "$(sudo cat "/$DB_POOL/branches/main/wal-archive-prefix" 2>/dev/null)"
 assert_eq "the 16 databases are kept aside" "$(held)" "held"
 lacks "…where the branch list cannot see them" "pre-upgrade" "$($S branch list 2>&1)"
+lacks "…by either name" ".lot-" "$($S branch list 2>&1)"
+if [ "$ENC" = 1 ]; then
+	assert_eq "…inside the branches' encryption root" "$(sudo zfs get -H -o value encryptionroot "$LOT/main")" "$DB_POOL/branches"
+	assert_eq "…and encryption status finds nothing wrong" "$($S encryption status --json 2>/dev/null | python3 -c 'import sys,json; d=json.load(sys.stdin); print(d["on"], d.get("problems") or [])')" "True []"
+	assert_eq "…nor does fox check" "$($S check 2>&1 | grep -c "^ok    encryption at rest")" "1"
+fi
 contains "fox pg status reports what is kept" "Kept by an upgrade" "$($S pg status 2>&1)"
 
 $S stop >/dev/null 2>&1
@@ -171,6 +209,8 @@ assert_eq "qa is back on 16" "$(major pg-qa)" "16"
 assert_eq "16's base backups are visible again" "$(backups)" "$BK16"
 assert_eq "…because main archives to the bucket's root again" "$(sudo test -f "/$DB_POOL/branches/main/wal-archive-prefix" && echo file || echo none)" "none"
 assert_eq "nothing is held any more" "$(held)" "gone"
+[ "$ENC" = 1 ] && assert_eq "…and every dataset is still encrypted" \
+	"$(sudo zfs get -H -r -o value encryption "$DB_POOL/branches" | sort -u)" "aes-256-gcm"
 
 echo "### 5. upgrade again, then finalize"
 OUT="$($S pg upgrade --yes --i-have-a-backup 2>&1)"

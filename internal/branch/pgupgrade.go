@@ -27,8 +27,43 @@ import (
 // `--rollback` is a move back, and any failure while upgrading is undone the
 // same way before the command returns.
 
-// upgradeLot is the holding area for the datasets an upgrade from `from` left.
-func upgradeLot(from string) string { return "pre-upgrade-pg" + from }
+// upgradeLot is the holding area for the datasets an upgrade from `from` left,
+// named relative to the pool (stashDataset). On a plain install it is a sibling
+// of the branches. On an encrypted one it sits inside the branches' encryption
+// root, because ZFS renames nothing out of one (B3 design, Gate 0 finding 2):
+// its name starts with a dot, which no branch name can (safeNameRe), and the
+// branch listings skip it (lotHidden).
+func upgradeLot(from string) string {
+	if AtRestOn() {
+		return encryptedUpgradeLot(from)
+	}
+	return plainUpgradeLot(from)
+}
+
+func plainUpgradeLot(from string) string { return "pre-upgrade-pg" + from }
+
+func encryptedUpgradeLot(from string) string {
+	return strings.TrimPrefix(datasetBase, pool+"/") + "/" + lotPrefix + from
+}
+
+// lotPrefix starts the name of an upgrade's lot inside the branches' dataset.
+const lotPrefix = ".lot-"
+
+// lotHidden reports a dataset that is, or lies inside, something under the
+// branches' dataset that is not a branch: a name starting with a dot.
+func lotHidden(ds string) bool {
+	rest, ok := strings.CutPrefix(ds, datasetBase+"/")
+	if !ok {
+		return false
+	}
+	rest, _, _ = strings.Cut(rest, "@")
+	for _, part := range strings.Split(rest, "/") {
+		if strings.HasPrefix(part, ".") {
+			return true
+		}
+	}
+	return false
+}
 
 // UpgradePlan is everything checked before an upgrade moves anything.
 type UpgradePlan struct {
@@ -40,6 +75,7 @@ type UpgradePlan struct {
 	FailedOver   bool              // the standby is serving main
 	MainRunning  bool
 	Encrypted    bool              // encryption at rest is set up (atrest.go)
+	AtRestPlain  bool              // an encryption migration's plain copies are still kept
 	HeldLot      string            // a previous upgrade's holding area, still kept
 	LedgerErrors map[string]string // carried branch -> why its Blackbox does not verify
 	Notes        []PGNote
@@ -62,10 +98,11 @@ func (p UpgradePlan) Refusals() []string {
 	if !p.MainRunning {
 		r = append(r, fmt.Sprintf("main is not running — start the stack first (`%s start`)", cliName()))
 	}
-	if p.Encrypted {
-		// ZFS moves nothing out of an encryption root, so the upgrade's held
-		// copies must stay inside it (B3 design, Gate 0 finding 2).
-		r = append(r, "this install is encrypted at rest, and an upgrade's held copies on an encrypted install are not in this build yet")
+	if p.AtRestPlain {
+		// A migration's rollback returns the plain copies as they were before
+		// it, so an upgrade made in between would be undone with its held
+		// databases lost.
+		r = append(r, fmt.Sprintf("the plain copies kept by `%s encryption migrate` are still there — `%s encryption migrate --finalize` (or `--rollback`) first", cliName(), cliName()))
 	}
 	if p.FailedOver {
 		r = append(r, fmt.Sprintf("main is served by the HA standby since a failover — run `%s ha failback` first", cliName()))
@@ -218,9 +255,16 @@ func PlanUpgrade() (UpgradePlan, error) {
 	p.HA, p.FailedOver = ha.Enabled, ha.Primary != "main"
 	p.MainRunning = ContainerState("main") == "running"
 	p.Encrypted = AtRestOn()
+	if p.Encrypted {
+		if b, err := readAtRestBoot(); err == nil && len(b.Plain) > 0 {
+			p.AtRestPlain = true
+		}
+	}
 	if p.From != "" {
-		if names, _ := activeStorage().stashed(upgradeLot(p.From)); names != nil {
-			p.HeldLot = upgradeLot(p.From)
+		for _, l := range []string{plainUpgradeLot(p.From), encryptedUpgradeLot(p.From)} {
+			if names, _ := activeStorage().stashed(l); names != nil {
+				p.HeldLot = l
+			}
 		}
 	}
 	p.Used, p.Avail, _ = activeStorage().capacity()
@@ -426,10 +470,14 @@ func writeRoot(dir, name, content string) error {
 }
 
 // heldUpgrade finds the holding area an upgrade left, if any.
+// Both namings are looked for: an install made encrypted after an upgrade is
+// refused while its lot is held, but a lot is found whichever way it is named.
 func heldUpgrade() (lot string, names []string) {
 	for _, m := range append([]string{"9.6", "10", "11", "12", "13", "14", "15"}, SupportedPGMajors...) {
-		if n, _ := activeStorage().stashed(upgradeLot(m)); len(n) > 0 {
-			return upgradeLot(m), n
+		for _, l := range []string{plainUpgradeLot(m), encryptedUpgradeLot(m)} {
+			if n, _ := activeStorage().stashed(l); len(n) > 0 {
+				return l, n
+			}
 		}
 	}
 	return "", nil

@@ -242,8 +242,9 @@ func isOriginSnapshotFor(snapshot, branch string) bool {
 		!strings.Contains(strings.TrimSuffix(snapshot, "@for-"+branch), "@")
 }
 
-// stashDataset is a lot's dataset: a sibling of the branches, so it mounts
-// outside mountBase and no branch listing reaches it.
+// stashDataset is a lot's dataset, the lot named relative to the pool: on a
+// plain install a sibling of the branches, so it mounts outside mountBase; on
+// an encrypted one inside them, under a dot-name the listings skip (lotHidden).
 func stashDataset(lot string) string { return pool + "/" + lot }
 
 // stash renames the branch's dataset into the lot. Clones stay valid across a
@@ -286,7 +287,25 @@ func (zfsStorage) dropStash(lot string) error {
 }
 
 func (zfsStorage) list() error {
-	return run("zfs", "list", "-r", "-o", "name,used,refer,mountpoint", datasetBase)
+	out, err := capture("zfs", "list", "-r", "-o", "name,used,refer,mountpoint", datasetBase)
+	if err != nil {
+		return err
+	}
+	fmt.Println(withoutLots(out))
+	return nil
+}
+
+// withoutLots drops the lines of a `zfs list` naming an upgrade's lot inside
+// the branches' dataset (lotHidden), which is not a branch.
+func withoutLots(out string) string {
+	var b strings.Builder
+	for _, ln := range strings.SplitAfter(out, "\n") {
+		if f := strings.Fields(ln); len(f) > 0 && lotHidden(f[0]) {
+			continue
+		}
+		b.WriteString(ln)
+	}
+	return strings.TrimRight(b.String(), "\n")
 }
 
 func (zfsStorage) usage() ([]branchUsage, error) {
@@ -297,7 +316,7 @@ func (zfsStorage) usage() ([]branchUsage, error) {
 	var us []branchUsage
 	for _, ln := range strings.Split(out, "\n") {
 		f := strings.Fields(ln)
-		if len(f) != 3 || f[0] == datasetBase {
+		if len(f) != 3 || f[0] == datasetBase || lotHidden(f[0]) {
 			continue
 		}
 		us = append(us, branchUsage{Name: filepath.Base(f[0]), Used: f[1], Refer: f[2]})

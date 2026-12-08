@@ -519,6 +519,11 @@ func RollbackAtRestMigrate(actor string, stop func() error) error {
 	if HAInfo().Enabled {
 		return fmt.Errorf("high availability is on: run `%s ha disable` first", brand.CLI)
 	}
+	// The plain copies are the databases from before the migration; a lot an
+	// upgrade made since sits in the encrypted ones and would go with them.
+	if lot, _ := heldUpgrade(); lot != "" {
+		return fmt.Errorf("the databases kept by a PostgreSQL upgrade (%s) are still held: `%s pg upgrade --rollback` or `--finalize` first", lot, brand.CLI)
+	}
 	if err := stop(); err != nil {
 		return fmt.Errorf("stopping the install: %w", err)
 	}

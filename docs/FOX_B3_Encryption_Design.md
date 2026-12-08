@@ -407,7 +407,7 @@ pool, containers and key were removed after.
 - the unlock warns when anything is found in that directory before it
   mounts over it;
 - a PostgreSQL upgrade is refused on an encrypted install until its held
-  copies move inside the root.
+  copies move inside the root (done: see "PostgreSQL upgrades" below).
 
 **What the build changed (step 3, 8 December 2026),** each seen on fox-test:
 - the check compares every snapshot's GUID with its source's, which a send
@@ -480,6 +480,26 @@ seen on fox-test with SoftHSM2:
   repository, where the fallback finds it). Fixed;
 - the boot file's format is `encryption-boot/1` and the key check's label
   names no product: both are stored, in effect.
+
+**What the build changed (PostgreSQL upgrades, 8 December 2026),** each seen
+on fox-test (`make integration-pg-upgrade`: 73 passed; `make
+integration-pg-upgrade-encrypted`: 84 passed):
+- `fox pg upgrade` runs on an encrypted install. Its held copies are
+  `dbpool/branches/.lot-<from>`, inside the branches' encryption root; a
+  plain install keeps `dbpool/pre-upgrade-pg<from>`. `fox branch list` and
+  the per-branch usage skip the dot-name, and `--rollback`/`--finalize`
+  find a lot by either name;
+- an upgrade is refused while `fox encryption migrate` still keeps its
+  plain copies (a rollback of the migration would undo it), and
+  `fox encryption migrate --rollback` is refused while an upgrade's lot is
+  held;
+- `fox uninstall` removes the boot file with the data. Left behind, it made
+  the next install read as encrypted and locked; with `--keep-data` it stays;
+- the pg-upgrade suite has an encrypted mode, `PG_UPGRADE_ENCRYPTED=1`
+  (`make integration-pg-upgrade-encrypted`, an Enterprise build): it
+  migrates the filled PostgreSQL 16 install, then upgrades, rolls back,
+  upgrades and finalizes, checking the lot's encryption root, `encryption
+  status`, `fox check`, and that every dataset is still encrypted.
 
 **What changed in this document because of Gate 0:**
 - the upgrade lot moves inside the root on encrypted installs (section 4,

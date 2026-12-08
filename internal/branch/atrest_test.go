@@ -153,14 +153,51 @@ func TestStateCopyMatches(t *testing.T) {
 	}
 }
 
-func TestUpgradeRefusedWhenEncrypted(t *testing.T) {
+// An encrypted install upgrades too; only a migration still keeping its plain
+// copies refuses, since rolling it back would undo the upgrade.
+func TestUpgradeOnAnEncryptedInstall(t *testing.T) {
 	p := UpgradePlan{From: "17", To: "18", MainRunning: true, Encrypted: true}
-	if r := strings.Join(p.Refusals(), "; "); !strings.Contains(r, "encrypted at rest") {
+	if r := p.Refusals(); len(r) != 0 {
+		t.Fatalf("an encrypted install refused: %v", r)
+	}
+	p.AtRestPlain = true
+	if r := strings.Join(p.Refusals(), "; "); !strings.Contains(r, "encryption migrate --finalize") {
 		t.Fatalf("refusals: %s", r)
 	}
-	p.Encrypted = false
-	if r := strings.Join(p.Refusals(), "; "); strings.Contains(r, "encrypted") {
-		t.Fatalf("a plain install refused: %s", r)
+}
+
+// The lot sits inside the branches' encryption root on an encrypted install,
+// under a name no branch can have, and beside them on a plain one.
+func TestUpgradeLotNaming(t *testing.T) {
+	withAtRest(t, false)
+	if got := stashDataset(upgradeLot("17")); got != "dbpool/pre-upgrade-pg17" {
+		t.Fatalf("plain lot %s", got)
+	}
+	withAtRest(t, true)
+	got := stashDataset(upgradeLot("17"))
+	if got != "dbpool/branches/.lot-17" {
+		t.Fatalf("encrypted lot %s", got)
+	}
+	if ValidName(strings.TrimPrefix(got, datasetBase+"/")) {
+		t.Fatal("a branch could be named like the lot")
+	}
+	for ds, want := range map[string]bool{
+		"dbpool/branches/.lot-17":             true,
+		"dbpool/branches/.lot-17/main":        true,
+		"dbpool/branches/.lot-17/main@for-qa": true,
+		"dbpool/branches/main":                false,
+		"dbpool/branches/main@for-.x":         false,
+		"dbpool/branches":                     false,
+		"dbpool/pre-upgrade-pg17/main":        false,
+		"dbpool/branches/v1.2":                false,
+	} {
+		if lotHidden(ds) != want {
+			t.Errorf("lotHidden(%s) = %v", ds, !want)
+		}
+	}
+	out := "NAME USED\ndbpool/branches 1M\ndbpool/branches/.lot-17 2M\ndbpool/branches/.lot-17/main 2M\ndbpool/branches/main 3M"
+	if got := withoutLots(out); got != "NAME USED\ndbpool/branches 1M\ndbpool/branches/main 3M" {
+		t.Fatalf("listing:\n%s", got)
 	}
 }
 
