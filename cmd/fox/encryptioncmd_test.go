@@ -21,6 +21,10 @@ func TestProviderSettings(t *testing.T) {
 	if err != nil || s["wrap"] != "tang-wrap --url x" || s["unwrap"] != "tang-unwrap" {
 		t.Fatalf("%s %v %v", name, s, err)
 	}
+	name, s, err = providerSettings([]string{"--provider", "pkcs11", "--hsm-dir", "/opt/luna", "--hsm-lib", "lib/x.so", "--token", "t", "--pin-file", "/etc/dbengine/pin", "--key", "k"})
+	if err != nil || name != "pkcs11" || !reflect.DeepEqual(s, map[string]string{"hsm_dir": "/opt/luna", "hsm_lib": "lib/x.so", "token": "t", "pin_file": "/etc/dbengine/pin", "key": "k"}) {
+		t.Fatalf("%s %v %v", name, s, err)
+	}
 	for _, args := range [][]string{
 		{"--key", "k"}, // no provider
 		{"--provider", "gcp"},

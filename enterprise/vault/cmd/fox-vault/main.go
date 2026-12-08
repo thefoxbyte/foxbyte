@@ -37,6 +37,8 @@ func main() {
 		err = callCmd(os.Args[2:])
 	case "init-token":
 		err = initToken(os.Args[2:])
+	case "keywrap":
+		err = keywrap(os.Args[2:])
 	default:
 		usage()
 	}
@@ -47,7 +49,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: fox-vault serve|init-token|status|call|bench|gen|migrate [flags]")
+	fmt.Fprintln(os.Stderr, "usage: fox-vault serve|init-token|keywrap|status|call|bench|gen|migrate [flags]")
 	os.Exit(2)
 }
 

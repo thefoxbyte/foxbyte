@@ -49,6 +49,7 @@ var makers = map[string]func(map[string]string) (Provider, error){
 	"vault-transit": newTransit,
 	"aws-kms":       newKMS,
 	"command":       newCommand,
+	"pkcs11":        newPKCS11,
 }
 
 // Providers lists the providers by name.

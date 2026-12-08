@@ -97,7 +97,7 @@ is the same honesty as the Blackbox record's "unsigned" line (B2).
   - `aws-kms`: AWS KMS `Encrypt` and `Decrypt` on a key ARN, with the
     machine's role or keys from the environment.
   - `pkcs11`: the customer's HSM, the same library, token and PIN file the
-    vault takes. PKCS#11 needs cgo, and `fox` is built without it, so the
+    vault takes (the PIN file kept outside the state directory). PKCS#11 needs cgo, and `fox` is built without it, so the
     unwrap runs in a one-off container from the vault's own image, which
     has the library. It runs at start only, never on a schedule (Chromium
     drops requests when containers come and go; B1 learned that).
@@ -459,6 +459,27 @@ pool, containers and key were removed after.
   default place, `exports/` in the state directory, is inside;
 - the console panel sits at the foot of the Hardening page, after the
   branch report, so the report's layout is unchanged.
+
+**What the build changed (the pkcs11 provider, 8 December 2026),** each
+seen on fox-test with SoftHSM2:
+- `fox-vault keywrap wrap|unwrap` in the vault's image (revision 5):
+  AES-256-GCM under an AES key on the token, made at setup when the token
+  has none by that label (sensitive, not extractable); an unwrap never
+  makes one. `fox` runs it with `docker run --rm` for one call, as root in
+  the container to read a root-only PIN file, with every source
+  `--mount`ed and the PIN file read-only;
+- the settings are the vault's (`--hsm-dir`, `--hsm-lib` inside it,
+  `--token`, `--pin-file`) and `--key`, plus `--hsm-env-file` for what the
+  HSM client needs. The PIN file, the directory and the env file are
+  refused inside the state directory: it is locked when the unlock needs
+  them. So the vault's own software token, which lives there, cannot be
+  this key; an HSM, or a token kept elsewhere, can;
+- the unlock finds or builds the vault image at each start;
+  `FOX_VAULT_IMAGE_CONTEXT`, which names the checkout to build it from, was
+  read without its prefix and never worked (the suites run from the
+  repository, where the fallback finds it). Fixed;
+- the boot file's format is `encryption-boot/1` and the key check's label
+  names no product: both are stored, in effect.
 
 **What changed in this document because of Gate 0:**
 - the upgrade lot moves inside the root on encrypted installs (section 4,

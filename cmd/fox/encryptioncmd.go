@@ -22,6 +22,7 @@ import (
 //
 //	fox encryption setup --provider vault-transit --vault-addr <url> --key <name> [--mount m] [--namespace n] [--token-file f | --token-env V] [--ca-file f] [--yes]
 //	fox encryption setup --provider aws-kms --key <arn> [--region r] [--endpoint url] [--profile p] [--context k=v] [--yes]
+//	fox encryption setup --provider pkcs11 --hsm-dir <dir> --hsm-lib <lib> --token <label> --pin-file <f> --key <label> [--hsm-env-file f] [--key-id id] [--yes]
 //	fox encryption setup --provider command --wrap "<cmd>" --unwrap "<cmd>" [--key-id id] [--yes]
 //	fox encryption migrate --provider … [--yes]   an install that has data
 //	fox encryption migrate --finalize [--yes]     remove the plain copies it kept
@@ -61,6 +62,9 @@ func encryptionUsage() {
   %[1]s encryption setup --provider vault-transit --vault-addr <url> --key <name> [--mount <m>] [--namespace <n>]
                           [--token-file <f> | --token-env <VAR>] [--ca-file <f>] [--yes]
   %[1]s encryption setup --provider aws-kms --key <arn> [--region <r>] [--endpoint <url>] [--profile <p>] [--context k=v,…] [--yes]
+  %[1]s encryption setup --provider pkcs11 --hsm-dir <dir> --hsm-lib <lib in dir> --token <label> --pin-file <f> --key <label>
+                          [--hsm-env-file <f>] [--key-id <id>] [--yes]
+                          (the HSM the vault uses; the PIN file and the directory outside the state directory)
   %[1]s encryption setup --provider command --wrap "<cmd>" --unwrap "<cmd>" [--key-id <id>] [--yes]
   %[1]s encryption migrate --provider <as for setup> … [--yes]
   %[1]s encryption migrate --finalize [--yes]
@@ -81,6 +85,8 @@ var providerFlags = map[string]map[string]string{
 		"--token-file": "token_file", "--token-env": "token_env", "--ca-file": "ca_file"},
 	"aws-kms": {"--key": "key", "--region": "region", "--endpoint": "endpoint", "--profile": "profile", "--context": "context"},
 	"command": {"--wrap": "wrap", "--unwrap": "unwrap", "--key-id": "key_id"},
+	"pkcs11": {"--hsm-dir": "hsm_dir", "--hsm-lib": "hsm_lib", "--hsm-env-file": "hsm_env_file", "--token": "token",
+		"--pin-file": "pin_file", "--key": "key", "--key-id": "key_id"},
 }
 
 // providerSettings reads a provider's flags. A flag that belongs to no

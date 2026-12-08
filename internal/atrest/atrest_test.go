@@ -147,11 +147,11 @@ func TestBootFile(t *testing.T) {
 		t.Fatalf("left behind: %v", ents)
 	}
 
-	os.WriteFile(path, []byte(`{"format":"fox-encryption-boot/9","provider":"x","wrapped_key":"a","key_check":"b"}`), 0o600)
-	if _, err := ReadBoot(path); err == nil || !strings.Contains(err.Error(), "fox-encryption-boot/9") {
+	os.WriteFile(path, []byte(`{"format":"encryption-boot/9","provider":"x","wrapped_key":"a","key_check":"b"}`), 0o600)
+	if _, err := ReadBoot(path); err == nil || !strings.Contains(err.Error(), "encryption-boot/9") {
 		t.Fatalf("another format: %v", err)
 	}
-	os.WriteFile(path, []byte(`{"format":"fox-encryption-boot/1","provider":"x"}`), 0o600)
+	os.WriteFile(path, []byte(`{"format":"encryption-boot/1","provider":"x"}`), 0o600)
 	if _, err := ReadBoot(path); err == nil {
 		t.Fatal("a boot file with no wrapped key was read")
 	}
@@ -173,7 +173,7 @@ func TestBootPath(t *testing.T) {
 }
 
 func TestNewRefusesUnknown(t *testing.T) {
-	if _, err := New("gcp-kms", nil); err == nil || !strings.Contains(err.Error(), "aws-kms, command, vault-transit") {
+	if _, err := New("gcp-kms", nil); err == nil || !strings.Contains(err.Error(), "aws-kms, command, pkcs11, vault-transit") {
 		t.Fatalf("unknown provider: %v", err)
 	}
 	if _, err := New("vault-transit", map[string]string{"addr": "https://v", "key": "k", "tokne_file": "/x"}); err == nil || !strings.Contains(err.Error(), "tokne_file") {

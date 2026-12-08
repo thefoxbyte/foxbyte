@@ -50,8 +50,9 @@ const (
 	// dev.dbengine.image-revision label numbers it.
 	// 2 lists the access log (13.2); 3 deletes a migration's orphaned keys
 	// only when nobody else was handed them (13.3); 4 updates values, rotates
-	// the index key, and dates each key (13.4).
-	VaultImageRevision = 4
+	// the index key, and dates each key (13.4); 5 has keywrap, which wraps
+	// the data key of encryption at rest with the customer's HSM (B3).
+	VaultImageRevision = 5
 
 	// vaultSoftLib is FoxByte's own software token, inside the image.
 	vaultSoftLib = "/usr/lib/softhsm/libsofthsm2.so"
@@ -378,7 +379,7 @@ func ensureVaultImage() (string, error) {
 	if override {
 		return "", fmt.Errorf("the vault image %s (FOX_VAULT_IMAGE) is not on this machine and could not be pulled", img)
 	}
-	repo := findVaultRepo(envOr("VAULT_IMAGE_CONTEXT", ""))
+	repo := vaultImageSource()
 	if repo == "" {
 		return "", fmt.Errorf("the vault image %s could not be pulled, and no source to build it from was found (set %s to a checkout)",
 			img, brand.EnvName("VAULT_IMAGE_CONTEXT"))
@@ -396,6 +397,15 @@ func ensureVaultImage() (string, error) {
 		return "", fmt.Errorf("building the vault image: %w", err)
 	}
 	return img, nil
+}
+
+// vaultImageSource is the checkout to build the vault image from:
+// FOX_VAULT_IMAGE_CONTEXT, else one found above the working directory. The
+// variable was read without its prefix until B3, so only the second worked:
+// the suites run from the repository. The pkcs11 key provider builds the
+// image at `fox start`, from wherever that runs.
+func vaultImageSource() string {
+	return findVaultRepo(envOr(brand.EnvName("VAULT_IMAGE_CONTEXT"), ""))
 }
 
 func findVaultRepo(explicit string) string {

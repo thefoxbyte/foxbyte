@@ -4847,8 +4847,8 @@ read -r W1 W2 W3 W4 <<<"$(head -4 "$VNUMS" | tr '\n' ' ')"
 WNUMS="$W1|$W2|$W3|$W4"
 H='Content-Type: application/json'
 
-assert_eq "the vault service is image revision 4, the one this fox needs" \
-  "$(sudo docker inspect -f '{{index .Config.Labels "dev.dbengine.image-revision"}}' fox-vault)" "4"
+assert_eq "the vault service is image revision 5, the one this fox needs" \
+  "$(sudo docker inspect -f '{{index .Config.Labels "dev.dbengine.image-revision"}}' fox-vault)" "5"
 RW1="$($S vault tokenise --kind aadhaar "$W1" 2>&1 | awk '{print $1}')"
 RW2="$($S vault tokenise --kind aadhaar "$W2" 2>&1 | awk '{print $1}')"
 sed -n '5,10004p' "$VNUMS" | $S vault tokenise --kind aadhaar - >/dev/null 2>&1

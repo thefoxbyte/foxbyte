@@ -37,7 +37,7 @@ import (
 const KeySize = 32
 
 // BootFormat names the boot file's layout.
-const BootFormat = "fox-encryption-boot/1"
+const BootFormat = "encryption-boot/1"
 
 // defaultBootPath is outside everything encrypted, because the state
 // directory is itself encrypted. Like other names stored on disk (dbpool,
@@ -106,7 +106,7 @@ func Wipe(b []byte) {
 // recognise it.
 func KeyCheck(key []byte) string {
 	m := hmac.New(sha256.New, key)
-	m.Write([]byte("fox encryption at rest: key check"))
+	m.Write([]byte("encryption at rest: key check"))
 	return hex.EncodeToString(m.Sum(nil))[:16]
 }
 

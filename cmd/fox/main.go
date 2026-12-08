@@ -120,7 +120,7 @@ Stack:
   mask lookups [--branch b] [--limit n] [--json]
                        Who looked a person up, when, by which column, how many found: never the value
   mask branches [--json] The masked branches: how far each one's making got, and what it found
-  encryption setup --provider vault-transit|aws-kms|command … [--yes]
+  encryption setup --provider vault-transit|aws-kms|pkcs11|command … [--yes]
                        Encrypt the databases, audit log, object store and state with your own key (Enterprise; a new install)
   encryption migrate --provider … [--yes]   Encrypt an install that has data (plain copies kept)
   encryption migrate --finalize|--rollback [--yes]   Remove the plain copies, or go back to them

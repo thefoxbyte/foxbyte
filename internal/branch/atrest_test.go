@@ -8,6 +8,9 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/thefoxbyte/foxbyte/internal/atrest"
+	"github.com/thefoxbyte/foxbyte/internal/brand"
 )
 
 // withAtRest points the boot file and the state directory at a temporary
@@ -198,5 +201,37 @@ func TestWarnWrittenWhileLocked(t *testing.T) {
 	n, _ := r.Read(buf)
 	if got := string(buf[:n]); !strings.Contains(got, "wrote vault into") || !strings.Contains(got, "zfs unmount dbpool/state") {
 		t.Fatalf("warning: %q", got)
+	}
+}
+
+// The pkcs11 provider's container: --mount for every source, the PIN
+// read-only, never on the command line.
+func TestHSMKeywrapArgs(t *testing.T) {
+	c := atrest.HSMCall{HSMDir: "/opt/luna", PINFile: "/etc/dbengine/hsm-pin", EnvFile: "/etc/dbengine/hsm.env",
+		Args: []string{"unwrap", "--pin-file", atrest.HSMPINPath}}
+	got := strings.Join(hsmKeywrapArgs(c, "img:5"), " ")
+	want := "run --rm -i --user 0:0 --mount type=bind,source=/opt/luna,target=/opt/hsm " +
+		"--mount type=bind,source=/etc/dbengine/hsm-pin,target=/run/keywrap/pin,readonly --env-file /etc/dbengine/hsm.env " +
+		"img:5 keywrap unwrap --pin-file /run/keywrap/pin"
+	if got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+	c.EnvFile = ""
+	if strings.Contains(strings.Join(hsmKeywrapArgs(c, "img:5"), " "), "--env-file") {
+		t.Fatal("an env file that was not given")
+	}
+}
+
+// FOX_VAULT_IMAGE_CONTEXT names the checkout the vault image is built from,
+// whatever the working directory.
+func TestVaultImageSourceFromTheEnvironment(t *testing.T) {
+	repo := t.TempDir()
+	os.MkdirAll(filepath.Join(repo, "enterprise", "vault", "image"), 0o755)
+	os.WriteFile(filepath.Join(repo, "enterprise", "vault", "image", "Dockerfile"), []byte("FROM x\n"), 0o644)
+	os.WriteFile(filepath.Join(repo, "go.mod"), []byte("module x\n"), 0o644)
+	t.Chdir(t.TempDir())
+	t.Setenv(brand.EnvName("VAULT_IMAGE_CONTEXT"), repo)
+	if got := vaultImageSource(); got != repo {
+		t.Fatalf("source %q, want %q", got, repo)
 	}
 }
