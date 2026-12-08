@@ -77,6 +77,12 @@ type Boot struct {
 	// datasets, "volume:<name>" and "dir:<path>".
 	Plain    []string   `json:"plain_copies,omitempty"`
 	Migrated *time.Time `json:"migrated_at,omitempty"`
+	// RecoveryAt is when `fox encryption recovery export` last sealed the
+	// data key under a passphrase, and RecoveryKeyCheck the key check of the
+	// key it sealed: after a rotation the two differ, and that copy no
+	// longer opens anything.
+	RecoveryAt       *time.Time `json:"recovery_exported_at,omitempty"`
+	RecoveryKeyCheck string     `json:"recovery_key_check,omitempty"`
 }
 
 // ErrNoBoot is the boot file not being there: the install has not set up

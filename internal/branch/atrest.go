@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/thefoxbyte/foxbyte/internal/atrest"
 	"github.com/thefoxbyte/foxbyte/internal/auth"
@@ -285,6 +286,7 @@ func UnlockAtRest() error {
 		auditAtRest(auth.EvEncryptionUnlock, "fox start", fmt.Sprintf("unlocked %s with %s, key %s",
 			strings.Join(locked, ", "), b.Provider, b.KeyID))
 	}
+	flushPendingAtRestAudit()
 	startRefusedAtBoot()
 	return nil
 }
@@ -345,6 +347,16 @@ func refusedAtBoot(insp string) []string {
 }
 
 func auditAtRest(kind, actor, detail string) {
+	if AtRestOn() && AtRestLocked() {
+		// The security log is in the locked state directory: the entry
+		// waits beside the boot file, and the next unlock writes it.
+		if err := queueAtRestAudit(pendingAtRestAudit{Kind: kind, Actor: actor, At: time.Now().UTC(), Detail: detail}); err != nil {
+			fmt.Fprintf(os.Stderr, "note: %s (not in the security log: %v)\n", detail, err)
+			return
+		}
+		fmt.Fprintln(os.Stderr, "note: the security log is locked with the data; this is written to it at the next unlock")
+		return
+	}
 	s, err := auth.OpenFromEnv()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "note: %s (not in the security log: %v)\n", detail, err)
@@ -352,6 +364,72 @@ func auditAtRest(kind, actor, detail string) {
 	}
 	defer s.Close()
 	s.Audit(kind, actor, "", "", detail)
+}
+
+// pendingAtRestAudit is a security-log entry made while the install was
+// locked (a recovery copy imported, say), kept beside the boot file until
+// the next unlock writes it.
+type pendingAtRestAudit struct {
+	Kind   string    `json:"kind"`
+	Actor  string    `json:"actor"`
+	At     time.Time `json:"at"`
+	Detail string    `json:"detail"`
+}
+
+func atRestPendingAuditPath() string { return atRestBootPath() + ".log-pending" }
+
+func queueAtRestAudit(e pendingAtRestAudit) error {
+	line, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	const script = `set -e; umask 077; cat >> "$1"`
+	return runInput(append(line, '\n'), "sh", "-c", script, "sh", atRestPendingAuditPath())
+}
+
+// parsePendingAtRestAudit reads the queued entries; a line it cannot read
+// is kept as text, so nothing queued is dropped unseen.
+func parsePendingAtRestAudit(data string) []pendingAtRestAudit {
+	var out []pendingAtRestAudit
+	for _, ln := range strings.Split(data, "\n") {
+		if strings.TrimSpace(ln) == "" {
+			continue
+		}
+		var e pendingAtRestAudit
+		if json.Unmarshal([]byte(ln), &e) != nil || e.Kind == "" {
+			e = pendingAtRestAudit{Kind: auth.EvEncryptionUnlock, Actor: "fox start", Detail: "an unreadable entry queued while locked: " + ln}
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+// flushPendingAtRestAudit writes what was queued while locked into the
+// security log, then removes the queue.
+func flushPendingAtRestAudit() {
+	path := atRestPendingAuditPath()
+	if _, err := os.Stat(path); err != nil {
+		return
+	}
+	data, err := capture("cat", path)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "warning: reading %s: %v\n", path, err)
+		return
+	}
+	s, err := auth.OpenFromEnv()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "warning: %s waits for the security log: %v\n", path, err)
+		return
+	}
+	defer s.Close()
+	for _, e := range parsePendingAtRestAudit(data) {
+		when := ""
+		if !e.At.IsZero() {
+			when = " (at " + e.At.Format(time.RFC3339) + ", while locked)"
+		}
+		s.Audit(e.Kind, e.Actor, "", "", e.Detail+when)
+	}
+	quiet("rm", "-f", path)
 }
 
 // ---------------------------------------------------------------- setup

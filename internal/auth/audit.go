@@ -367,6 +367,9 @@ const (
 	EvEncryptionUnlock  = "encryption.unlock"
 	EvEncryptionMigrate = "encryption.migrate"
 	EvEncryptionRotate  = "encryption.rotate"
+	// EvEncryptionRecovery is a recovery copy of the data key exported, or
+	// imported to wrap the key again after its provider was lost.
+	EvEncryptionRecovery = "encryption.recovery"
 )
 
 // LicenseKindPrefix is what every licence event kind starts with. The licence

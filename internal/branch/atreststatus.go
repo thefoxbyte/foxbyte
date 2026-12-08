@@ -36,24 +36,31 @@ type AtRestDataset struct {
 
 // AtRestStatus is encryption at rest on this install.
 type AtRestStatus struct {
-	On         bool            `json:"on"`
-	Storage    string          `json:"storage"`
-	Locked     bool            `json:"locked"`
-	BootFile   string          `json:"bootFile,omitempty"`
-	Provider   string          `json:"provider,omitempty"`
-	Describe   string          `json:"describe,omitempty"`
-	KeyID      string          `json:"keyId,omitempty"`
-	Created    *time.Time      `json:"createdAt,omitempty"`
-	Rotated    *time.Time      `json:"rotatedAt,omitempty"`
-	Migrated   *time.Time      `json:"migratedAt,omitempty"`
-	LastUnlock *time.Time      `json:"lastUnlock,omitempty"`
-	Roots      []string        `json:"roots,omitempty"`
-	Plain      []string        `json:"plainCopies,omitempty"`
-	Datasets   []AtRestDataset `json:"datasets,omitempty"`
-	Problems   []string        `json:"problems,omitempty"`
-	Notes      []string        `json:"notes,omitempty"`
-	Limit      string          `json:"limit"`
-	ZFSLimit   string          `json:"zfsLimit,omitempty"`
+	On         bool       `json:"on"`
+	Storage    string     `json:"storage"`
+	Locked     bool       `json:"locked"`
+	BootFile   string     `json:"bootFile,omitempty"`
+	Provider   string     `json:"provider,omitempty"`
+	Describe   string     `json:"describe,omitempty"`
+	KeyID      string     `json:"keyId,omitempty"`
+	Created    *time.Time `json:"createdAt,omitempty"`
+	Rotated    *time.Time `json:"rotatedAt,omitempty"`
+	Migrated   *time.Time `json:"migratedAt,omitempty"`
+	LastUnlock *time.Time `json:"lastUnlock,omitempty"`
+	// RecoveryAt is the last `fox encryption recovery export`, and
+	// RecoveryCurrent whether that copy opens the key in use now.
+	RecoveryAt      *time.Time `json:"recoveryExportedAt,omitempty"`
+	RecoveryCurrent bool       `json:"recoveryCurrent,omitempty"`
+	// PlainStandby is a machine without encryption at rest that follows an
+	// encrypted primary (`fox node join`): its copy is plain.
+	PlainStandby bool            `json:"plainStandby,omitempty"`
+	Roots        []string        `json:"roots,omitempty"`
+	Plain        []string        `json:"plainCopies,omitempty"`
+	Datasets     []AtRestDataset `json:"datasets,omitempty"`
+	Problems     []string        `json:"problems,omitempty"`
+	Notes        []string        `json:"notes,omitempty"`
+	Limit        string          `json:"limit"`
+	ZFSLimit     string          `json:"zfsLimit,omitempty"`
 }
 
 // OK says whether every dataset in scope is encrypted and unlocked.
@@ -74,6 +81,10 @@ func AtRestStatusNow() AtRestStatus {
 		default:
 			s.Notes = append(s.Notes, fmt.Sprintf("not set up: `%s encryption setup` on a new install, `%s encryption migrate` on one with data (Enterprise)", brand.CLI, brand.CLI))
 		}
+		if j, ok := CurrentJoin(); ok && j.PrimaryEncrypted {
+			s.PlainStandby = true
+			s.Notes = append(s.Notes, plainStandbyNote(j))
+		}
 		return s
 	}
 	s.On, s.BootFile, s.ZFSLimit = true, atRestBootPath(), AtRestZFSLimit
@@ -83,6 +94,7 @@ func AtRestStatusNow() AtRestStatus {
 		return s
 	}
 	s.Provider, s.KeyID, s.Created, s.Rotated, s.Migrated, s.Plain = b.Provider, b.KeyID, &b.Created, b.Rotated, b.Migrated, b.Plain
+	s.RecoveryAt, s.RecoveryCurrent = b.RecoveryAt, b.RecoveryAt != nil && b.RecoveryKeyCheck == b.KeyCheck
 	if p, err := atrest.New(b.Provider, b.Settings); err == nil {
 		s.Describe = p.Describe()
 	}
@@ -105,7 +117,24 @@ func AtRestStatusNow() AtRestStatus {
 		s.Notes = append(s.Notes, fmt.Sprintf("the plain copies a migration kept are still on the disk (%s): `%s encryption migrate --finalize` removes them",
 			strings.Join(s.Plain, ", "), brand.CLI))
 	}
+	if s.RecoveryAt != nil && !s.RecoveryCurrent {
+		s.Notes = append(s.Notes, recoveryStaleNote(*s.RecoveryAt))
+	}
+	if e, ok := CurrentExposure(); ok {
+		s.Notes = append(s.Notes, fmt.Sprintf("Postgres is published for a standby at %s (`%s node expose`): that machine's copy is encrypted only if it ran "+
+			"`%s encryption setup` before joining; `%s encryption status` there says", e.Peer, brand.CLI, brand.CLI, brand.CLI))
+	}
 	return s
+}
+
+func recoveryStaleNote(at time.Time) string {
+	return fmt.Sprintf("the recovery copy exported %s is of a key rotated since, and opens nothing now: `%s encryption recovery export` makes one of this key",
+		at.Local().Format(time.DateTime), brand.CLI)
+}
+
+func plainStandbyNote(j Joined) string {
+	return fmt.Sprintf("this machine follows %s:%d, which is encrypted at rest, and its copy of that data is plain: "+
+		"`%s node leave`, `%s encryption setup`, then join again to keep it encrypted", j.Address, j.Port, brand.CLI, brand.CLI)
 }
 
 // parseAtRestDatasets reads `zfs list -H -o name,encryption,encryptionroot,
@@ -195,6 +224,14 @@ func (s AtRestStatus) Render(w io.Writer) {
 	if s.LastUnlock != nil {
 		fmt.Fprintf(w, "  %-12s %s\n", "last unlock", when(s.LastUnlock))
 	}
+	switch {
+	case s.RecoveryAt == nil:
+		fmt.Fprintf(w, "  %-12s none (optional: `%s encryption recovery export`)\n", "recovery", brand.CLI)
+	case s.RecoveryCurrent:
+		fmt.Fprintf(w, "  %-12s exported %s, of this key\n", "recovery", when(s.RecoveryAt))
+	default:
+		fmt.Fprintf(w, "  %-12s exported %s, of an earlier key: opens nothing now\n", "recovery", when(s.RecoveryAt))
+	}
 	fmt.Fprintf(w, "  %-12s %s\n", "boot file", s.BootFile)
 	fmt.Fprintln(w, "\n  DATASET                        ENCRYPTION   ROOT                 KEY          MOUNTED")
 	for _, d := range s.Datasets {
@@ -221,6 +258,8 @@ func (s AtRestStatus) Render(w io.Writer) {
 // say and what to run.
 func AtRestCheckLine(s AtRestStatus) (state int, detail, fix string) {
 	switch {
+	case !s.On && s.PlainStandby:
+		return 1, "not set up on this machine, which follows an encrypted primary: its copy of that data is plain", brand.CLI + " encryption status"
 	case !s.On:
 		return 0, "not set up (" + strings.Join(s.Notes, "; ") + ")", ""
 	case len(s.Problems) > 0:
@@ -228,6 +267,9 @@ func AtRestCheckLine(s AtRestStatus) (state int, detail, fix string) {
 	case len(s.Plain) > 0:
 		return 1, fmt.Sprintf("encrypted with %s, key %s; the plain copies a migration kept are still on the disk", s.Provider, s.KeyID),
 			brand.CLI + " encryption migrate --finalize"
+	case s.RecoveryAt != nil && !s.RecoveryCurrent:
+		return 1, fmt.Sprintf("encrypted with %s, key %s; the recovery copy exported %s is of an earlier key and opens nothing now",
+			s.Provider, s.KeyID, s.RecoveryAt.Local().Format(time.DateTime)), brand.CLI + " encryption recovery export"
 	}
 	n := 0
 	for _, d := range s.Datasets {

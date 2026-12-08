@@ -21,7 +21,8 @@ export default function EncryptionAtRest() {
 
   const problems = st?.problems ?? []
   const plain = st?.plainCopies ?? []
-  const badge = !st ? '' : !st.on ? 'off' : problems.length ? 'problem' : plain.length ? 'plain copies kept' : 'on'
+  const badge = !st ? '' : !st.on ? (st.plainStandby ? 'plain copy of an encrypted primary' : 'off')
+    : problems.length ? 'problem' : plain.length ? 'plain copies kept' : 'on'
   return (
     <section className="panel" style={{ marginTop: 18 }} data-testid="encryption-at-rest" aria-label="Encryption at rest">
       <h2 style={{ marginTop: 0 }}>
@@ -43,6 +44,11 @@ export default function EncryptionAtRest() {
               <tr><th>Rotated</th><td>{when(st.rotatedAt)}</td></tr>
               {st.migratedAt && <tr><th>Migrated</th><td>{when(st.migratedAt)}</td></tr>}
               <tr><th>Last unlock</th><td>{st.lastUnlock ? when(st.lastUnlock) : 'not in the security log'}</td></tr>
+              <tr><th>Recovery copy</th><td data-testid="encryption-recovery">{
+                !st.recoveryExportedAt ? <span className="muted">none (optional: <code>fox encryption recovery export</code>)</span>
+                  : st.recoveryCurrent ? <>exported {when(st.recoveryExportedAt)}, of this key</>
+                    : <span style={{ color: 'var(--amber)' }}>exported {when(st.recoveryExportedAt)}, of an earlier key: opens nothing now</span>
+              }</td></tr>
               <tr><th>Boot file</th><td><code>{st.bootFile}</code></td></tr>
             </tbody>
           </table>
@@ -70,7 +76,7 @@ export default function EncryptionAtRest() {
       {st && (
         <p className="muted" style={{ fontSize: 13, marginBottom: 0 }}>
           {st.limit}{st.zfsLimit && <> {st.zfsLimit}</>} Setting it up, moving an install with data and rotating the key are
-          done on the machine: <code>fox encryption setup</code>, <code>migrate</code>, <code>rotate</code> and <code>status</code>.
+          done on the machine: <code>fox encryption setup</code>, <code>migrate</code>, <code>rotate</code>, <code>recovery</code> and <code>status</code>.
         </p>
       )}
     </section>

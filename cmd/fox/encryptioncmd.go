@@ -30,8 +30,11 @@ import (
 //	fox encryption rotate [--wrap-only] [--provider … ] [--yes]
 //	fox encryption status [--json]
 //	fox encryption unlock     unlock without starting anything
+//	fox encryption recovery export --out FILE [--force]           (passphrase on stdin)
+//	fox encryption recovery import FILE --provider … [--yes]      (passphrase on stdin)
 //
-// Setting up is Enterprise; unlocking never asks for a licence.
+// Setting up is Enterprise; unlocking, and importing a recovery copy, never
+// ask for a licence.
 func encryptionCmd(args []string) {
 	if len(args) == 0 {
 		encryptionUsage()
@@ -45,6 +48,8 @@ func encryptionCmd(args []string) {
 		encryptionRotate(args[1:])
 	case "status":
 		encryptionStatus(args[1:])
+	case "recovery":
+		encryptionRecovery(args[1:])
 	case "unlock":
 		must(branch.UnlockAtRest())
 		if !branch.AtRestOn() {
@@ -75,6 +80,11 @@ func encryptionUsage() {
                                                   or another key or provider)
   %[1]s encryption status [--json]
   %[1]s encryption unlock
+  %[1]s encryption recovery export --out <file> [--force]
+                                                  the data key sealed under a passphrase (stdin), kept off this
+                                                  machine: optional, for a provider that is lost
+  %[1]s encryption recovery import <file> --provider <as for setup> … [--yes]
+                                                  open it (passphrase on stdin) and wrap the key with that provider
 `, brand.CLI)
 	os.Exit(2)
 }
@@ -391,5 +401,79 @@ func encryptionStatus(args []string) {
 	}
 	if st.On && !st.OK() {
 		os.Exit(1)
+	}
+}
+
+// encryptionRecovery is the optional recovery copy of the data key (B3,
+// decided 8 December 2026): exported sealed under a passphrase, imported to
+// wrap the key again with a provider that works.
+func encryptionRecovery(args []string) {
+	if len(args) == 0 {
+		encryptionUsage()
+	}
+	switch args[0] {
+	case "export":
+		requireFeature(edition.Encryption)
+		out := optValue(args[1:], "--out")
+		if out == "" {
+			encryptionUsage()
+		}
+		for i := 1; i < len(args); i++ {
+			switch args[i] {
+			case "--out":
+				i++
+			case "--force":
+			default:
+				fmt.Fprintf(os.Stderr, "error: unexpected %q\n", args[i])
+				encryptionUsage()
+			}
+		}
+		if branch.AtRestCovers(out) {
+			die(fmt.Errorf("%s is inside this install's encrypted data, which is what the copy has to open: keep it off this machine", out))
+		}
+		if _, err := os.Stat(out); err == nil && !hasFlag(args, "--force") {
+			die(fmt.Errorf("%s exists: --force writes over it", out))
+		}
+		fmt.Fprintln(os.Stderr, "The recovery copy opens this install's data with the passphrase alone, whatever happens to the key provider.")
+		fmt.Fprintln(os.Stderr, "Without one, revoking the key at the provider is final; with one, it is not.")
+		pass := readPassphrase("passphrase for the recovery copy (at least 12 characters): ", true)
+		sealed, b, err := branch.ExportAtRestRecovery(pass, cliActor())
+		must(err)
+		must(os.WriteFile(out, sealed, 0o600))
+		fmt.Printf("The data key is sealed in %s (key check %s).\n", out, b.KeyCheck)
+		fmt.Println("Keep that file, and its passphrase apart from it, somewhere that is neither this machine nor its backups.")
+		fmt.Printf("A full `%s encryption rotate` makes a new data key: export again after one.\n", brand.CLI)
+	case "import":
+		if len(args) < 2 || strings.HasPrefix(args[1], "-") {
+			encryptionUsage()
+		}
+		data, err := os.ReadFile(args[1])
+		must(err)
+		name, settings, err := providerSettings(args[2:])
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+			encryptionUsage()
+		}
+		p, err := atrest.New(name, settings)
+		must(err)
+		fmt.Printf("Checking %s: wrapping a test key and unwrapping it…\n", p.Describe())
+		id, err := atrest.SelfTest(context.Background(), p)
+		must(err)
+		fmt.Printf("  ok, key %s\n\n", id)
+		fmt.Println("Importing will open the recovery copy, check its key against the boot file and ZFS, wrap it with")
+		fmt.Printf("%s, and replace the boot file %s. The data is not touched.\n", p.Describe(), atrest.BootPath())
+		if !hasFlag(args, "--yes") {
+			fmt.Println("\nNothing was changed. Run it again with --yes to import.")
+			return
+		}
+		pass := readPassphrase("passphrase: ", false)
+		b, err := branch.ImportAtRestRecovery(data, pass, p, cliActor())
+		must(err)
+		fmt.Printf("\nThe data key is wrapped with %s, key %s.\n", b.Provider, b.KeyID)
+		if branch.AtRestLocked() {
+			fmt.Printf("`%s start` unlocks the install with it.\n", brand.CLI)
+		}
+	default:
+		encryptionUsage()
 	}
 }

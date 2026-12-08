@@ -501,6 +501,34 @@ integration-pg-upgrade-encrypted`: 84 passed):
   upgrades and finalizes, checking the lot's encryption root, `encryption
   status`, `fox check`, and that every dataset is still encrypted.
 
+**What the build changed (open questions 2 and 3, decided 8 December
+2026),** each seen on fox-test:
+- **a recovery copy, offered and never required:** `fox encryption recovery
+  export --out FILE` seals the data key under a passphrase (scrypt, then
+  AES-256-GCM, format `encryption-recovery/1`), refused inside the
+  encrypted data it has to open; `fox encryption recovery import FILE
+  --provider …` opens it, checks the key against the boot file's key check
+  and asks ZFS without loading it (`zfs load-key -n`), then wraps it with
+  the new provider. With no boot file (a machine rebuilt around its data
+  disk) the roots are found on the pool. The import never asks for a
+  licence. The boot file records the last export; after a full rotation,
+  `status`, `fox check` (warn) and the console say that copy opens nothing
+  now. On fox-test: exported; the provider's key deleted and a reboot left
+  the data locked; the copy imported with a new key and `fox start`
+  unlocked with the data intact; after a rotation the old copy was refused;
+  with the boot file removed too, the old copy was refused by ZFS and the
+  current one found all four roots;
+- **entries made while locked:** the security log is in the locked state
+  directory, so an import made then was not recorded. Such entries now wait
+  in `<boot file>.log-pending` and the next unlock writes them (seen on
+  fox-test); `fox uninstall` removes that file with the boot file;
+- **a second machine is warned, not refused:** the join token says whether
+  the primary is encrypted. A plain machine joining an encrypted primary
+  is told its copy will be plain. Afterwards `fox encryption status`, `fox
+  check` (warn) and the console say so. An encrypted primary that publishes
+  Postgres for a standby notes that the standby's copy is encrypted only
+  if it was set up first.
+
 **What changed in this document because of Gate 0:**
 - the upgrade lot moves inside the root on encrypted installs (section 4,
   "What is encrypted");
@@ -551,7 +579,8 @@ integration-pg-upgrade-encrypted`: 84 passed):
 
 1. **Which providers in the first PR?** Proposed: `vault-transit`,
    `aws-kms` and `command`, which covers the rest, then `pkcs11`.
-2. **A recovery copy of the data key?** If the KMS is lost, the data is
+2. **A recovery copy of the data key?** *Decided 8 December 2026: offered,
+   optional; built (section 5).* If the KMS is lost, the data is
    lost. Proposed:
    - `fox encryption recovery export` seals the data key under a
      passphrase (scrypt, AES-256-GCM, as `fox vault token export` does);
@@ -559,6 +588,7 @@ integration-pg-upgrade-encrypted`: 84 passed):
    - the security log records each export.
    
    A customer who wants revocation to be final simply never exports one.
-3. **Should joining a second machine require it to be encrypted too?**
+3. **Should joining a second machine require it to be encrypted too?** *Decided 8
+   December 2026: warned, not refused; built (section 5).*
 4. **The Gate 0 results** changed sections 4, 5 and 6; section 5 says what
    changed and why.

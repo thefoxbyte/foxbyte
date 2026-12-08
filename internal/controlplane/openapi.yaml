@@ -3291,6 +3291,9 @@ paths:
                   rotatedAt: { type: string, format: date-time }
                   migratedAt: { type: string, format: date-time }
                   lastUnlock: { type: string, format: date-time }
+                  recoveryExportedAt: { type: string, format: date-time, description: "The last `fox encryption recovery export` (optional)" }
+                  recoveryCurrent: { type: boolean, description: "Whether that recovery copy opens the key in use now" }
+                  plainStandby: { type: boolean, description: "This machine is not encrypted and follows an encrypted primary" }
                   roots: { type: array, items: { type: string } }
                   plainCopies: { type: array, items: { type: string } }
                   datasets:

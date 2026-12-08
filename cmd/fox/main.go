@@ -127,6 +127,8 @@ Stack:
   encryption rotate [--wrap-only] [--yes]   A new data key (seconds), or the same one wrapped again
   encryption status [--json]   Encryption at rest: provider, key, every dataset, what is wrong
   encryption unlock    Unlock an encrypted install without starting it (fox start unlocks first)
+  encryption recovery export --out FILE | import FILE --provider … [--yes]
+                       Optional: the data key sealed under a passphrase, for a key provider that is lost
   vault [status] [--json] | kinds [--json]
                        The vault for sensitive values, Aadhaar first: its HSM, kinds, keys, records and log (Enterprise)
   vault setup [--yes] [--hsm-dir d --hsm-lib l --token t --pin-file f [--hsm-env N=V]]

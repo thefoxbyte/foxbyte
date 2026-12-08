@@ -65,7 +65,7 @@ func uninstallSteps(o UninstallOptions) []removal {
 			// cannot be unlocked without it.
 			sh("the encryption at rest boot file ("+atrest.BootPath()+")",
 				`sudo test -e '`+atrest.BootPath()+`' || sudo test -e '`+atrest.BootPath()+`.rotating'`,
-				`sudo rm -f '`+atrest.BootPath()+`' '`+atrest.BootPath()+`.rotating'`, true),
+				`sudo rm -f '`+atrest.BootPath()+`' '`+atrest.BootPath()+`.rotating' '`+atrest.BootPath()+`.log-pending'`, true),
 			sh("the vault's database (every value in the vault, encrypted)",
 				`[ -n "$(sudo docker volume ls -q --filter name=^`+branch.VaultDBVolume+`$)" ]`,
 				`sudo docker volume rm -f `+branch.VaultDBVolume+` 2>/dev/null || true`, true),

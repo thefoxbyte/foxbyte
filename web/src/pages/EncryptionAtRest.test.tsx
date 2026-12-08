@@ -53,6 +53,28 @@ describe('Encryption at rest panel', () => {
     expect(screen.getByText('the plain copies a migration kept are still on the disk')).toBeTruthy()
   })
 
+  it('shows the recovery copy: none, of this key, or of an earlier one', async () => {
+    vi.mocked(getEncryption).mockResolvedValue(on)
+    render(<EncryptionAtRest />)
+    expect((await screen.findByTestId('encryption-recovery')).textContent).toContain('none (optional: fox encryption recovery export)')
+    cleanup()
+    vi.mocked(getEncryption).mockResolvedValue({ ...on, recoveryExportedAt: '2026-12-08T12:00:00Z', recoveryCurrent: true })
+    render(<EncryptionAtRest />)
+    expect((await screen.findByTestId('encryption-recovery')).textContent).toMatch(/^exported .*, of this key$/)
+    cleanup()
+    vi.mocked(getEncryption).mockResolvedValue({ ...on, recoveryExportedAt: '2026-12-08T12:00:00Z', recoveryCurrent: false })
+    render(<EncryptionAtRest />)
+    expect((await screen.findByTestId('encryption-recovery')).textContent).toContain('of an earlier key: opens nothing now')
+  })
+
+  it('warns on a plain machine that follows an encrypted primary', async () => {
+    vi.mocked(getEncryption).mockResolvedValue({ on: false, storage: 'zfs', locked: false, limit: 'x', plainStandby: true,
+      notes: ['this machine follows 10.0.0.1:5433, which is encrypted at rest, and its copy of that data is plain'] })
+    render(<EncryptionAtRest />)
+    expect((await screen.findByTestId('encryption-state')).textContent).toBe('plain copy of an encrypted primary')
+    expect(screen.getByText(/its copy of that data is plain/)).toBeTruthy()
+  })
+
   it('says how to set it up when it is off, and shows an error', async () => {
     vi.mocked(getEncryption).mockResolvedValue({ on: false, storage: 'zfs', locked: false, limit: 'x', notes: ['not set up: `fox encryption setup`'] })
     render(<EncryptionAtRest />)

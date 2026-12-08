@@ -77,6 +77,9 @@ func RotateAtRest(p atrest.Provider, actor string, wrapOnly bool) (atrest.Boot, 
 	now := time.Now().UTC().Truncate(time.Second)
 	keep := func(nb atrest.Boot) atrest.Boot {
 		nb.Created, nb.Roots, nb.Plain, nb.Migrated, nb.Rotated = old.Created, old.Roots, old.Plain, old.Migrated, &now
+		// The record of the last recovery copy stays: its key check says
+		// whether that copy still opens the new key.
+		nb.RecoveryAt, nb.RecoveryKeyCheck = old.RecoveryAt, old.RecoveryKeyCheck
 		return nb
 	}
 	rotating := atRestRotatingPath()

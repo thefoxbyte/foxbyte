@@ -1620,6 +1620,9 @@ export type EncryptionStatus = {
   createdAt?: string; rotatedAt?: string; migratedAt?: string; lastUnlock?: string
   roots?: string[]; plainCopies?: string[]; datasets?: EncryptionDataset[]; problems?: string[]; notes?: string[]
   limit: string; zfsLimit?: string
+  // The optional recovery copy (`fox encryption recovery export`), and a
+  // machine without encryption following an encrypted primary.
+  recoveryExportedAt?: string; recoveryCurrent?: boolean; plainStandby?: boolean
 }
 export const getEncryption = () => req('GET', `${API}/api/encryption`) as Promise<EncryptionStatus>
 // Fixes and profiles (points 3.3, 3.4): admins, Enterprise.

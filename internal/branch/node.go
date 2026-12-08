@@ -438,6 +438,9 @@ func JoinToken() (string, error) {
 		Password: ReplicationRolePassword(),
 		CACert:   ca,
 		Database: pgDatabase,
+		// Whether this primary is encrypted at rest, so a plain machine
+		// joining it is warned that its copy will not be (B3).
+		EncryptedAtRest: AtRestOn(),
 	}
 	b, err := json.Marshal(t)
 	if err != nil {
@@ -456,6 +459,8 @@ type joinPayload struct {
 	Password string `json:"password"`
 	CACert   string `json:"ca"`
 	Database string `json:"database"`
+	// EncryptedAtRest is absent from tokens made before B3: read as false.
+	EncryptedAtRest bool `json:"encrypted_at_rest,omitempty"`
 }
 
 // ParseJoinToken reads one back, and refuses anything it cannot use.
