@@ -68,6 +68,15 @@ type Store struct {
 	// itself, so the hook belongs to whoever opens the store.
 	OnFirstUser func(User)
 
+	// OnLaterUser runs when any other account is created, by any route. The
+	// engine sets it to take away an admin grant main still holds under the
+	// new account's email. Nothing can grant one to an email with no account,
+	// so such a grant is stale: it outlived an account that left this store
+	// without the revoke deletion does, for example when auth.db was removed
+	// or restored from an older copy. Without this, whoever next registers
+	// that email would be an admin from their first request.
+	OnLaterUser func(User)
+
 	// IsAdmin says whether an account is an admin, which is the engine's to
 	// say (a role on main): the second factor's policy asks it (mfa.go).
 	// Nil reads as no admin.
@@ -509,6 +518,8 @@ func (s *Store) createUser(email, password string, proven bool) (User, error) {
 		if s.OnFirstUser != nil {
 			s.OnFirstUser(u)
 		}
+	} else if s.OnLaterUser != nil {
+		s.OnLaterUser(u)
 	}
 	return u, nil
 }

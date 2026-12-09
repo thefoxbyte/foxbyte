@@ -296,6 +296,23 @@ BOB_ID="$(as "$KEY" https://localhost:8080/api/users | python3 -c 'import sys,js
 assert_eq "the admin deletes bob, and his key stops working" \
   "$(code "$KEY" -X DELETE "https://localhost:8080/api/users/$BOB_ID")|$(code "$KB" https://localhost:8080/api/status)" "200|401"
 rm -f "$BCOOKIE"
+# An admin grant lives on main under the account's email. One that outlived its
+# account (auth.db removed or restored from an older copy, so no deletion ran
+# its revoke) must not pass to whoever next registers that email: a stale
+# grant made bob and alice admins in a run that followed other suites.
+$S user delete stale@foxbyte.dev >/dev/null 2>&1
+printf 'password123\n' | $S user create stale@foxbyte.dev >/dev/null 2>&1
+$S admin grant stale@foxbyte.dev >/dev/null 2>&1
+python3 - "$HOME/$BRAND_STATE_DIR/auth.db" <<'PY'
+import sqlite3,sys
+c=sqlite3.connect(sys.argv[1]); c.execute("DELETE FROM users WHERE email='stale@foxbyte.dev'"); c.commit()
+PY
+assert_eq "an account gone from the store without a revoke leaves its grant on main" "$($S admin list --branch main 2>/dev/null | grep -c 'stale@foxbyte.dev')" "1"
+printf 'password123\n' | $S user create stale@foxbyte.dev >/dev/null 2>&1
+KS="$($S apikey create stale@foxbyte.dev it 2>/dev/null | grep -o 'key_[A-Za-z0-9_-]*')"
+assert_eq "…and a new account with that email starts without it, on main or any running branch" \
+  "$($S admin list 2>/dev/null | grep -c 'stale@foxbyte.dev')|$(code "$KS" https://localhost:8080/api/users)" "0|403"
+$S user delete stale@foxbyte.dev >/dev/null 2>&1
 # Audit v2 G28: all of that is in the security log, which is chained and anchored.
 # Deleting an account replaces its email with a pseudonym in every event,
 # including the deletion and the password change (PRIV-4). The events are
