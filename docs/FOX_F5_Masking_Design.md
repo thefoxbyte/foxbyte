@@ -354,7 +354,14 @@ branches.
      the segments from before the masking (the parent's, which the clone came
      with, and the full-page images of pages as they were before) are
      deleted, not renamed for reuse with their old bytes in; then turns
-     recycling back on;
+     recycling back on. *Fixed 8 Dec 2026 (review follow-up F8):* the clone
+     also came with the parent's recycled segments, old files already
+     renamed ahead to be written next, and Postgres writes into such a file
+     as it is: the branch wrote into one, whose unwritten part held real
+     values. The switches now go on until the branch writes in a segment
+     numbered past every file that was in `pg_wal` (any timeline), a new
+     and empty one, and verification checks that none of those files is
+     left and that the branch writes above them;
    - removes the shadow tables and views, which the branch no longer needs.
 4. **Verified:** a scan (point 4) finds none of the marked categories left in
    clear. Only then does the branch open.

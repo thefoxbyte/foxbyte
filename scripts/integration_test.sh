@@ -3920,6 +3920,15 @@ left_mb() { sudo grep -rlaE 'asha\.b@example\.com|98765 43210|234567890124' "$MB
 assert_eq "no file of its tables, statistics or WAL holds a real value; its Blackbox none of main's entries" \
   "$(left_mb base)|$(left_mb pg_wal)|$(pg pg-mb1 "SELECT count(*) FROM bb.schema_ledger WHERE id <= $FORK")|$(pg pg-mb1 "SELECT count(*) FROM bb.schema_ledger WHERE statement LIKE '%asha.b@%'")" "0|0|0|0"
 [ -n "$MBDIR" ] && sudo test -d "$MBDIR/base" -a -d "$MBDIR/pg_wal" || bad "the masked branch's data folder was not found (${MBDIR:-none})"
+# Which files, if any, and where the branch's WAL stands: enough to tell a
+# segment the masking kept from one written since.
+if [ "$(left_mb base)|$(left_mb pg_wal)" != "0|0" ]; then
+  for f in $(sudo grep -rlaE 'asha\.b@example\.com|98765 43210|234567890124' "$MBDIR/base" "$MBDIR/pg_wal" 2>/dev/null); do
+    echo "      $f ($(sudo stat -c '%s bytes, %y' "$f")): $(sudo grep -aobE 'asha\.b@example\.com|98765 43210|234567890124' "$f" | head -4 | tr '\n' ' ')"
+  done
+  echo "      mb1 writes $(pg pg-mb1 "SELECT pg_walfile_name(pg_current_wal_lsn()) || ' at ' || pg_current_wal_lsn()"); its pg_wal:"
+  sudo ls -la --time-style=full-iso "$MBDIR/pg_wal" "$MBDIR/pg_wal/archive_status" | sed 's/^/        /'
+fi
 assert_eq "the masks' machinery is gone and the key never mounted: nothing there can make a mask" \
   "$(pg pg-mb1 "SELECT to_regnamespace('bb_mask') IS NULL, (SELECT count(*) FROM pg_event_trigger WHERE evtname = 'bb_mask_close'), to_regclass('bb.mask_rules') IS NULL")|$(sudo docker inspect -f '{{range .Mounts}}{{.Destination}} {{end}}' pg-mb1 | grep -c '/run/bb-mask')" "t|0|t|0"
 # Made through the API by the masked account itself: it owns it, and reads it.
@@ -7197,6 +7206,7 @@ OUT="$($S vault backup now 2>&1)"
 assert_eq "a base backup of the vault, taken and in the bucket, under main's target's vault/" \
   "$(grep -c "base backup base_[0-9A-F]* is taken and in the bucket" <<<"$OUT")|$($S vault backup status --json | VJ "print(d['backed_up'], d['root'].rsplit('/', 1)[0], d['root'].rsplit('/', 1)[1].isdigit())")|$($S vault backup list --json | VJ "print(len(d['backups']) >= 1)")" \
   "1|True s3://wal-archive/vault True|True"
+grep -q "base backup base_[0-9A-F]* is taken and in the bucket" <<<"$OUT" || tail -n 8 <<<"$OUT" | sed 's/^/      /'
 assert_eq "the vault database holds no bucket key, the uploader is not on the vault's network, which holds only the vault's two" \
   "$(sudo docker inspect -f '{{json .Config.Env}}' fox-vault-db | grep -c 'AWS_\|MC_HOST')|$(grep -c 'AWS_\|MC_HOST' "$VD/walg.env")|$(sudo docker network inspect -f '{{range .Containers}}{{.Name}} {{end}}' fox-vault | tr ' ' '\n' | grep . | sort | tr '\n' ' ')" \
   "0|0|fox-vault fox-vault-db "

@@ -32,7 +32,8 @@ import (
 //     starts the Blackbox afresh (its statements were the source's), rewrites
 //     the masked tables' and the statistics' files, and removes the WAL from
 //     before.
-//  3. It verifies: no WAL segment from before is left, nothing of the old
+//  3. It verifies: no WAL segment from before is left (nor any recycled one
+//     the copy came with, and it writes in a segment made since), nothing of the old
 //     Blackbox, and the personal-data scan finds no masked category in a
 //     column without a rule. Only then is the branch opened.
 //  4. A run that fails, or stops part way, leaves the branch closed and says

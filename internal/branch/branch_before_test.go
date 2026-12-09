@@ -78,6 +78,11 @@ func TestParseBackups(t *testing.T) {
 	if _, err := parseBackups([]byte("[{nope")); err == nil {
 		t.Fatal("broken JSON accepted")
 	}
+	// stderr is read with stdout: a log line can follow the JSON too.
+	after := backupListOut + "\nINFO: 2026/12/09 03:30:00.000000 backup-list finished\n"
+	if bs, err := parseBackups([]byte(after)); err != nil || len(bs) != 4 {
+		t.Fatalf("a log line after the JSON: %d %v", len(bs), err)
+	}
 }
 
 func TestPickBaseBackup(t *testing.T) {

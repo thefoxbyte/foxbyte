@@ -84,20 +84,25 @@ func maskBranch(name string, rec branch.MaskedBranch, say func(string)) (branch.
 	// 4. The WAL from before: the source's segments the copy came with, and
 	// the full-page images of the pages as they were before masking. The
 	// source's replication slots would keep them; with recycling off, each
-	// checkpoint after a switch deletes what it no longer needs.
+	// checkpoint after a switch deletes what it no longer needs. The copy
+	// also came with the source's recycled segments, old files renamed ahead
+	// to be written next: Postgres writes into such a file as it is, so its
+	// unwritten part keeps the source's WAL. The switches go on until the
+	// branch writes in a segment made after all of them, a new, empty file.
 	say("removing the WAL from before the masking")
 	last, err := branch.MaskedBranchSQL(name, beforeWALSQL)
 	if err != nil {
 		return w, fmt.Errorf("reading the WAL position: %w", err)
 	}
 	before := lastLine(last)
-	if _, err := branch.MaskedBranchSQL(name, dropWALSQL); err != nil {
+	top, err := dropWALBefore(name)
+	if err != nil {
 		return w, fmt.Errorf("removing the WAL from before: %w", err)
 	}
 
 	// 5. Verified.
 	say("verifying")
-	p, err := verify(name, rec, before)
+	p, err := verify(name, rec, before, top)
 	if err != nil {
 		return w, err
 	}
@@ -198,38 +203,151 @@ const beforeWALSQL = `SELECT count(pg_drop_replication_slot(slot_name)) FROM pg_
 SELECT pg_walfile_name(pg_current_wal_lsn());
 `
 
-// dropWALSQL: recycling off, three switches and checkpoints, then back.
-const dropWALSQL = `ALTER SYSTEM SET wal_recycle = off;
+// walOffSQL turns recycling off, and keeps no WAL for its own sake: each
+// checkpoint then deletes what it no longer needs. walBackSQL undoes it.
+const walOffSQL = `ALTER SYSTEM SET wal_recycle = off;
 ALTER SYSTEM SET wal_keep_size = 0;
 SELECT pg_reload_conf();
 SELECT pg_sleep(0.5);
-SELECT pg_switch_wal();
-CHECKPOINT;
-SELECT pg_switch_wal();
-CHECKPOINT;
-SELECT pg_switch_wal();
-CHECKPOINT;
-ALTER SYSTEM RESET wal_recycle;
+`
+
+const walBackSQL = `ALTER SYSTEM RESET wal_recycle;
 ALTER SYSTEM RESET wal_keep_size;
 SELECT pg_reload_conf();
 `
+
+// switchWALSQL is n switches, each followed by a checkpoint, whose record
+// gives the next switch something to end.
+func switchWALSQL(n int) string {
+	return strings.Repeat("SELECT pg_switch_wal();\nCHECKPOINT;\n", n)
+}
+
+// A segment is compared by its name without the timeline (the last 16 hex
+// digits, the log and segment numbers, ordered as text): a file the copy
+// came with can be named for the source's timeline.
+//
+// walStateSQL reads the highest segment in pg_wal, the one being written,
+// and the segment size, which says how many segments a log number holds.
+const walStateSQL = `SELECT coalesce((SELECT max(substr(name, 9)) FROM pg_ls_waldir() WHERE name ~ '^[0-9A-F]{24}$'), '')
+  || '|' || substr(pg_walfile_name(pg_current_wal_lsn()), 9)
+  || '|' || (SELECT setting FROM pg_settings WHERE name = 'wal_segment_size');
+`
+
+// minWALSwitches is the switches made even with nothing ahead, as before;
+// maxWALSwitches bounds one round; maxWALRounds bounds the reading again
+// between rounds.
+const (
+	minWALSwitches = 3
+	maxWALSwitches = 4096
+	maxWALRounds   = 8
+)
+
+type walState struct {
+	top, current string
+	segBytes     uint64
+}
+
+func parseWALState(out string) (walState, error) {
+	l := lastLine(out)
+	f := strings.Split(l, "|")
+	if len(f) != 3 || len(f[1]) != 16 || (f[0] != "" && len(f[0]) != 16) {
+		return walState{}, fmt.Errorf("reading the WAL: unexpected %q", l)
+	}
+	n, err := strconv.ParseUint(f[2], 10, 64)
+	if err != nil || n == 0 || n > 1<<32 {
+		return walState{}, fmt.Errorf("reading the WAL: unexpected %q", l)
+	}
+	return walState{top: f[0], current: f[1], segBytes: n}, nil
+}
+
+// segNo is a segment's number from its log and segment parts.
+func (st walState) segNo(name string) (uint64, bool) {
+	log, err1 := strconv.ParseUint(name[:8], 16, 32)
+	seg, err2 := strconv.ParseUint(name[8:], 16, 32)
+	if err1 != nil || err2 != nil {
+		return 0, false
+	}
+	return log*((1<<32)/st.segBytes) + seg, true
+}
+
+// walSQL runs the WAL step's statements on the branch; a test replaces it.
+var walSQL = branch.MaskedBranchSQL
+
+func readWALState(name string) (walState, error) {
+	out, err := walSQL(name, walStateSQL)
+	if err != nil {
+		return walState{}, err
+	}
+	return parseWALState(out)
+}
+
+// walSwitches is how many switches a round makes: one past the highest
+// segment there was, never fewer than minWALSwitches in the first round,
+// never more than maxWALSwitches.
+func walSwitches(st walState, top string, first bool) int {
+	n := 1
+	t, ok1 := st.segNo(top)
+	c, ok2 := st.segNo(st.current)
+	if top != "" && ok1 && ok2 && t >= c {
+		n = int(min(t-c+1, maxWALSwitches))
+	}
+	if first && n < minWALSwitches {
+		n = minWALSwitches
+	}
+	return n
+}
+
+// dropWALBefore removes every segment in pg_wal now, and returns the highest
+// of them: the branch then writes above it. Where the WAL stands is read
+// again after each round, in case a switch did not move it; verify says if
+// it never got past.
+func dropWALBefore(name string) (top string, err error) {
+	st, err := readWALState(name)
+	if err != nil {
+		return "", err
+	}
+	top = st.top
+	// Recycling goes back on however this ends, a failed turning off included.
+	defer func() {
+		if _, berr := walSQL(name, walBackSQL); berr != nil && err == nil {
+			err = berr
+		}
+	}()
+	if _, err := walSQL(name, walOffSQL); err != nil {
+		return "", err
+	}
+	for round := 0; round < maxWALRounds; round++ {
+		if _, err := walSQL(name, switchWALSQL(walSwitches(st, top, round == 0))); err != nil {
+			return "", err
+		}
+		if st, err = readWALState(name); err != nil {
+			return "", err
+		}
+		if st.current > top {
+			break
+		}
+	}
+	return top, nil
+}
 
 // verifySample is how many rows of each table the verifying scan reads.
 const verifySample = 10000
 
 // verify checks what the steps promised, and returns what does not hold.
-func verify(name string, rec branch.MaskedBranch, before string) ([]string, error) {
+func verify(name string, rec branch.MaskedBranch, before, top string) ([]string, error) {
 	var problems []string
 	out, err := branch.MaskedBranchSQL(name, fmt.Sprintf(`SELECT
   (SELECT count(*) FROM pg_ls_waldir() WHERE name ~ '^[0-9A-F]{24}$' AND name <= %s)
   || '|' || (CASE WHEN to_regclass('bb.schema_ledger') IS NULL THEN 0 ELSE (SELECT count(*) FROM bb.schema_ledger WHERE id <= %d) END)
   || '|' || (to_regnamespace('%s') IS NULL)
-  || '|' || (SELECT count(*) FROM pg_replication_slots);`, lit(before), rec.Fork, branch.MaskSchema))
+  || '|' || (SELECT count(*) FROM pg_replication_slots)
+  || '|' || (SELECT count(*) FROM pg_ls_waldir() WHERE name ~ '^[0-9A-F]{24}$' AND substr(name, 9) <= %s)
+  || '|' || (substr(pg_walfile_name(pg_current_wal_lsn()), 9) > %s);`, lit(before), rec.Fork, branch.MaskSchema, lit(top), lit(top)))
 	if err != nil {
 		return nil, fmt.Errorf("verifying: %w", err)
 	}
 	f := strings.Split(lastLine(out), "|")
-	if len(f) != 4 {
+	if len(f) != 6 {
 		return nil, fmt.Errorf("verifying: unexpected %q", lastLine(out))
 	}
 	if f[0] != "0" {
@@ -243,6 +361,12 @@ func verify(name string, rec branch.MaskedBranch, before string) ([]string, erro
 	}
 	if f[3] != "0" {
 		problems = append(problems, fmt.Sprintf("%s replication slot(s) are left, keeping old WAL", f[3]))
+	}
+	if f[4] != "0" {
+		problems = append(problems, fmt.Sprintf("pg_wal still holds %s segment(s) it held when the WAL was removed", f[4]))
+	}
+	if f[5] != "true" {
+		problems = append(problems, "the branch still writes into a segment it was copied with, whose unwritten part can hold the source's WAL")
 	}
 
 	// The scan, as point 4 reads any branch: a masked category found where
