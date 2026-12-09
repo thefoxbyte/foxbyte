@@ -83,15 +83,15 @@ export default function SSO() {
             <h2 style={{ marginTop: 0 }}>Providers</h2>
             {list.length === 0 ? <p className="muted">None yet.</p> : (
               <div className="table-wrap">
-                <table>
+                <table className="sso-providers">
                   <thead><tr><th>Provider</th><th>Issuer</th><th>Domains</th><th>Its second factor</th><th>Redirect address</th><th></th></tr></thead>
                   <tbody>
                     {list.map(p => (
                       <tr key={p.name} data-testid={`sso-${p.name}`}>
-                        <td><b>{p.label}</b> <span className="muted">{p.name}</span></td>
+                        <td className="sso-name"><b>{p.label}</b> <span className="muted">{p.name}</span></td>
                         <td><code>{p.issuer}</code></td>
                         <td>{p.domains.join(', ')}</td>
-                        <td>{p.trustMfa ? 'trusted when used' : 'not trusted'}</td>
+                        <td><span className={'badge' + (p.trustMfa ? ' ok' : '')}>{p.trustMfa ? 'trusted when used' : 'not trusted'}</span></td>
                         <td><code>{p.redirect}</code></td>
                         <td style={{ whiteSpace: 'nowrap' }}>
                           <button className="ghost" disabled={busy || !licensed} onClick={() => edit(p)}>Edit</button>{' '}
