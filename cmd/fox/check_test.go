@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/thefoxbyte/foxbyte/internal/branch"
+	"github.com/thefoxbyte/foxbyte/internal/edition"
 	"github.com/thefoxbyte/foxbyte/internal/license"
 )
 
@@ -310,6 +311,31 @@ func TestLicenceLine(t *testing.T) {
 		got := licenceLine(true, true, active, lapsed, false)
 		if !strings.Contains(got.detail, "standby") {
 			t.Errorf("a lapsed licence on a standby does not say so: %q", got.detail)
+		}
+	})
+
+	// What a wrong-edition update left behind: every paid page locked under a
+	// licence the badge called Enterprise, and nothing saying why.
+	t.Run("a good licence on a Standard build is flagged with the way out", func(t *testing.T) {
+		got := licenceLine(false, false, active, license.Status{State: license.Active}, false)
+		if got.state != stateWarn || !strings.Contains(got.detail, "standard build, which cannot use it") ||
+			!strings.Contains(got.fix, "upgrade --edition enterprise") {
+			t.Errorf("not flagged: %d %q / %q", got.state, got.detail, got.fix)
+		}
+	})
+
+	t.Run("a licence older than some features says how much it covers", func(t *testing.T) {
+		some := license.License{ID: "LIC-2", Customer: "Acme", Features: []string{"anchors", "vault"}}
+		got := licenceLine(true, false, some, license.Status{State: license.Active}, false)
+		if got.state != stateOK || !strings.Contains(got.detail, "covers 2 of the") {
+			t.Errorf("coverage not said: %d %q", got.state, got.detail)
+		}
+		all := license.License{ID: "LIC-3", Customer: "Acme"}
+		for _, f := range edition.Features() {
+			all.Features = append(all.Features, string(f))
+		}
+		if got := licenceLine(true, false, all, license.Status{State: license.Active}, false); strings.Contains(got.detail, "covers") {
+			t.Errorf("a licence for everything still counts: %q", got.detail)
 		}
 	})
 

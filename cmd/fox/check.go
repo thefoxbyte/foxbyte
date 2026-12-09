@@ -277,6 +277,17 @@ func checkLicense() checkLine {
 	return licenceLine(edition.Enterprise, branch.IsStandbyNode(), l, license.Install(), false)
 }
 
+// coverage is how many of the paid features this build knows a licence names.
+func coverage(l license.License) (n, of int) {
+	for _, f := range edition.Features() {
+		of++
+		if l.Has(f) {
+			n++
+		}
+	}
+	return n, of
+}
+
 // licenceLine is the judgement: what this install's licence is doing, and —
 // when this machine is a standby for a primary elsewhere — what a promotion
 // would do to it.
@@ -313,10 +324,25 @@ func licenceLine(enterprise, standby bool, l license.License, st license.Status,
 		return warn("licence", "none installed",
 			fmt.Sprintf("%s license activate <file>", brand.CLI))
 	}
+	if !enterprise && st.Unlocks() {
+		// A good licence on a Standard build: what a `fox update` run from a
+		// launcher that had not caught up with an engine switched in the
+		// console used to leave. Every paid page is locked, and nothing else
+		// says why.
+		return warn("licence",
+			l.ID+" is activated, but this is the standard build, which cannot use it — the paid features are locked",
+			fmt.Sprintf("%s upgrade --edition enterprise", brand.CLI))
+	}
 	switch st.State {
 	case license.Active:
-		return ok("licence", fmt.Sprintf("%s — %s, to %s", l.ID, l.Customer,
-			l.NotAfter.UTC().Format("2 January 2006")))
+		detail := fmt.Sprintf("%s — %s, to %s", l.ID, l.Customer, l.NotAfter.UTC().Format("2 January 2006"))
+		if n, of := coverage(l); enterprise && n < of {
+			// Not a warning: a licence for some features is a normal purchase.
+			// Said, because a licence issued before a feature existed does not
+			// include it, and the locked page is otherwise the first sign.
+			detail += fmt.Sprintf("; covers %d of the %d paid features (`%s license show` lists them)", n, of, brand.CLI)
+		}
+		return ok("licence", detail)
 	case license.Warning:
 		if standby {
 			// A warning is either an expiry inside the 14-day grace or a

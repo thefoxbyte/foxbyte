@@ -7,8 +7,8 @@ import (
 	"github.com/thefoxbyte/foxbyte/internal/branch"
 	"net/http"
 
-	"github.com/thefoxbyte/foxbyte/internal/brand"
 	"github.com/thefoxbyte/foxbyte/internal/edition"
+	"github.com/thefoxbyte/foxbyte/internal/license"
 )
 
 // featureNames is the paid features this engine can currently serve, as plain
@@ -34,8 +34,7 @@ func requireFeature(w http.ResponseWriter, f edition.Feature) bool {
 	if edition.Has(f) {
 		return true
 	}
-	writeErr(w, 403, fmt.Errorf("%s Enterprise is needed for %s, and this is the %s edition — see GET /api/license",
-		brand.Product, edition.Describe(f), edition.Name()))
+	writeErr(w, 403, fmt.Errorf("%s — see GET /api/license", license.Refusal(f)))
 	return false
 }
 

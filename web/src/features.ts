@@ -68,6 +68,8 @@ export function useLicense() {
 
 // why explains a locked control in one sentence, naming the way out.
 export function why(edition: 'standard' | 'enterprise' | null, what: string) {
-  if (edition === 'enterprise') return `${what} needs a licence covering it — use Upgrade, at the top of the page, to activate one.`
+  // On Enterprise the licence is missing, stopped, or older than the feature:
+  // the Licence page (the badge at the top) says which, and takes a new one.
+  if (edition === 'enterprise') return `${what} needs a licence that includes it — the Licence page, from the badge at the top, shows what yours covers and activates another.`
   return `${what} is part of Enterprise, and this is the standard edition — Upgrade, at the top of the page, says how to switch.`
 }

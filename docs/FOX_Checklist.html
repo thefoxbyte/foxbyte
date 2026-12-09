@@ -687,6 +687,8 @@
       <li class="ok">An Enterprise build with no licence behaves exactly like Standard</li>
       <li class="ok">Installer <code>--edition</code>/<code>FOX_EDITION</code>; launcher and VM engine always match</li>
       <li class="ok"><code>fox update</code> stays inside its edition; the release publishes and checks both sets</li>
+      <li class="ok">On macOS and Windows <code>fox update</code> keeps the <i>engine&rsquo;s</i> edition (switched by the console&rsquo;s Install button) and brings <code>fox</code> on the computer to it; a downloaded engine of the wrong edition is refused before anything changes (9 Dec 2026)</li>
+      <li class="ok">A licence on a Standard engine shows a Standard badge in amber with Upgrade offered, is flagged by <code>fox check</code>, and refusals name which of the four reasons applies (9 Dec 2026)</li>
       <li class="ok"><code>fox upgrade --edition enterprise|standard</code> switches an install at the same version, licence accepted first</li>
       <li class="ok">Install Enterprise from the console (admins); <code>fox</code> on macOS/Windows catches up on its next command (not on <code>version</code> or <code>help</code>)</li>
       <li class="lim">Source-available deters, it does not prevent: the check can be removed in breach</li>
