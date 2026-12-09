@@ -1551,3 +1551,50 @@ form.panel > p.hint { font-size: var(--t-xs); margin-top: calc(-1 * var(--s-1));
    empty one (no provider yet) collapsed to its arrow, and a one-word choice
    left no room to read it. */
 .panel .row > .field > select, .panel form.row > .field > select { min-width: 160px; }
+
+/* ── Access review (Dec 2026) ────────────────────────────────────────────────
+   The controls in one bar (produce on the left, downloads on the right), the
+   counts in an even grid with the ones that want looking at in amber, a count
+   beside each table's title, badges that do not break mid-phrase, and the
+   applications' findings in a callout rather than a bare list. */
+.badge { white-space: nowrap; }
+.badge.warn { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 50%, var(--border)); background: color-mix(in srgb, var(--amber) 12%, transparent); }
+.ar-bar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3);
+  padding: var(--s-3) var(--s-4); margin-top: var(--s-2);
+}
+.ar-produce, .ar-exports { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.ar-produce label, .ar-exports > .muted { font-size: var(--t-sm); }
+.ar-produce input { width: 84px; }
+.ar-csv { display: inline-flex; }
+.ar-csv .btn { border-radius: 0; margin-left: -1px; padding: 6px 12px; font-size: var(--t-sm); }
+.ar-csv .btn:first-child { border-radius: var(--radius-sm) 0 0 var(--radius-sm); margin-left: 0; }
+.ar-csv .btn:last-child { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+.ar-exports > button { padding: 6px 12px; font-size: var(--t-sm); }
+.ar-generated { margin: var(--s-4) 0 var(--s-2); font-size: var(--t-sm); }
+.ar-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--s-3); }
+@media (max-width: 900px) { .ar-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ar-stat { padding: 10px 14px; margin: 0; }
+.ar-stat-l { color: var(--muted); font-size: 12px; }
+.ar-stat-v { font-size: 22px; font-weight: 700; line-height: 1.3; }
+.ar-stat.attn { border-color: color-mix(in srgb, var(--amber) 45%, var(--border)); background: color-mix(in srgb, var(--amber) 7%, var(--panel)); }
+.ar-stat.attn .ar-stat-v { color: var(--amber); }
+.ar-h { display: flex; align-items: center; gap: var(--s-2); margin: var(--s-6) 0 var(--s-3); }
+.ar-count {
+  font-size: 12px; font-weight: 600; color: var(--muted); padding: 1px 8px; border-radius: 999px;
+  border: 1px solid var(--border); font-family: var(--font-sans, inherit);
+}
+.ar-sub { margin: calc(-1 * var(--s-1)) 0 var(--s-3); }
+.ar-ok { color: var(--muted); }
+.ar-why { color: var(--muted); font-size: 12px; margin-top: 3px; }
+.ar-findings-box {
+  margin-top: var(--s-3); padding: var(--s-3) var(--s-4); border-radius: var(--radius);
+  border: 1px solid color-mix(in srgb, var(--amber) 45%, var(--border));
+  background: color-mix(in srgb, var(--amber) 8%, transparent);
+}
+.ar-findings-h { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--amber); margin-bottom: var(--s-1); }
+.ar-findings { margin: 0; padding-left: 1.1em; }
+.ar-findings li + li { margin-top: 2px; }
+.ar-limits { margin-top: var(--s-5); }
+.ar-limits h3 { margin-top: 0; }
+.ar-limits ul { margin: 0; }

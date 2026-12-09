@@ -38,11 +38,16 @@ export default function AccessReview() {
   }
 
   const s = report?.summary
-  const stat = (label: string, value: number) => (
-    <div className="panel" style={{ padding: '10px 14px', minWidth: 120 }}>
-      <div className="muted" style={{ fontSize: 12 }}>{label}</div>
-      <div style={{ fontSize: 22, fontWeight: 700 }}>{value}</div>
+  // attn: a count that wants looking at when it is not zero (dormant
+  // accounts, stale keys, branches nobody owns, applications with findings).
+  const stat = (label: string, value: number, attn = false) => (
+    <div className={'panel ar-stat' + (attn && value > 0 ? ' attn' : '')}>
+      <div className="ar-stat-l">{label}</div>
+      <div className="ar-stat-v">{value}</div>
     </div>
+  )
+  const head = (title: string, n?: number) => (
+    <h2 className="ar-h">{title}{n !== undefined && <span className="ar-count">{n}</span>}</h2>
   )
 
   return (
@@ -58,19 +63,23 @@ export default function AccessReview() {
       )}
 
       {licensed && (
-        <div className="row no-print" style={{ flexWrap: 'wrap', gap: 10 }}>
-          <label className="muted" style={{ fontSize: 13 }} htmlFor="ar-dormant">Dormant after (days)</label>
-          <input id="ar-dormant" type="number" min={1} max={3650} value={dormant} style={{ width: 90 }}
-            onChange={e => setDormant(e.target.value)} />
-          <button className="primary" onClick={produce} disabled={busy}>{busy ? 'Producing…' : 'Produce report'}</button>
+        <div className="panel ar-bar no-print">
+          <div className="ar-produce">
+            <label className="muted" htmlFor="ar-dormant">Dormant after (days)</label>
+            <input id="ar-dormant" type="number" min={1} max={3650} value={dormant}
+              onChange={e => setDormant(e.target.value)} />
+            <button className="primary" onClick={produce} disabled={busy}>{busy ? 'Producing…' : 'Produce report'}</button>
+          </div>
           {report && (
-            <>
-              <span className="muted" style={{ fontSize: 13, marginLeft: 8 }}>CSV:</span>
-              {(['accounts', 'keys', 'branches', 'applications'] as const).map(sec => (
-                <a key={sec} className="btn ghost" href={accessReviewCsvUrl(days, sec)} download>{sec[0].toUpperCase() + sec.slice(1)}</a>
-              ))}
+            <div className="ar-exports">
+              <span className="muted">Download CSV</span>
+              <div className="ar-csv" role="group" aria-label="Download a table as CSV">
+                {(['accounts', 'keys', 'branches', 'applications'] as const).map(sec => (
+                  <a key={sec} className="btn ghost" href={accessReviewCsvUrl(days, sec)} download>{sec[0].toUpperCase() + sec.slice(1)}</a>
+                ))}
+              </div>
               <button className="ghost" onClick={() => window.print()}>Print or save as PDF</button>
-            </>
+            </div>
           )}
         </div>
       )}
@@ -79,17 +88,17 @@ export default function AccessReview() {
 
       {report && s && (
         <>
-          <p className="muted" style={{ marginTop: 14 }} data-testid="ar-generated">
+          <p className="muted ar-generated" data-testid="ar-generated">
             Produced {new Date(report.generated).toLocaleString()}; dormant after {report.dormantDays} days.
           </p>
-          <div className="row" style={{ flexWrap: 'wrap', gap: 10 }}>
-            {stat('Accounts', s.accounts)}{stat('Admins', s.admins)}{stat('Dormant', s.dormant)}
-            {stat('Keys', s.keys)}{stat('Agent keys', s.agentKeys)}{stat('Stale keys', s.staleKeys)}
-            {stat('Branches', s.branches)}{stat('Unowned', s.unowned)}
-            {stat('Applications', s.applications ?? 0)}{stat('To look at', s.appsWithFindings ?? 0)}
+          <div className="ar-stats">
+            {stat('Accounts', s.accounts)}{stat('Admins', s.admins)}{stat('Dormant', s.dormant, true)}
+            {stat('Keys', s.keys)}{stat('Agent keys', s.agentKeys)}{stat('Stale keys', s.staleKeys, true)}
+            {stat('Branches', s.branches)}{stat('Unowned', s.unowned, true)}
+            {stat('Applications', s.applications ?? 0)}{stat('To look at', s.appsWithFindings ?? 0, true)}
           </div>
 
-          <h2 style={{ marginTop: 22 }}>Accounts</h2>
+          {head('Accounts', (report.accounts ?? []).length)}
           <div className="table-wrap">
             <table aria-label="Accounts">
               <thead><tr><th>Account</th><th>Reaches</th><th>Sees unmasked</th><th>Vault</th><th>May override on</th><th className="num">Keys</th><th>Last active</th><th>Status</th></tr></thead>
@@ -106,14 +115,14 @@ export default function AccessReview() {
                     <td>{(a.overrideOn ?? []).length > 0 ? a.overrideOn!.join(', ') : '–'}</td>
                     <td className="num">{a.keys}</td>
                     <td title={`sign-in ${day(a.lastSignIn)} · key ${day(a.lastKeyUse)} · query ${day(a.lastQuery)}`}>{day(a.lastActive)}</td>
-                    <td>{a.leaver ? <span className="badge" data-testid={`leaver-${a.email}`}>left the directory</span> : a.dormant ? <span className="badge">dormant</span> : 'active'}</td>
+                    <td>{a.leaver ? <span className="badge warn" data-testid={`leaver-${a.email}`}>left the directory</span> : a.dormant ? <span className="badge warn">dormant</span> : <span className="ar-ok">active</span>}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
 
-          <h2 style={{ marginTop: 22 }}>Keys</h2>
+          {head('Keys', (report.keys ?? []).length)}
           {(report.keys ?? []).length === 0 ? <p className="muted">No keys.</p> : (
             <div className="table-wrap">
               <table aria-label="Keys">
@@ -127,7 +136,9 @@ export default function AccessReview() {
                       <td>{k.reach}</td>
                       <td className="num">{k.ageDays}d</td>
                       <td>{day(k.lastUsed)}</td>
-                      <td>{k.stale ? <span className="badge" title={k.why}>stale: {k.why}</span> : 'in use'}</td>
+                      <td>{k.stale
+                        ? <><span className="badge warn" title={k.why}>stale</span><span className="sr-only">: </span><div className="ar-why">{k.why}</div></>
+                        : <span className="ar-ok">in use</span>}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -135,7 +146,7 @@ export default function AccessReview() {
             </div>
           )}
 
-          <h2 style={{ marginTop: 22 }}>Branches</h2>
+          {head('Branches', (report.branches ?? []).length)}
           <div className="table-wrap">
             <table aria-label="Branches">
               <thead><tr><th>Branch</th><th>State</th><th>Owner</th><th>May override its guardrails</th></tr></thead>
@@ -152,8 +163,8 @@ export default function AccessReview() {
             </table>
           </div>
 
-          <h2 style={{ marginTop: 22 }}>Applications</h2>
-          <p className="muted" style={{ marginTop: -4 }}>
+          {head('Applications', (report.applications ?? []).length)}
+          <p className="muted ar-sub">
             Applications that say which of their users a transaction acts for, with a key only they hold. What each key
             asserted is counted on running branches: Blackbox records, and agent sessions started for a user.
           </p>
@@ -187,14 +198,17 @@ export default function AccessReview() {
                 </table>
               </div>
               {report.applications!.some(a => (a.findings ?? []).length > 0) && (
-                <ul className="ar-findings" aria-label="Application findings">
-                  {report.applications!.flatMap(a => (a.findings ?? []).map(f => <li key={a.name + f}><b>{a.name}</b>: {f}</li>))}
-                </ul>
+                <div className="ar-findings-box">
+                  <div className="ar-findings-h">To look at</div>
+                  <ul className="ar-findings" aria-label="Application findings">
+                    {report.applications!.flatMap(a => (a.findings ?? []).map(f => <li key={a.name + f}><b>{a.name}</b>: {f}</li>))}
+                  </ul>
+                </div>
               )}
             </>
           )}
 
-          <h2 style={{ marginTop: 22 }}>Vault grants</h2>
+          {head('Vault grants', (report.vaultGrants ?? []).length)}
           {(report.vaultGrants ?? []).length === 0 ? (
             <p className="muted">No vault grants.</p>
           ) : (
@@ -210,7 +224,7 @@ export default function AccessReview() {
                       <td className="num">{g.perHour}</td>
                       <td>{g.expires ? day(g.expires) : 'never'}</td>
                       <td>{g.grantedBy}</td>
-                      <td>{day(g.lastUsed)}{g.unused && <> <span className="badge">unused 90 days</span></>}</td>
+                      <td>{day(g.lastUsed)}{g.unused && <> <span className="badge warn">unused 90 days</span></>}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -218,9 +232,9 @@ export default function AccessReview() {
             </div>
           )}
 
-          <div className="panel" style={{ marginTop: 14 }}>
-            <h3 style={{ marginTop: 0 }}>What this report cannot claim</h3>
-            <ul style={{ margin: 0 }}>{(report.limits ?? []).map(l => <li key={l}>{l}</li>)}</ul>
+          <div className="panel ar-limits">
+            <h3>What this report cannot claim</h3>
+            <ul>{(report.limits ?? []).map(l => <li key={l}>{l}</li>)}</ul>
           </div>
         </>
       )}
