@@ -180,13 +180,15 @@ func recoveryTarget(e beforeEntry) (kind, value string) {
 
 // parseBackups decodes `wal-g backup-list --json --detail` output, tolerating
 // log lines before the JSON (which can contain brackets themselves, as in
-// "List backups from storages: [default]") and an empty listing.
+// "List backups from storages: [default]") and an empty listing. Its stderr
+// is read with it, so a log line can also come after the JSON: only the
+// first JSON value is read.
 func parseBackups(out []byte) ([]walgBackup, error) {
 	off := 0
 	for _, line := range strings.SplitAfter(string(out), "\n") {
 		if strings.HasPrefix(strings.TrimSpace(line), "[") {
 			var bs []walgBackup
-			if err := json.Unmarshal(out[off:], &bs); err != nil {
+			if err := json.NewDecoder(strings.NewReader(string(out[off:]))).Decode(&bs); err != nil {
 				return nil, fmt.Errorf("reading the base backup list: %w", err)
 			}
 			return bs, nil

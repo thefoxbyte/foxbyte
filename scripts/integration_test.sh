@@ -7206,6 +7206,7 @@ OUT="$($S vault backup now 2>&1)"
 assert_eq "a base backup of the vault, taken and in the bucket, under main's target's vault/" \
   "$(grep -c "base backup base_[0-9A-F]* is taken and in the bucket" <<<"$OUT")|$($S vault backup status --json | VJ "print(d['backed_up'], d['root'].rsplit('/', 1)[0], d['root'].rsplit('/', 1)[1].isdigit())")|$($S vault backup list --json | VJ "print(len(d['backups']) >= 1)")" \
   "1|True s3://wal-archive/vault True|True"
+grep -q "base backup base_[0-9A-F]* is taken and in the bucket" <<<"$OUT" || tail -n 8 <<<"$OUT" | sed 's/^/      /'
 assert_eq "the vault database holds no bucket key, the uploader is not on the vault's network, which holds only the vault's two" \
   "$(sudo docker inspect -f '{{json .Config.Env}}' fox-vault-db | grep -c 'AWS_\|MC_HOST')|$(grep -c 'AWS_\|MC_HOST' "$VD/walg.env")|$(sudo docker network inspect -f '{{range .Containers}}{{.Name}} {{end}}' fox-vault | tr ' ' '\n' | grep . | sort | tr '\n' ' ')" \
   "0|0|fox-vault fox-vault-db "
