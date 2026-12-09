@@ -122,7 +122,9 @@ func licenseShow() error {
 		return perr
 	}
 	fmt.Printf("%s — %s\n", l.ID, l.Customer)
-	if len(l.Features) > 0 {
+	if l.Edition == license.EditionEnterprise {
+		fmt.Printf("  unlocks    every Enterprise feature\n")
+	} else if len(l.Features) > 0 {
 		fmt.Printf("  unlocks    %s\n", strings.Join(l.Features, ", "))
 	}
 	fmt.Printf("  issued     %s\n", l.IssuedAt.UTC().Format("2 January 2006"))
