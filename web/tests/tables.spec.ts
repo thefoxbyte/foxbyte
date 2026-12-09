@@ -26,7 +26,7 @@ async function sql(page: Page, text: string) {
 async function console_(page: Page) {
   await page.goto('/console', { waitUntil: 'domcontentloaded' })
   await page.locator('select').first().selectOption(branch)
-  await expect(page.getByRole('button', { name: '+ New table…' })).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByRole('button', { name: 'New table…' })).toBeVisible({ timeout: 30_000 })
 }
 
 async function openTable(page: Page, t: string, tab: string) {
@@ -40,7 +40,7 @@ test('a table is made, its columns added, edited and dropped, then renamed and d
   const t = `e2e_tbl_${Date.now().toString().slice(-6)}`
   await console_(page)
 
-  await page.getByRole('button', { name: '+ New table…' }).click()
+  await page.getByRole('button', { name: 'New table…' }).click()
   let dlg = page.getByRole('dialog')
   await dlg.getByLabel('Name', { exact: true }).fill(t)
   await dlg.getByRole('button', { name: '+ Add a column' }).click()

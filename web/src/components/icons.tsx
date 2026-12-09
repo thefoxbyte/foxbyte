@@ -74,3 +74,66 @@ export const IconSun = (p: IconProps) => (
 export const IconMoon = (p: IconProps) => (
   <Icon {...p}><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" /></Icon>
 )
+
+// The SQL console's own (the workbench restyle, Dec 2026). Same stroke and
+// box as the sidebar's, so the two read as one set.
+export const IconPanel = (p: IconProps) => (
+  <Icon {...p}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /></Icon>
+)
+export const IconPlay = (p: IconProps) => (
+  <Icon {...p} fill="currentColor" stroke="none"><path d="M8 5.5v13a.8.8 0 0 0 1.2.7l10.4-6.5a.8.8 0 0 0 0-1.4L9.2 4.8A.8.8 0 0 0 8 5.5z" /></Icon>
+)
+export const IconChart = (p: IconProps) => (
+  <Icon {...p}><path d="M4 20h16" /><rect x="6" y="11" width="3" height="6" rx=".5" /><rect x="11" y="6" width="3" height="11" rx=".5" /><rect x="16" y="13" width="3" height="4" rx=".5" /></Icon>
+)
+export const IconTable = (p: IconProps) => (
+  <Icon {...p}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9.5h18M3 14.5h18M9 9.5V20M15 9.5V20" /></Icon>
+)
+export const IconView = (p: IconProps) => (
+  <Icon {...p}><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></Icon>
+)
+export const IconSequence = (p: IconProps) => (
+  <Icon {...p}><ellipse cx="12" cy="6" rx="7" ry="2.5" /><path d="M5 6v4c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5V6" /><path d="M5 10v4c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-4" /><path d="M5 14v4c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-4" /></Icon>
+)
+export const IconSchema = (p: IconProps) => (
+  <Icon {...p}><path d="M12 3 3 7.5 12 12l9-4.5z" /><path d="m3 12 9 4.5 9-4.5" /><path d="m3 16.5 9 4.5 9-4.5" /></Icon>
+)
+export const IconExtension = (p: IconProps) => (
+  <Icon {...p}><path d="M10 3.5a2 2 0 0 1 4 0V5h4a1 1 0 0 1 1 1v4h-1.5a2 2 0 0 0 0 4H19v4a1 1 0 0 1-1 1h-4v-1.5a2 2 0 0 0-4 0V19H6a1 1 0 0 1-1-1v-4h1.5a2 2 0 0 0 0-4H5V6a1 1 0 0 1 1-1h4z" /></Icon>
+)
+export const IconFunction = (p: IconProps) => (
+  <Icon {...p}><path d="M9.5 20c-1.5 0-2-1-1.7-2.5L10 6.5C10.3 5 11 4 12.5 4" /><path d="M6.5 10h6" /><path d="m14 11 5 6M19 11l-5 6" /></Icon>
+)
+export const IconProcedure = (p: IconProps) => (
+  <Icon {...p}><rect x="4" y="4" width="16" height="16" rx="2" /><path d="m9 9 3 3-3 3M13.5 15H16" /></Icon>
+)
+export const IconType = (p: IconProps) => (
+  <Icon {...p}><path d="M5 7V5h14v2M12 5v14M9 19h6" /></Icon>
+)
+export const IconDatabase = (p: IconProps) => (
+  <Icon {...p}><ellipse cx="12" cy="5.5" rx="8" ry="2.5" /><path d="M4 5.5v13c0 1.4 3.6 2.5 8 2.5s8-1.1 8-2.5v-13" /><path d="M4 12c0 1.4 3.6 2.5 8 2.5s8-1.1 8-2.5" /></Icon>
+)
+export const IconPlus = (p: IconProps) => (
+  <Icon {...p}><path d="M12 5v14M5 12h14" /></Icon>
+)
+export const IconChevron = (p: IconProps) => (
+  <Icon {...p}><path d="m9 6 6 6-6 6" /></Icon>
+)
+export const IconInfo = (p: IconProps) => (
+  <Icon {...p}><circle cx="12" cy="12" r="9" /><path d="M12 11v5" /><path d="M12 7.5h.01" /></Icon>
+)
+export const IconMessage = (p: IconProps) => (
+  <Icon {...p}><path d="M20 15a2 2 0 0 1-2 2H8l-4 4V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z" /></Icon>
+)
+export const IconMaximize = (p: IconProps) => (
+  <Icon {...p}><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" /></Icon>
+)
+export const IconMinimize = (p: IconProps) => (
+  <Icon {...p}><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7" /></Icon>
+)
+export const IconRefresh = (p: IconProps) => (
+  <Icon {...p}><path d="M20 11a8 8 0 1 0-2.3 5.7" /><path d="M20 4v7h-7" /></Icon>
+)
+export const IconCrown = (p: IconProps) => (
+  <Icon {...p} fill="currentColor" stroke="none"><path d="M3 8.5 7.5 12 12 5l4.5 7L21 8.5 19 18H5z" /><rect x="5" y="19" width="14" height="2" rx="1" /></Icon>
+)

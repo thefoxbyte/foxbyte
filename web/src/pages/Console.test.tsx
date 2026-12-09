@@ -34,7 +34,7 @@ vi.mock('../api', async () => {
   }
 })
 
-import Console from './Console'
+import Console, { messagesFor, took } from './Console'
 import { getBranches, getCatalog, getObject, runQuery, saveRows } from '../api'
 
 const mockQuery = vi.mocked(runQuery)
@@ -405,5 +405,67 @@ describe('the data grid', () => {
     await waitFor(() => expect(saveRows).toHaveBeenCalledWith('main', 'public', 'invoices',
       [{ op: 'update', key: { id: '1' }, values: { amount: '6' }, old: { amount: '5' } }]))
     expect(await screen.findByText('Saved: 1 changed.')).toBeTruthy()
+  })
+})
+
+// The restyle (Dec 2026): Results and Messages, the empty state, Analyse as a
+// chip that is still a checkbox, and the New table / New function cards.
+describe('the output area', () => {
+  it('opens on an empty state, with no messages yet', async () => {
+    await open()
+    expect(screen.getByRole('tab', { name: 'Results' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByText('Run a query to view results')).toBeTruthy()
+    fireEvent.click(screen.getByRole('tab', { name: 'Messages' }))
+    expect(screen.getByText(/No messages yet/)).toBeTruthy()
+  })
+
+  it('lists each run in Messages: what every statement did, and the error with its line', async () => {
+    answer({ columns: ['n'], rows: [['1']], command: 'SELECT 1' }, { error: 'relation "nope" does not exist', position: 15 } as QueryResult)
+    await open()
+    type('SELECT 1 AS n')
+    run()
+    await waitFor(() => expect(document.querySelectorAll('.res-body td:not(.expand-col)').length).toBe(1))
+    type('SELECT * FROM nope')
+    run()
+    await screen.findByText(/relation "nope" does not exist/)
+    fireEvent.click(screen.getByRole('tab', { name: /Messages/ }))
+    const items = document.querySelectorAll('.msg-item')
+    expect(items).toHaveLength(2)
+    expect(items[0].textContent).toMatch(/relation "nope" does not exist \(line 1, column 15\)/)
+    expect(items[0].className).toMatch(/bad/)
+    expect(items[1].textContent).toMatch(/SELECT 1 · 1 row returned/)
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+    expect(screen.getByText(/No messages yet/)).toBeTruthy()
+  })
+
+  it('keeps one expander, in the strip above the statement tabs', async () => {
+    answer({ results: [{ command: 'CREATE TABLE' }, { columns: ['n'], rows: [['1']], command: 'SELECT 1' }] } as QueryResult)
+    await open()
+    type('CREATE TABLE t (id int); SELECT 1;')
+    run()
+    await waitFor(() => expect(document.querySelectorAll('.res-tab')).toHaveLength(2))
+    expect(document.querySelectorAll('.res-tabs .wb-icon')).toHaveLength(1)
+    expect(document.querySelectorAll('.wb-icon[aria-pressed]')).toHaveLength(1)
+  })
+
+  it('Analyse is still a checkbox, and the New table and New function cards keep their names', async () => {
+    await open()
+    const a = screen.getByRole('checkbox', { name: 'Analyse' }) as HTMLInputElement
+    expect(a.checked).toBe(false)
+    fireEvent.click(a)
+    expect(a.checked).toBe(true)
+    expect(a.closest('.toggle-chip')!.className).toMatch(/\bon\b/)
+    expect(await screen.findByRole('button', { name: 'New table…' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'New function…' })).toBeTruthy()
+  })
+
+  it('words each statement of a script, and how long a run took', () => {
+    const lines = messagesFor({ results: [{ command: 'INSERT 0 2' }, { columns: ['c'], rows: [['2']], command: 'SELECT 1' }] } as QueryResult,
+      'INSERT INTO t VALUES (1),(2); SELECT count(*) FROM t;')
+    expect(lines).toEqual([
+      { ok: true, text: 'INSERT INTO t VALUES (1),(2): INSERT 0 2' },
+      { ok: true, text: 'SELECT count(*) FROM t: SELECT 1 · 1 row returned' },
+    ])
+    expect([took(4.4), took(999.6), took(1234)]).toEqual(['4 ms', '1.00 s', '1.23 s'])
   })
 })

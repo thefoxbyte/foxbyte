@@ -20,7 +20,7 @@ async function signIn(page: Page) {
 async function console_(page: Page) {
   await page.goto('/console', { waitUntil: 'domcontentloaded' })
   await page.locator('select').first().selectOption(branch)
-  await expect(page.getByRole('button', { name: '+ New function…' })).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByRole('button', { name: 'New function…' })).toBeVisible({ timeout: 30_000 })
 }
 
 async function openRoutine(page: Page, name: string) {
@@ -34,7 +34,7 @@ test('a function is made, edited, renamed and dropped from its dialogs', async (
   const f = `e2e_dlg_${Date.now().toString().slice(-6)}`
   await console_(page)
 
-  await page.getByRole('button', { name: '+ New function…' }).click()
+  await page.getByRole('button', { name: 'New function…' }).click()
   let dlg = page.getByRole('dialog')
   await dlg.getByLabel('Name', { exact: true }).fill(f)
   await dlg.getByLabel('Arguments', { exact: true }).fill('a integer')
@@ -77,7 +77,7 @@ test('a trigger function and a trigger are made, edited, renamed and dropped', a
   expect(await made.text()).not.toContain('"error"')
   await console_(page)
 
-  await page.getByRole('button', { name: '+ New function…' }).click()
+  await page.getByRole('button', { name: 'New function…' }).click()
   let dlg = page.getByRole('dialog')
   await dlg.getByLabel('Kind', { exact: true }).selectOption('trigger')
   await dlg.getByLabel('Name', { exact: true }).fill(`${t}_fn`)
