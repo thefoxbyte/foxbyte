@@ -1703,3 +1703,26 @@ form.panel .row > .field.cmp-days > input { width: 110px; }
 .hd-fix code { white-space: normal; overflow-wrap: anywhere; }
 @media (max-width: 900px) { .hd-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media print { .hd-stats { grid-template-columns: repeat(4, 1fr); } }
+
+/* ── API keys (Dec 2026) ─────────────────────────────────────────────────────
+   Making a key is its own panel (it floated at the end of a long paragraph);
+   a key's kind is a badge; the password form has labels and sits on one line;
+   query history's two parts are labelled and read at one size. */
+.key-new { display: flex; align-items: flex-end; flex-wrap: wrap; gap: var(--s-3) var(--s-4); margin: var(--s-4) 0; }
+.key-new .key-name { flex: 1 1 280px; }
+.key-new .key-name > input { width: 100%; }
+.key-new .key-agent-toggle { flex-wrap: wrap; padding-bottom: 9px; color: var(--text); }
+.key-agent-hint { flex-basis: 100%; margin-left: 22px; font-size: var(--t-xs); color: var(--muted); white-space: normal; }
+.key-new > .primary { margin-left: auto; }
+.key-kind { text-transform: none; }
+.key-pw { display: flex; align-items: flex-end; flex-wrap: wrap; gap: var(--s-3); }
+.key-pw > .field { flex: 1 1 220px; max-width: 320px; }
+.key-pw > .field > input { width: 100%; }
+.key-pw-hint { margin: var(--s-2) 0 0; font-size: var(--t-sm); color: var(--muted); }
+.qh-count { margin: 0 0 var(--s-2); font-size: var(--t-sm); }
+[aria-label="Query history"] .check-row { font-size: var(--t-sm); }
+.qh-row { margin-top: var(--s-3); }
+fieldset.history-admin { margin: var(--s-4) 0 0; border: 0; padding: var(--s-3) 0 0; border-top: 1px solid var(--border); min-width: 0; }
+fieldset.history-admin > legend.section-label { float: left; width: 100%; margin-bottom: var(--s-2); padding: 0; }
+.qh-keep { clear: both; }
+.qh-keep > select { min-width: 160px; }

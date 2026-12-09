@@ -56,14 +56,18 @@ export default function ApiKeys() {
             guardrails apply. It cannot sign in here or use the control-plane API.
           </p>
         </div>
-        <div className="tools">
+      </div>
+
+      <div className="panel key-new">
+        <label className="field key-name">Name
           <input placeholder="key name (e.g. ci, laptop)" value={name} onChange={e => setName(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter') create() }} style={{ minWidth: 220 }} />
-          <label className="key-agent-toggle" title="Recorded as an agent, with the agent guardrails; refused by the console and the control-plane API">
-            <input type="checkbox" checked={forAgent} onChange={e => setForAgent(e.target.checked)} /> for an AI agent
-          </label>
-          <button className="primary" onClick={create} disabled={!name.trim()}>Create key</button>
-        </div>
+            onKeyDown={e => { if (e.key === 'Enter') create() }} />
+        </label>
+        <label className="key-agent-toggle" title="Recorded as an agent, with the agent guardrails; refused by the console and the control-plane API">
+          <input type="checkbox" checked={forAgent} onChange={e => setForAgent(e.target.checked)} /> for an AI agent
+          <span className="key-agent-hint">recorded as an agent; cannot sign in here</span>
+        </label>
+        <button className="primary" onClick={create} disabled={!name.trim()}>Create key</button>
       </div>
       {err && <div className="err">{err}</div>}
 
@@ -82,6 +86,7 @@ export default function ApiKeys() {
         </div>
       )}
 
+      <h2 className="ar-h">Your keys <span className="ar-count">{keys.length}</span></h2>
       <div className="table-wrap">
         <table>
           <thead><tr><th>Name</th><th>Kind</th><th>Prefix</th><th>Created</th><th /></tr></thead>
@@ -91,7 +96,7 @@ export default function ApiKeys() {
               : keys.map(k => (
                 <tr key={k.id}>
                   <td><b>{k.name}</b></td>
-                  <td className="muted">{keyKind(k)}</td>
+                  <td><span className={'badge key-kind ' + (k.kind === 'agent' ? 'warn' : k.kind === 'realtime' ? 'primary' : '')}>{keyKind(k)}</span></td>
                   <td className="mono muted">{k.prefix}…</td>
                   <td className="muted">{new Date(k.created * 1000).toLocaleString()}</td>
                   <td><div className="actions"><button className="ghost danger" onClick={() => revoke(k)}>Revoke</button></div></td>
@@ -136,15 +141,20 @@ function PasswordPanel() {
   return (
     <div className="panel" style={{ marginTop: 24 }}>
       <h2 style={{ marginTop: 0 }}>Your password</h2>
-      <form onSubmit={submit} className="form" style={{ maxWidth: 360 }}>
-        <input type="password" placeholder="current password" autoComplete="current-password"
-          value={current} onChange={e => setCurrent(e.target.value)} />
-        <input type="password" placeholder="new password (8+ characters)" autoComplete="new-password"
-          value={next} onChange={e => setNext(e.target.value)} required minLength={8} />
-        {err && <div className="err">{err}</div>}
-        {msg && <p className="muted">{msg}</p>}
+      <form onSubmit={submit} className="key-pw">
+        <label className="field">Current password
+          <input type="password" placeholder="current password" autoComplete="current-password"
+            value={current} onChange={e => setCurrent(e.target.value)} />
+        </label>
+        <label className="field">New password
+          <input type="password" placeholder="new password (8+ characters)" autoComplete="new-password"
+            value={next} onChange={e => setNext(e.target.value)} required minLength={8} />
+        </label>
         <button className="primary" disabled={busy || next.length < 8}>{busy ? '…' : 'Change password'}</button>
       </form>
+      <p className="hint key-pw-hint">Changing it signs out every other session of this account.</p>
+      {err && <div className="err">{err}</div>}
+      {msg && <p className="muted">{msg}</p>}
     </div>
   )
 }
