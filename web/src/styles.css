@@ -1645,3 +1645,31 @@ form.panel .row > .field.cmp-days > input { width: 110px; }
 .app-reg-hint { margin: 0; font-size: var(--t-sm); color: var(--muted); }
 .app-reg > button { align-self: flex-start; }
 @media (max-width: 900px) { .app-reg-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* ── Audit log (Dec 2026) ────────────────────────────────────────────────────
+   What is wrong comes first, under the status, as an amber callout (it was at
+   the foot of the page); the space warning, finding kinds and the two "not
+   audited" notes are amber; a failing SIEM is a red callout in prose, not the
+   monospaced error box. Each section's controls sit in a panel; records show
+   the command bold with its class as a tag and a failed outcome in red. */
+.audit-log .check-row { font-size: var(--t-sm); color: var(--muted); }
+.audit-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s-3); }
+.audit-filters > .field > :is(input, select) { min-width: 160px; }
+.audit-filters > .primary, .audit-filters > .btn { margin-left: auto; }
+.audit-log td.nowrap, .audit-cmd { white-space: nowrap; }
+.audit-cmd { font-weight: 600; }
+.audit-class { margin-left: 6px; padding: 1px 6px; border-radius: 6px; font-size: var(--t-xs); color: var(--muted); border: 1px solid var(--border); letter-spacing: .04em; }
+.audit-outcome.bad { color: var(--red); }
+.audit-warn { margin-top: var(--s-3); padding: var(--s-3) var(--s-4); border-radius: var(--radius);
+  border: 1px solid color-mix(in srgb, var(--amber) 45%, var(--border)); background: color-mix(in srgb, var(--amber) 8%, var(--panel)); font-size: var(--t-sm); }
+.audit-warn > p:first-child { margin-top: 0; }
+.audit-warn > :last-child { margin-bottom: 0; }
+.audit-warn-h { margin: 0 0 6px; font-size: var(--t-xs); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--amber); }
+.audit-warn li + li { margin-top: 4px; }
+.audit-allgood { margin-top: var(--s-3); padding: var(--s-3) var(--s-4); border-radius: var(--radius); font-size: var(--t-sm);
+  border: 1px solid color-mix(in srgb, var(--green) 40%, var(--border)); background: color-mix(in srgb, var(--green) 7%, var(--panel)); color: color-mix(in srgb, var(--green) 70%, var(--text)); }
+.audit-pending { margin: var(--s-2) 0 0; font-size: var(--t-sm); color: var(--amber); }
+.audit-fail { margin: var(--s-2) 0 var(--s-3); padding: 10px 14px; border-radius: var(--radius-sm); font-size: var(--t-sm);
+  color: color-mix(in srgb, var(--red) 80%, var(--text)); background: color-mix(in srgb, var(--red) 9%, var(--panel)); border: 1px solid color-mix(in srgb, var(--red) 40%, var(--border)); }
+.audit-branch { margin-bottom: var(--s-2); }
+.audit-branch > select { min-width: 160px; }
