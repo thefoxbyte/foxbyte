@@ -1785,3 +1785,33 @@ fieldset.history-admin > legend.section-label { float: left; width: 100%; margin
 .lic-features { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
 .lic-features > li { padding: 3px 10px; border-radius: 999px; font-size: var(--t-xs); font-weight: 600;
   border: 1px solid color-mix(in srgb, var(--green) 40%, var(--border)); background: color-mix(in srgb, var(--green) 8%, transparent); color: color-mix(in srgb, var(--green) 75%, var(--text)); }
+
+/* ── Developer Guide (Dec 2026) ──────────────────────────────────────────────
+   A long page of prose: kept to a readable width, with contents at the top
+   that jump to each section, and numbered headings. The callout's accent
+   edge was lost (a later `border` overrode `borderLeft`), and the diagram's
+   emoji are gone in favour of the console's own type. */
+.guide { max-width: 980px; }
+.guide-top { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--s-3); }
+.guide-top .btn { white-space: nowrap; }
+.guide-toc { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: var(--s-4) 0 var(--s-5);
+  padding: var(--s-3) var(--s-4); border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
+.guide-toc .section-label { margin: 0 var(--s-2) 0 0; }
+.guide-toc a { font-size: var(--t-sm); padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border); color: var(--text); text-decoration: none; }
+.guide-toc a:hover { border-color: var(--accent); color: var(--accent); }
+.guide-idea { margin: var(--s-4) 0; padding: var(--s-3) var(--s-4); border: 1px solid var(--border);
+  border-left: 4px solid var(--accent); border-radius: 10px; background: var(--card); line-height: 1.6; }
+.guide-h { display: flex; align-items: center; gap: var(--s-3); scroll-margin-top: 80px; }
+.guide-num { display: inline-grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 9px;
+  font-size: var(--t-sm); font-weight: 700; color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border)); }
+.guide-diagram { display: flex; gap: 10px; align-items: stretch; flex-wrap: wrap; margin: var(--s-4) 0 var(--s-5); }
+.gd-box { flex: 1; min-width: 150px; border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px;
+  background: var(--card); text-align: center; display: flex; flex-direction: column; justify-content: center; gap: 2px; }
+.gd-gateway { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent); }
+.gd-title { font-weight: 700; margin-bottom: 2px; }
+.gd-sub { font-size: var(--t-xs); color: var(--muted); }
+.gd-arrow { color: var(--muted); font-size: 22px; align-self: center; }
+.gd-branches { flex: 1; min-width: 170px; display: flex; flex-direction: column; gap: 8px; }
+.gd-branch { flex-direction: row; justify-content: space-between; align-items: baseline; padding: 8px 14px; text-align: left; }
+.gd-branch b { font-family: var(--font-mono); font-size: var(--t-sm); }
