@@ -120,6 +120,17 @@ export default function LicensePage() {
   )
 }
 
+// A feature's name for people; the licence carries the engine's own short
+// names, and one this page does not know is shown as it is.
+const FEATURE_NAME: Record<string, string> = {
+  realtime: 'Realtime', anchors: 'Signed anchors', policy: 'Policy rules', impact: 'Impact analysis',
+  promotion: 'Change requests', export: 'Exports and evidence', pipelines: 'ETL pipelines',
+  'personal-data': 'Personal data', 'access-review': 'Access review', hardening: 'Hardening fixes',
+  masking: 'Masking', vault: 'Vault', dpdp: 'DPDP tools', sso: 'Single sign-on', gdpr: 'GDPR tools',
+  encryption: 'Encryption at rest',
+}
+const daysLeft = (iso: string) => Math.ceil((new Date(iso).getTime() - Date.now()) / 86_400_000)
+
 function Current({ lic }: { lic: License | null }) {
   if (!lic) {
     return (
@@ -128,19 +139,19 @@ function Current({ lic }: { lic: License | null }) {
       </section>
     )
   }
-  const tone = !lic.present ? '' : lic.state === 'active' ? 'ok' : lic.state === 'warning' ? 'warn' : 'bad'
+  const tone = !lic.present ? '' : lic.state === 'active' ? 'ok' : lic.state === 'warning' ? 'warn' : 'danger'
   return (
     <section className="panel" style={{ marginTop: 18 }}>
-      <div className="row" style={{ gap: 10, alignItems: 'baseline', flexWrap: 'wrap' }}>
+      <div className="lic-head">
         <h2 style={{ marginTop: 0, marginBottom: 0 }}>Installed</h2>
-        <span className={`tag ${tone}`} data-testid="licence-state">
+        <span className={`badge ${tone}`} data-testid="licence-state">
           {lic.present ? lic.state : 'none'}
         </span>
-        <span className="muted" style={{ fontSize: 13 }}>{lic.edition} edition</span>
+        <span className="muted lic-edition">{lic.edition.charAt(0).toUpperCase() + lic.edition.slice(1)} edition</span>
       </div>
 
       {lic.present ? (
-        <div className="table-wrap" style={{ marginTop: 12 }}>
+        <div className="table-wrap lic-facts">
           <table>
             <tbody>
               {lic.id && <tr><td className="muted">Licence</td><td><code>{lic.id}</code></td></tr>}
@@ -148,7 +159,10 @@ function Current({ lic }: { lic: License | null }) {
               {lic.expires && (
                 <tr>
                   <td className="muted">Expires</td>
-                  <td>{new Date(lic.expires).toLocaleDateString()}</td>
+                  <td>
+                    {new Date(lic.expires).toLocaleDateString()}
+                    {(() => { const d = daysLeft(lic.expires); return d >= 0 && <span className={'lic-left' + (d <= 30 ? ' soon' : '')}>in {d} day{d === 1 ? '' : 's'}</span> })()}
+                  </td>
                 </tr>
               )}
               {/* An empty fingerprint is a site licence — not tied to a
@@ -161,7 +175,16 @@ function Current({ lic }: { lic: License | null }) {
                   <td>{lic.issuedFor ? <code>{lic.issuedFor}</code> : 'any — this is a site licence'}</td>
                 </tr>
               )}
-              <tr><td className="muted">Unlocks</td><td>{lic.features.join(', ') || '—'}</td></tr>
+              <tr>
+                <td className="muted">Unlocks</td>
+                <td>
+                  {lic.features.length === 0 ? '—' : (
+                    <ul className="lic-features" aria-label="Features it unlocks">
+                      {lic.features.map(f => <li key={f} title={f}>{FEATURE_NAME[f] ?? f}</li>)}
+                    </ul>
+                  )}
+                </td>
+              </tr>
             </tbody>
           </table>
         </div>

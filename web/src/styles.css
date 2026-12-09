@@ -1770,3 +1770,18 @@ fieldset.history-admin > legend.section-label { float: left; width: 100%; margin
 .sso-now dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px var(--s-4); margin: 0; font-size: var(--t-sm); }
 .sso-now dt { color: var(--muted); }
 .sso-now dd { margin: 0; overflow-wrap: anywhere; }
+
+/* ── Licence (Dec 2026) ──────────────────────────────────────────────────────
+   The state was a .tag, which nothing styles, so "active" read as plain text;
+   it is a badge now. The facts' labels no longer wrap, the expiry says how
+   long is left (amber inside 30 days), and the features are chips with names
+   people use. */
+.lic-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-3); }
+.lic-edition { font-size: var(--t-sm); }
+.lic-facts { margin-top: var(--s-4); }
+.lic-facts td:first-child { width: 140px; white-space: nowrap; vertical-align: top; }
+.lic-left { margin-left: var(--s-2); font-size: var(--t-xs); color: var(--muted); }
+.lic-left.soon { color: var(--amber); font-weight: 600; }
+.lic-features { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.lic-features > li { padding: 3px 10px; border-radius: 999px; font-size: var(--t-xs); font-weight: 600;
+  border: 1px solid color-mix(in srgb, var(--green) 40%, var(--border)); background: color-mix(in srgb, var(--green) 8%, transparent); color: color-mix(in srgb, var(--green) 75%, var(--text)); }
