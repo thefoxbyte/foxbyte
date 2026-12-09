@@ -14,7 +14,7 @@ const when = (unix?: number | null) => (unix ? new Date(unix * 1000).toLocaleStr
 function keyState(k: AppKey) {
   if (!k.revoked) return <span className="badge primary">active</span>
   return (
-    <span className="badge" title={k.compromised_since ? `reported compromised since ${when(k.compromised_since)}` : undefined}>
+    <span className={'badge' + (k.compromised_since ? ' danger' : '')} title={k.compromised_since ? `reported compromised since ${when(k.compromised_since)}` : undefined}>
       revoked {when(k.revoked)}{k.compromised_since ? ', reported compromised' : ''}
     </span>
   )
@@ -111,11 +111,13 @@ export default function Applications() {
       {note && <div className="ok" role="status" style={{ marginTop: 12 }}>{note}</div>}
 
       {data && (
-        <div className="panel" style={{ marginTop: 8 }}>
-          <div className="muted" style={{ fontSize: 13 }}>Every token for this install names</div>
-          <div><code data-testid="install-id">"aud": "{data.install_id}"</code></div>
+        <div className="panel app-aud" style={{ marginTop: 8 }}>
+          <div className="app-aud-line">
+            <span className="muted">Every token for this install names</span>
+            <code data-testid="install-id">"aud": "{data.install_id}"</code>
+          </div>
           {notReady.length > 0 && (
-            <p className="muted" style={{ margin: '8px 0 0', fontSize: 13 }} data-testid="not-ready">
+            <p className="app-notready" data-testid="not-ready">
               Not ready to check tokens: {notReady.map(([b, v]) => `${b} (${v === 'unavailable'
                 ? 'its container predates the image that checks them: restart the engine'
                 : v === 'not installed' ? `fox ledger upgrade ${b}` : v})`).join('; ')}.
@@ -128,24 +130,29 @@ export default function Applications() {
       {data && apps.length === 0 && <p className="muted">No application is registered.</p>}
       {apps.map(a => (
         <div key={a.name} className="panel" style={{ marginTop: 10 }} data-testid={`app-${a.name}`}>
-          <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-            <div>
-              <b>{a.name}</b>{' '}
-              <span className="muted">
-                {a.account ? <>account <code>{a.account}</code></> : 'its account was deleted: nothing can assert for it'}
-                {' · '}tokens live at most {Math.round(a.max_life_seconds / 60 * 10) / 10} min
-                {' · '}an invalid token {a.on_invalid === 'refuse' ? 'refuses the transaction' : 'is recorded for nobody, with the reason'}
-              </span>
+          <div className="app-head">
+            <div className="app-title">
+              <div className="app-name">
+                <b>{a.name}</b>
+                <span className="app-count">{a.keys.filter(k => !k.revoked).length} active key{a.keys.filter(k => !k.revoked).length === 1 ? '' : 's'}</span>
+              </div>
+              <div className="app-facts">
+                {a.account
+                  ? <span>account <code>{a.account}</code></span>
+                  : <span className="badge warn">its account was deleted: nothing can assert for it</span>}
+                <span>tokens live at most {Math.round(a.max_life_seconds / 60 * 10) / 10} min</span>
+                <span>an invalid token {a.on_invalid === 'refuse' ? 'refuses the transaction' : 'is recorded for nobody, with the reason'}</span>
+              </div>
             </div>
-            <div className="row" style={{ gap: 6 }}>
+            <div className="app-actions">
               <button className="ghost" disabled={busy} onClick={() => { setAdding(adding === a.name ? null : a.name); setNewKey('') }}>Add key</button>
               <button className="ghost danger" disabled={busy} onClick={() => remove(a)}>Remove</button>
             </div>
           </div>
-          {a.keys.length === 0 ? <p className="muted" style={{ margin: '8px 0 0' }}>No key yet: add one to accept its tokens.</p> : (
-            <div className="table-wrap" style={{ marginTop: 8 }}>
+          {a.keys.length === 0 ? <p className="app-nokey">No key yet: add one to accept its tokens.</p> : (
+            <div className="table-wrap app-keys">
               <table aria-label={`Keys of ${a.name}`}>
-                <thead><tr><th>Key id (<code>kid</code>)</th><th>Added</th><th>State</th><th></th></tr></thead>
+                <thead><tr><th>Key id <span className="app-kid">(kid)</span></th><th>Added</th><th>State</th><th></th></tr></thead>
                 <tbody>
                   {a.keys.map(k => (
                     <tr key={k.kid}>
@@ -175,8 +182,8 @@ export default function Applications() {
       ))}
 
       <h2 style={{ marginTop: 22 }}>Register an application</h2>
-      <div className="panel">
-        <div className="row" style={{ flexWrap: 'wrap', gap: 10 }}>
+      <div className="panel app-reg">
+        <div className="app-reg-grid">
           <label className="field"><span>Name (its tokens' <code>iss</code>)</span>
             <input value={name} onChange={e => setName(e.target.value)} placeholder="shop" />
           </label>
@@ -198,14 +205,14 @@ export default function Applications() {
             </select>
           </label>
         </div>
-        <label className="field" style={{ display: 'flex', marginTop: 10 }}>Public key (Ed25519)
-          <textarea rows={3} style={{ width: '100%', fontFamily: 'var(--font-mono)' }} value={pub} onChange={e => setPub(e.target.value)}
+        <label className="field">Public key (Ed25519)
+          <textarea rows={3} style={{ fontFamily: 'var(--font-mono)' }} value={pub} onChange={e => setPub(e.target.value)}
             placeholder="-----BEGIN PUBLIC KEY----- … (openssl pkey -in key.pem -pubout), a JWK, or the 32 bytes in hex" />
         </label>
-        <label className="field" style={{ display: 'flex', marginTop: 10, maxWidth: 360 }}>Key id (optional; the key's thumbprint if empty)
+        <label className="field app-kidfield">Key id (optional; the key's thumbprint if empty)
           <input value={kid} onChange={e => setKid(e.target.value)} placeholder="2026-10" />
         </label>
-        <p className="muted" style={{ fontSize: 13 }}>
+        <p className="hint app-reg-hint">
           Use an account of the application's own, never a person's: anyone who can log in as it can assert any user.
           Its agent keys cannot assert.
         </p>
