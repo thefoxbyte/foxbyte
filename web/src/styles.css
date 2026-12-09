@@ -1673,3 +1673,33 @@ form.panel .row > .field.cmp-days > input { width: 110px; }
   color: color-mix(in srgb, var(--red) 80%, var(--text)); background: color-mix(in srgb, var(--red) 9%, var(--panel)); border: 1px solid color-mix(in srgb, var(--red) 40%, var(--border)); }
 .audit-branch { margin-bottom: var(--s-2); }
 .audit-branch > select { min-width: 160px; }
+
+/* ── Hardening (Dec 2026) ────────────────────────────────────────────────────
+   A pass was the blue badge and a fail the grey one; now pass is green, fail
+   red, for-a-person amber. The counts lead as four cards; the controls sit in
+   one bar (exports on the right); every section's table has the same columns,
+   and a section with failures says how many. */
+.hd-bar { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: var(--s-3); }
+.hd-pick { display: flex; align-items: flex-end; flex-wrap: wrap; gap: var(--s-3); }
+.hd-pick > .field > select { min-width: 140px; }
+.hd-pick .check-row { font-size: var(--t-sm); color: var(--muted); padding-bottom: 8px; }
+.hd-exports { display: flex; gap: 6px; }
+.hd-exports > :is(a, button) { padding: 7px 14px; font-size: var(--t-sm); }
+.hd-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-3); margin-top: var(--s-4); }
+.hd-stat { display: flex; flex-direction: column; gap: 2px; padding: var(--s-3) var(--s-4); margin: 0; }
+.hd-stat > span { font-size: var(--t-xs); color: var(--muted); }
+.hd-stat > b { font-size: 26px; line-height: 1.1; }
+.hd-stat.pass.some > b { color: var(--green); }
+.hd-stat.fail.some { border-color: color-mix(in srgb, var(--red) 45%, var(--border)); background: color-mix(in srgb, var(--red) 6%, var(--panel)); }
+.hd-stat.fail.some > b { color: var(--red); }
+.hd-stat.manual.some { border-color: color-mix(in srgb, var(--amber) 45%, var(--border)); background: color-mix(in srgb, var(--amber) 6%, var(--panel)); }
+.hd-stat.manual.some > b { color: var(--amber); }
+.hd-summary { margin: var(--s-3) 0 0; font-size: var(--t-sm); }
+.hd-h { display: flex; align-items: center; gap: var(--s-3); margin-top: var(--s-5); }
+.hd-h .badge { font-size: var(--t-xs); font-weight: 600; }
+.hd-table { table-layout: fixed; width: 100%; }
+.hd-level { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.hd-found, .hd-fix { font-size: 13px; overflow-wrap: anywhere; }
+.hd-fix code { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 900px) { .hd-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media print { .hd-stats { grid-template-columns: repeat(4, 1fr); } }
