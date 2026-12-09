@@ -118,7 +118,9 @@ describe('Vault page', () => {
     expect(b.textContent).toContain('Backed up: yes')
     expect(b.textContent).toContain('s3://wal-archive/vault/7581234567890123456')
     expect(b.textContent).toContain('base_000000010000000000000006, 2h ago')
-    expect(b.textContent).toContain('WAL copied to the bucket 60s ago')
+    // The fixture says a minute ago when it is built; the page renders a moment
+    // later, so a slow runner can round it to 61s.
+    expect(b.textContent).toMatch(/WAL copied to the bucket 6\ds ago/)
     expect(screen.getByTestId('vault-restore').textContent).toMatch(/Restore: proven · base backup base_0+10+6 restored 30m ago, opened with the software token bc2a47a12f89a62c, in 4s/)
     expect(screen.getByTestId('vault-standby').textContent).toContain('Standby at 172.29.213.4: streaming · 0 bytes behind')
     expect(screen.getByTestId('vault-token-export').textContent).toContain('as the token is now')
