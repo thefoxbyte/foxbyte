@@ -1547,3 +1547,7 @@ form.panel .row > .field:has(> select) { min-width: 120px; }
 .reason-panel .field > input { width: 100%; }
 .reason-panel p { margin: 0; font-size: var(--t-sm); }
 form.panel > p.hint { font-size: var(--t-xs); margin-top: calc(-1 * var(--s-1)); }
+/* A dropdown in a row of fields is never narrower than a short name: an
+   empty one (no provider yet) collapsed to its arrow, and a one-word choice
+   left no room to read it. */
+.panel .row > .field > select, .panel form.row > .field > select { min-width: 160px; }

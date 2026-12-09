@@ -99,6 +99,7 @@ export default function SSODirectory({ providers, licensed }: { providers: SSOPr
         )}
         <form className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }} onSubmit={addGroup}>
           <label className="field">From<select aria-label="Group source" value={grp.source || sources[0] || ''} onChange={e => setGrp(g => ({ ...g, source: e.target.value }))}>
+            {sources.length === 0 && <option value="">no provider yet</option>}
             {sources.map(s => <option key={s} value={s}>{s === 'ldap' ? 'the directory' : s}</option>)}
           </select></label>
           <label className="field">Group<input aria-label="Group name" value={grp.group} onChange={e => setGrp(g => ({ ...g, group: e.target.value }))} /></label>
@@ -126,6 +127,7 @@ export default function SSODirectory({ providers, licensed }: { providers: SSOPr
         <form className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }} onSubmit={enforce}>
           <label className="field">Domain<input aria-label="Domain to enforce" placeholder="example.com" value={dom.domain} onChange={e => setDom(d => ({ ...d, domain: e.target.value }))} /></label>
           <label className="field">Through<select aria-label="Enforced through" value={dom.provider || providers[0]?.name || ''} onChange={e => setDom(d => ({ ...d, provider: e.target.value }))}>
+            {providers.length === 0 && <option value="">no provider yet</option>}
             {providers.map(p => <option key={p.name} value={p.name}>{p.label}</option>)}
           </select></label>
           <button className="primary" disabled={busy || !licensed || providers.length === 0 || !dom.domain.trim()}>Enforce…</button>
