@@ -1509,3 +1509,41 @@ td button.sm { padding: 2px 10px; font-size: 12px; }
    the New function card's line fits on one row. */
 .wb-rail { width: 260px; }
 .wb-rail .obj-list { max-height: none; }
+
+/* ── Forms in a panel (Dec 2026) ─────────────────────────────────────────────
+   A .field is inline-flex, so fields and the submit button placed straight in
+   a form flowed side by side like words: labels ran together ("one a lineWhat
+   to set…"), textareas took whatever width was left, and a button sat halfway
+   up beside a label. A panel form now stacks its parts with even spacing; a
+   field placed on its own takes the full width; a row of fields shares the
+   width evenly; and a row that ends in a button lets the fields grow and keeps
+   the button on their baseline. */
+form.panel { display: flex; flex-direction: column; gap: var(--s-3); }
+form.panel > :is(h2, h3) { margin: 0; }
+form.panel > p { margin: 0; }
+form.panel > ul { margin: 0; }
+form.panel > .field, .panel > .field.wide { display: flex; width: 100%; }
+form.panel .field > :is(input, select, textarea), .panel > .field.wide > input { width: 100%; }
+form.panel .field textarea { resize: vertical; min-height: 68px; line-height: 1.5; }
+form.panel > button, form.panel > .row > button:only-child { align-self: flex-start; }
+form.panel > .row { margin: 0; }
+/* A row of fields only: an even grid. */
+form.panel .row:has(> .field):not(:has(> :not(.field))) {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: var(--s-3);
+}
+/* Fields beside a button: the fields grow, the button stays at the end. */
+form.panel .row:has(> .field):has(> button) { align-items: flex-end; }
+form.panel .row:has(> button) > .field { flex: 1 1 200px; }
+form.panel .row > .field:has(> select) { min-width: 120px; }
+
+/* A page's own grouping, above a run of panels. */
+.section-label {
+  margin: var(--s-6) 0 var(--s-2); font-size: var(--t-xs); text-transform: uppercase;
+  letter-spacing: .08em; font-weight: 700; color: var(--faint);
+}
+/* The reason a page's settings change, asked once for the panels below it. */
+.reason-panel { display: flex; flex-direction: column; gap: var(--s-1); margin-top: var(--s-3); }
+.reason-panel .field { display: flex; width: 100%; }
+.reason-panel .field > input { width: 100%; }
+.reason-panel p { margin: 0; font-size: var(--t-sm); }
+form.panel > p.hint { font-size: var(--t-xs); margin-top: calc(-1 * var(--s-1)); }

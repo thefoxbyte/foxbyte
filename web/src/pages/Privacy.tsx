@@ -115,7 +115,12 @@ export default function Privacy() {
       {msg && <p className="ok" data-testid="privacy-msg">{msg}</p>}
       {admin && st && (
         <>
-          <label className="field" style={{ marginTop: 12 }}>Why (for the security log)<input aria-label="Why it changes" value={reason} onChange={e => setReason(e.target.value)} /></label>
+          <div className="section-label">Settings</div>
+          {/* Asked once, for the two saves below it that need one. */}
+          <div className="panel reason-panel">
+            <label className="field">Why these settings change<input aria-label="Why it changes" placeholder="e.g. we now serve customers in the EU" value={reason} onChange={e => setReason(e.target.value)} /></label>
+            <p className="muted">Recorded in the security log with each save of the laws or the controller below. Both stay disabled until it is filled.</p>
+          </div>
 
           <form className="panel" style={{ marginTop: 12 }} onSubmit={saveLaws} data-testid="privacy-laws">
             <h2 style={{ marginTop: 0 }}>Laws</h2>
@@ -167,7 +172,8 @@ export default function Privacy() {
             </form>
           )}
 
-          <form className="panel" style={{ marginTop: 12 }} onSubmit={ask} data-testid="privacy-access">
+          <div className="section-label">A person&rsquo;s requests</div>
+          <form className="panel" onSubmit={ask} data-testid="privacy-access">
             <h2 style={{ marginTop: 0 }}>A person&rsquo;s request for their data</h2>
             <p className="muted" style={{ marginTop: 0 }}>
               The right of access and to portability (GDPR Articles 15 and 20; DPDP Act s.11): the person&rsquo;s rows, found as an
@@ -180,7 +186,7 @@ export default function Privacy() {
               <label className="field" style={{ flex: 1, minWidth: 200 }}>Note (optional)<input aria-label="Access note" placeholder="ticket 4711" value={note} onChange={e => setNote(e.target.value)} /></label>
               <label className="field">For rights request # (optional)<input aria-label="Rights request for the access" inputMode="numeric" value={rq} onChange={e => setRq(e.target.value.replace(/\D/g, ''))} placeholder="the register's number" /></label>
             </div>
-            <label className="field">The values the person is known by, one a line (category:value, or the value)
+            <label className="field">The values the person is known by, one a line (category:value, or the value alone)
               <textarea aria-label="Values" rows={3} placeholder={'email:asha@example.in\nphone:+91 98765 43210'} value={values} onChange={e => setValues(e.target.value)} />
             </label>
             <button className="primary" disabled={busy || !values.trim()}>{busy ? 'Searching…' : 'Find their data'}</button>

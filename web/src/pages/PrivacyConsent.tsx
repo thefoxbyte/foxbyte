@@ -65,12 +65,16 @@ export default function PrivacyConsent({ laws }: { laws: string[] }) {
           tables whose <Link to="/dpdp-inventory">inventory</Link> entry rests on consent are restricted at once, and an erasure of those tables alone is
           made for an admin to apply. Tables resting on another basis, or kept by a law, are left, and the answer says why.
         </p>
-        <label className="field">The values the person is known by, one a line (category:value, or the value)
-          <textarea aria-label="Values for the consent" rows={2} placeholder="email:asha@example.in" value={values} onChange={e => setValues(e.target.value)} />
-        </label>
-        <label className="field">Consent IDs withdrawn (optional, one a line): only the person&rsquo;s rows holding one of them
-          <textarea aria-label="Consent IDs" rows={2} placeholder="c-5521" value={ids} onChange={e => setIds(e.target.value)} />
-        </label>
+        <div className="row">
+          <label className="field">The values the person is known by, one a line
+            <textarea aria-label="Values for the consent" rows={3} placeholder={'email:asha@example.in\nphone:+91 98765 43210'} value={values} onChange={e => setValues(e.target.value)} />
+          </label>
+          <label className="field">Consent IDs withdrawn (optional, one a line)
+            <textarea aria-label="Consent IDs" rows={3} placeholder="c-5521" value={ids} onChange={e => setIds(e.target.value)}
+              title="With IDs, only the person's rows holding one of them; without, every row of theirs that rests on consent" />
+          </label>
+        </div>
+        <p className="muted hint">A value is <code>category:value</code> or the value alone. With consent IDs, only the person&rsquo;s rows holding one of them are touched.</p>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           <label className="field">For a withdrawal filed before, # (optional)
             <input aria-label="Withdrawal request" inputMode="numeric" value={rq} onChange={e => setRq(e.target.value.replace(/\D/g, ''))} placeholder="the register's number" />
