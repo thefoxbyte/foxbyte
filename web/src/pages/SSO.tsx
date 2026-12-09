@@ -78,7 +78,8 @@ export default function SSO() {
 
       {admin && (
         <>
-          <div className="panel" style={{ marginTop: 12 }} data-testid="sso-list">
+          <div className="section-label">Sign-in providers</div>
+          <div className="panel" data-testid="sso-list">
             <h2 style={{ marginTop: 0 }}>Providers</h2>
             {list.length === 0 ? <p className="muted">None yet.</p> : (
               <div className="table-wrap">

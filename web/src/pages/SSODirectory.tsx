@@ -73,7 +73,12 @@ export default function SSODirectory({ providers, licensed }: { providers: SSOPr
     <div data-testid="sso-directory">
       {err && <div className="err" data-testid="ssod-err" style={{ marginTop: 12 }}>{err}</div>}
       {msg && <p className="ok" data-testid="ssod-msg">{msg}</p>}
-      <label className="field" style={{ marginTop: 12 }}>Why<input aria-label="Why it changes" placeholder="for the security log" value={reason} onChange={e => setReason(e.target.value)} /></label>
+      <div className="section-label">Groups, domains and the directory</div>
+      {/* Asked once, for every change in the three panels below. */}
+      <div className="panel reason-panel">
+        <label className="field">Why these change<input aria-label="Why it changes" placeholder="e.g. the platform team moves to Okta" value={reason} onChange={e => setReason(e.target.value)} /></label>
+        <p className="muted">Recorded in the security log with each change to the groups, enforced domains or directory below.</p>
+      </div>
 
       <div className="panel" style={{ marginTop: 12 }} data-testid="sso-groups">
         <h2 style={{ marginTop: 0 }}>Groups</h2>
