@@ -1726,3 +1726,27 @@ fieldset.history-admin { margin: var(--s-4) 0 0; border: 0; padding: var(--s-3) 
 fieldset.history-admin > legend.section-label { float: left; width: 100%; margin-bottom: var(--s-2); padding: 0; }
 .qh-keep { clear: both; }
 .qh-keep > select { min-width: 160px; }
+
+/* ── Security (Dec 2026) ─────────────────────────────────────────────────────
+   Your three factors side by side as cards, each heading carrying where it
+   stands (on/off, how many); passkeys a list with Remove on the right; the
+   authenticator card spans the row while its QR code is up. For admins, an
+   account the policy requires and that has nothing set up is a red badge. */
+.sec-factors { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-3); margin-top: var(--s-4); align-items: stretch; }
+.sec-card { margin: 0; display: flex; flex-direction: column; }
+.sec-card.wide { grid-column: 1 / -1; }
+.sec-card > :last-child { margin-top: auto; }
+.sec-card p { font-size: var(--t-sm); }
+.sec-h { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); margin: 0 0 var(--s-3); font-size: var(--t-lg, 20px); }
+.sec-h .badge { font-size: var(--t-xs); }
+.sec-note { margin-top: 0; }
+.sec-list { list-style: none; margin: 0 0 var(--s-3); padding: 0; }
+.sec-list > li { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); padding: 8px 0; border-bottom: 1px solid var(--border); font-size: var(--t-sm); }
+.sec-list > li:last-child { border-bottom: 0; }
+.sec-list > li > button { padding: 4px 10px; font-size: var(--t-xs); flex: 0 0 auto; }
+.sec-add { display: flex; align-items: flex-end; gap: var(--s-2); }
+.sec-add > .field { flex: 1; min-width: 0; }
+.sec-add > .field > input { width: 100%; }
+@media (max-width: 1100px) { .sec-factors { grid-template-columns: 1fr; } }
+.sec-card > button { align-self: flex-start; }
+.sec-factors:has(> .wide) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
