@@ -1598,3 +1598,23 @@ form.panel > p.hint { font-size: var(--t-xs); margin-top: calc(-1 * var(--s-1));
 .ar-limits { margin-top: var(--s-5); }
 .ar-limits h3 { margin-top: 0; }
 .ar-limits ul { margin: 0; }
+
+/* ── Review campaigns (Dec 2026) ─────────────────────────────────────────────
+   Decisions and states as badges (a revoke used to take the page's error box:
+   red, monospaced, in the middle of a table), the note and both buttons on one
+   line, a decided-so-far bar, and a late campaign said in amber, not as an
+   error. */
+.badge.ok { color: var(--green); border-color: color-mix(in srgb, var(--green) 45%, var(--border)); background: color-mix(in srgb, var(--green) 10%, transparent); }
+.badge.danger { color: var(--red); border-color: color-mix(in srgb, var(--red) 45%, var(--border)); background: color-mix(in srgb, var(--red) 10%, transparent); }
+.badge.cmp-undecided { color: var(--muted); }
+.cmp-outcome { font-size: 12px; color: color-mix(in srgb, var(--red) 70%, var(--text)); margin-top: 3px; max-width: 260px; }
+.cmp-due { font-size: var(--t-sm); margin: var(--s-3) 0 0; }
+.cmp-due.late { color: var(--amber); font-weight: 600; }
+form.panel .row > .field.cmp-days { flex: 0 0 auto; }
+form.panel .row > .field.cmp-days > input { width: 110px; }
+.cmp-act { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
+.cmp-act input { width: 130px; padding: 5px 10px; font-size: var(--t-sm); }
+.cmp-act button { padding: 5px 12px; font-size: var(--t-sm); }
+.cmp-progress { display: flex; align-items: center; gap: var(--s-3); margin: var(--s-2) 0 var(--s-3); font-size: var(--t-sm); }
+.cmp-bar { flex: 0 0 220px; height: 6px; border-radius: 999px; background: color-mix(in srgb, var(--muted) 18%, transparent); overflow: hidden; }
+.cmp-bar > div { height: 100%; border-radius: inherit; background: var(--green); }

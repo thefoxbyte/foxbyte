@@ -23,6 +23,19 @@ export function decisionText(l: CampaignLine) {
   return l.outcome ? `${l.decision}: ${l.outcome}` : l.decision
 }
 
+// How a line's decision looks: a badge for the decision, and what a revoke did
+// underneath it. The text reads as decisionText does ("revoke: account
+// disabled…"), for a screen reader and for anything that reads the row.
+function Decision({ l }: { l: CampaignLine }) {
+  if (!l.decision) return <span className="badge cmp-undecided">undecided</span>
+  return (
+    <>
+      <span className={'badge ' + (l.decision === 'revoke' ? 'danger' : 'ok')}>{l.decision}</span>
+      {l.outcome && <><span className="sr-only">: </span><div className="cmp-outcome">{l.outcome}</div></>}
+    </>
+  )
+}
+
 export default function Campaigns() {
   const { can, edition } = useFeatures()
   const licensed = can('access-review')
@@ -95,7 +108,7 @@ export default function Campaigns() {
       {msg && <p className="ok" data-testid="campaign-msg">{msg}</p>}
 
       {due && (
-        <p data-testid="campaign-due" className={due.due ? 'err' : 'muted'}>
+        <p data-testid="campaign-due" className={'cmp-due ' + (due.due ? 'late' : 'muted')}>
           {due.last == null
             ? `No campaign has been signed off yet; one is due every ${due.every} days.`
             : due.due
@@ -109,7 +122,7 @@ export default function Campaigns() {
           <h2 style={{ marginTop: 0 }}>Start a campaign</h2>
           <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
             <label className="field" style={{ flex: 1, minWidth: 220 }}>Name (blank: today&rsquo;s date)<input aria-label="Campaign name" value={name} onChange={e => setName(e.target.value)} /></label>
-            <label className="field">Days to decide<input aria-label="Days to decide" type="number" min={1} max={365} value={days} onChange={e => setDays(e.target.value)} style={{ width: 90 }} /></label>
+            <label className="field cmp-days">Days to decide<input aria-label="Days to decide" type="number" min={1} max={365} value={days} onChange={e => setDays(e.target.value)} /></label>
             <button className="primary" disabled={busy}>Start</button>
           </div>
         </form>
@@ -123,7 +136,7 @@ export default function Campaigns() {
             <tbody>{list.map(c => (
               <tr key={c.id} data-testid={`campaign-${c.id}`}>
                 <td>{c.id}</td><td>{c.name}</td>
-                <td className={c.overdue ? 'err' : undefined}>{c.overdue ? 'open, overdue' : c.state}</td>
+                <td><span className={'badge ' + (c.overdue ? 'danger' : c.state === 'open' ? 'primary' : 'ok')}>{c.overdue ? 'open, overdue' : c.state}</span></td>
                 <td className="num">{c.lineCount}</td><td className="num">{c.undecided}</td><td className="num">{c.revoked}</td>
                 <td>{day(c.deadline)}</td><td>{c.signedBy ? `${c.signedBy}, ${day(c.signedAt)}` : ''}</td>
                 <td><button className="ghost" onClick={() => show(c.id)}>Open</button></td>
@@ -141,6 +154,12 @@ export default function Campaigns() {
             {open.state === 'signed' && <> · signed off by {open.signedBy} {when(open.signedAt)}</>}
           </p>
           {open.digest && <p data-testid="campaign-digest" style={{ fontSize: 13 }}>SHA-256 <code>{open.digest}</code></p>}
+          {open.lineCount > 0 && (
+            <div className="cmp-progress" aria-hidden>
+              <div className="cmp-bar"><div style={{ width: `${Math.round(100 * (open.lineCount - open.undecided) / open.lineCount)}%` }} /></div>
+              <span className="muted">{open.lineCount - open.undecided} of {open.lineCount} decided</span>
+            </div>
+          )}
           <div className="row" style={{ gap: 8 }}>
             <a className="btn ghost" href={campaignCsvUrl(open.id)} download>CSV</a>
             {open.state === 'open' && licensed && (
@@ -157,15 +176,15 @@ export default function Campaigns() {
                   <td className="num">{l.n}</td><td>{l.account}</td>
                   <td>{l.what}{l.groupGiven && <div className="muted" style={{ fontSize: 12 }}>given by {l.groupGiven}: revoke it at the group</div>}</td>
                   <td className="muted" style={{ fontSize: 13 }}>{l.detail}</td>
-                  <td className={l.decision === 'revoke' ? 'err' : undefined}>
-                    {decisionText(l)}{l.decidedBy && <div className="muted" style={{ fontSize: 12 }}>{l.decidedBy}{l.note ? `: ${l.note}` : ''}</div>}
+                  <td>
+                    <Decision l={l} />{l.decidedBy && <div className="muted" style={{ fontSize: 12 }}>{l.decidedBy}{l.note ? `: ${l.note}` : ''}</div>}
                   </td>
                   <td>
                     {open.state === 'open' && licensed && l.decision !== 'revoke' && (own
                       ? <span className="muted" style={{ fontSize: 12 }}>yours: another admin decides</span>
                       : (
-                        <div className="row" style={{ gap: 4, flexWrap: 'wrap' }}>
-                          <input aria-label={`Note for line ${l.n}`} placeholder="note" value={notes[l.n] ?? ''} style={{ width: 120 }}
+                        <div className="cmp-act">
+                          <input aria-label={`Note for line ${l.n}`} placeholder="note" value={notes[l.n] ?? ''}
                             onChange={e => setNotes(x => ({ ...x, [l.n]: e.target.value }))} />
                           <button className="ghost" disabled={busy} onClick={() => decide(open, l, 'approve')}>Approve</button>
                           {!l.groupGiven && <button className="ghost danger" disabled={busy} onClick={() => decide(open, l, 'revoke')}>Revoke</button>}
