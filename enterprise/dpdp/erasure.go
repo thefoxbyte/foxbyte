@@ -365,7 +365,7 @@ type buildOpts struct {
 	only      string
 	retention bool
 	scope     branch.ErasureScope // a consent withdrawal's tables and consent IDs (A3)
-	noText    bool // the caller has no use for the text that mentions them
+	noText    bool                // the caller has no use for the text that mentions them
 }
 
 func (s *state) table(k tkey) (*tableRows, error) {

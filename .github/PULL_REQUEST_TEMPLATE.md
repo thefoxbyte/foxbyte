@@ -13,7 +13,7 @@
 <!-- Commands you ran, and what you saw. Say if you did not run the engine. -->
 
 - [ ] `make vet` and `make test`
-- [ ] `gofmt -l cmd internal` prints nothing
+- [ ] `make fmt` lists no file
 - [ ] Web change: `npm --prefix web test` (and `tsc --noEmit` if types moved)
 
 ## Checklist
