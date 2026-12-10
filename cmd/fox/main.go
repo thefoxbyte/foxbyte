@@ -971,6 +971,8 @@ func branchCmd(args []string) {
 			os.Exit(2)
 		}
 		must(branch.Wake(args[1]))
+		// Its own line: waking no longer passes on docker's, the container's name.
+		fmt.Printf("branch %s is running\n", args[1])
 	case "diff":
 		diffCmd(args[1:])
 	case "request":
