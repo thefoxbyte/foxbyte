@@ -313,6 +313,15 @@ func licenceLine(enterprise, standby bool, l license.License, st license.Status,
 		return warn("licence", "none installed",
 			fmt.Sprintf("%s license activate <file>", brand.CLI))
 	}
+	if !enterprise && st.Unlocks() {
+		// A good licence on a Standard build: what a `fox update` run from a
+		// launcher that had not caught up with an engine switched in the
+		// console used to leave. Every paid page is locked, and nothing else
+		// says why.
+		return warn("licence",
+			l.ID+" is activated, but this is the standard build, which cannot use it — the paid features are locked",
+			fmt.Sprintf("%s upgrade --edition enterprise", brand.CLI))
+	}
 	switch st.State {
 	case license.Active:
 		return ok("licence", fmt.Sprintf("%s — %s, to %s", l.ID, l.Customer,

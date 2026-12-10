@@ -26,7 +26,8 @@ type fakeEngine struct {
 	oldV, newV    string
 	engineSwapped bool
 	failInstall   bool
-	newLine       string // what the new engine's `version` prints, if not "fox <newV>"
+	newLine       string // what the new engine's `version` prints, if not this edition's line for newV
+	engineEd      string // the installed engine's edition; "" is this build's
 }
 
 func (f *fakeEngine) where() string  { return "the fake VM" }
@@ -51,9 +52,13 @@ func (f *fakeEngine) output(bin string, args ...string) (string, error) {
 		if f.newLine != "" {
 			return f.newLine + "\n", nil
 		}
-		return "fox " + f.newV + "\n", nil
+		return versionLineOf(update.ThisEdition(), f.newV) + "\n", nil
 	}
-	return "fox " + f.oldV + "\n", nil
+	ed := f.engineEd
+	if ed == "" {
+		ed = update.ThisEdition()
+	}
+	return versionLineOf(ed, f.oldV) + "\n", nil
 }
 
 // fakeReleases serves a GitHub releases list with one release, v0.99.0.
@@ -96,6 +101,7 @@ type updateRun struct {
 	eng          *fakeEngine
 	out          bytes.Buffer
 	hostReplaced bool
+	hostTarget   update.Target
 	err          error
 }
 
@@ -119,8 +125,9 @@ func runFakeUpdateFrom(t *testing.T, srv *httptest.Server, current string, opts 
 		eh: r.eng,
 		hooks: updateHooks{
 			target: func() update.Target { return update.Target{GOOS: "linux", HostArch: "amd64"} },
-			replaceHost: func(files map[string]string, _ update.Target) error {
+			replaceHost: func(files map[string]string, t update.Target) error {
 				r.hostReplaced = true
+				r.hostTarget = t
 				return nil
 			},
 		},
@@ -335,5 +342,67 @@ func TestUpgradeRefusesTheWrongEdition(t *testing.T) {
 		if strings.Contains(c, "stop-services") || strings.Contains(c, "install-engine") {
 			t.Fatalf("something was changed: %v", r.eng.calls)
 		}
+	}
+}
+
+// The console's Install button switches only the engine. An update run from a
+// fox on this computer that has not caught up yet must keep the engine's
+// edition — it used to fetch its own for both, and an Enterprise engine came
+// back Standard with every paid page locked under a valid licence.
+func TestUpdateKeepsTheEnginesEdition(t *testing.T) {
+	ed := otherEdition()
+	tgt := update.Target{GOOS: "linux", HostArch: "amd64", Edition: ed}
+	engine := update.EngineAsset(tgt)
+	srv := fakeReleaseOf(t, map[string]string{
+		EngineAsset("amd64"): "engine 0.99.0 " + update.ThisEdition(),
+		engine:               "engine 0.99.0 " + ed,
+	}, false)
+	r := runFakeUpdateFrom(t, srv, "0.98.0", UpdateOptions{Yes: true}, func(_ *updater, e *fakeEngine) {
+		e.engineEd = ed
+		e.newLine = versionLineOf(ed, "0.99.0")
+	})
+	if r.err != nil {
+		t.Fatalf("update: %v\n%s", r.err, r.out.String())
+	}
+	if !strings.Contains(strings.Join(r.eng.calls, "\n"), "stage "+engine) {
+		t.Errorf("the engine's own edition (%s) was not the one staged: %v", ed, r.eng.calls)
+	}
+	if !r.hostReplaced || r.hostTarget.Edition != ed {
+		t.Errorf("fox on this computer was not brought to the engine's edition: replaced %v, target %+v", r.hostReplaced, r.hostTarget)
+	}
+	for _, want := range []string{"is the " + editionName(ed) + " edition and fox on this computer is", "Kept the engine's " + editionName(ed) + " edition"} {
+		if !strings.Contains(r.out.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, r.out.String())
+		}
+	}
+}
+
+// Whatever path picked the file, an engine of the wrong edition is never
+// installed — an update is checked as a switch always was.
+func TestUpdateRefusesTheWrongEditionToo(t *testing.T) {
+	r := runFakeUpdate(t, "0.98.0", UpdateOptions{Yes: true}, false, func(_ *updater, e *fakeEngine) {
+		e.newLine = versionLineOf(otherEdition(), "0.99.0")
+	})
+	if r.err == nil || !strings.Contains(r.err.Error(), "not the "+editionName(update.ThisEdition())+" edition") {
+		t.Fatalf("an engine of the other edition was accepted: %v", r.err)
+	}
+	for _, c := range r.eng.calls {
+		if strings.Contains(c, "stop-services") || strings.Contains(c, "install-engine") {
+			t.Fatalf("something was changed: %v", r.eng.calls)
+		}
+	}
+}
+
+// On Linux fox is the engine: there is no second program to disagree with.
+func TestUpdateOnLinuxKeepsItsOwnEdition(t *testing.T) {
+	r := runFakeUpdate(t, "0.98.0", UpdateOptions{Yes: true}, false, func(u *updater, e *fakeEngine) {
+		u.hooks.replaceHost = nil
+		e.engineEd = otherEdition()
+	})
+	if r.err != nil {
+		t.Fatalf("update: %v\n%s", r.err, r.out.String())
+	}
+	if strings.Contains(r.out.String(), "Kept the engine's") {
+		t.Errorf("a Linux update changed edition:\n%s", r.out.String())
 	}
 }

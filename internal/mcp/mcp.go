@@ -14,8 +14,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/thefoxbyte/foxbyte/internal/brand"
 	"github.com/thefoxbyte/foxbyte/internal/edition"
+	"github.com/thefoxbyte/foxbyte/internal/license"
 	"io"
 	"log"
 	"os"
@@ -340,9 +340,7 @@ func callTool(params json.RawMessage) map[string]any {
 	// missing.
 	if f, gated := gatedTools[p.Name]; gated && !edition.Has(f) {
 		return map[string]any{
-			"content": []map[string]any{{"type": "text", "text": fmt.Sprintf(
-				"%s Enterprise is needed for %s, and this install is the %s edition.",
-				brand.Product, edition.Describe(f), edition.Name())}},
+			"content": []map[string]any{{"type": "text", "text": license.Refusal(f) + "."}},
 			"isError": true,
 		}
 	}
