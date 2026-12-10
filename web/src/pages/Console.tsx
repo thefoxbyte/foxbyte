@@ -498,9 +498,11 @@ export default function Console() {
         <button className="ghost" onClick={explain} disabled={busy}
           title="The plan of the selected statement, or of the editor's only one">Explain</button>
         {/* An on/off button to look at, and still a checkbox underneath: the
-            keyboard, a screen reader and the tests all see the same control. */}
+            keyboard, a screen reader and the tests all see the same control.
+            The checkbox is invisible but covers the whole chip, so a click
+            anywhere on it lands on the checkbox itself. */}
         <label className={'toggle-chip' + (analyse ? ' on' : '')} title="Runs the statement to measure it, inside a transaction that is then rolled back">
-          <input type="checkbox" className="sr-only" aria-label="Analyse" checked={analyse} onChange={e => setAnalyse(e.target.checked)} />
+          <input type="checkbox" className="toggle-chip-input" aria-label="Analyse" checked={analyse} onChange={e => setAnalyse(e.target.checked)} />
           <IconChart /> <span>Analyse</span>
         </label>
         <label className={'override-toggle' + (allowDestructive ? ' on' : '')}
