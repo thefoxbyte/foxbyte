@@ -103,7 +103,8 @@ func appCmd(args []string) {
 		case "revoke":
 			ps := positionals(args[1:], "--compromised-since")
 			if len(ps) != 2 {
-				must(fmt.Errorf("usage: %s app key revoke <name> <kid> [--compromised-since <time>|now]", brand.CLI))
+				must(fmt.Errorf("usage: %s app key revoke <name> <kid> [--compromised-since <time>|now]%s", brand.CLI,
+					dashIDHint(args[1:], brand.CLI+" app key revoke <name> -- <kid>", "--compromised-since")))
 			}
 			var since *time.Time
 			if v := optValue(args, "--compromised-since"); v != "" {

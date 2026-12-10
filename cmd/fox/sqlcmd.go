@@ -202,6 +202,11 @@ func positionals(args []string, valueFlags ...string) []string {
 	var out []string
 	for i := 0; i < len(args); i++ {
 		a := args[i]
+		// Everything after a bare "--" is an argument, even one that starts
+		// with '-': an ID such as an app key's thumbprint can (F14).
+		if a == "--" {
+			return append(out, args[i+1:]...)
+		}
 		if a != "-" && strings.HasPrefix(a, "-") {
 			for _, f := range valueFlags {
 				if a == f {
@@ -220,4 +225,30 @@ func positionals(args []string, valueFlags ...string) []string {
 func isTerminal(f *os.File) bool {
 	st, err := f.Stat()
 	return err == nil && st.Mode()&os.ModeCharDevice != 0
+}
+
+// dashIDHint is what a command adds when it is short of arguments and one it
+// was given starts with '-' but is none of its options: most likely an ID
+// that begins with '-', which positionals reads as an option. It names the
+// way through, "--" before the ID; "" when nothing like that was given.
+func dashIDHint(args []string, usage string, options ...string) string {
+	for _, a := range args {
+		if a == "--" {
+			return ""
+		}
+		if a == "-" || !strings.HasPrefix(a, "-") {
+			continue
+		}
+		known := false
+		for _, o := range options {
+			if a == o || strings.HasPrefix(a, o+"=") {
+				known = true
+				break
+			}
+		}
+		if !known {
+			return fmt.Sprintf(" (%s is not an option; an ID that starts with '-' goes after \"--\": %s)", a, usage)
+		}
+	}
+	return ""
 }

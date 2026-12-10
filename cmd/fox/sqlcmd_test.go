@@ -73,6 +73,45 @@ func TestPositionals(t *testing.T) {
 	}
 }
 
+// F14: after a bare "--" every argument is one, even an ID that starts with
+// '-' (an app key's thumbprint can); before it nothing changes.
+func TestPositionalsAfterDoubleDash(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"intake", "revoke", "--", "-AbC12x"}, "intake revoke -AbC12x"},
+		{[]string{"shop", "--compromised-since", "now", "--", "-k1"}, "shop -k1"},
+		{[]string{"shop", "--", "-k1", "--compromised-since"}, "shop -k1 --compromised-since"},
+		{[]string{"intake", "revoke", "-AbC12x"}, "intake revoke"},
+		{[]string{"intake", "revoke", "--"}, "intake revoke"},
+	} {
+		if got := strings.Join(positionals(c.args, "--compromised-since"), " "); got != c.want {
+			t.Errorf("%q: %q, want %q", c.args, got, c.want)
+		}
+	}
+}
+
+// A command short of arguments says how to name an ID that starts with '-',
+// and only when it was given something that looks like one.
+func TestDashIDHint(t *testing.T) {
+	use := "fox privacy request intake revoke -- <id>"
+	if h := dashIDHint([]string{"intake", "revoke", "-AbC12x"}, use, "--account"); !strings.Contains(h, `-AbC12x is not an option`) || !strings.Contains(h, use) {
+		t.Errorf("a dash ID: %q", h)
+	}
+	for _, args := range [][]string{
+		{"intake", "revoke"},
+		{"intake", "revoke", "--account", "a@b"},
+		{"intake", "revoke", "--account=a@b"},
+		{"intake", "revoke", "--", "-AbC12x"},
+		{"intake", "revoke", "-"},
+	} {
+		if h := dashIDHint(args, use, "--account"); h != "" {
+			t.Errorf("%q: %q, want no hint", args, h)
+		}
+	}
+}
+
 // An Excel workbook is written as bytes: a zip whose sheet holds the result.
 func TestPrintSQLXLSX(t *testing.T) {
 	out := controlplane.SQLOutput{Results: []controlplane.SQLResult{

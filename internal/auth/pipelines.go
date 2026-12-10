@@ -29,7 +29,7 @@ type PipelineRun struct {
 }
 
 func (s *Store) CreatePipeline(userID int64, name, spec string) (Pipeline, error) {
-	id := randToken(8)
+	id := keyID()
 	now := time.Now().Unix()
 	if _, err := s.db.Exec(`INSERT INTO pipelines(id,user_id,name,spec,created,updated) VALUES(?,?,?,?,?,?)`,
 		id, userID, name, spec, now, now); err != nil {
@@ -84,7 +84,7 @@ func (s *Store) DeletePipeline(id string, userID int64) error {
 
 // StartRun records a run in progress and returns its id.
 func (s *Store) StartRun(pipelineID string, userID int64) (string, error) {
-	id := randToken(8)
+	id := keyID()
 	_, err := s.db.Exec(`INSERT INTO pipeline_runs(id,pipeline_id,user_id,status,started) VALUES(?,?,?,?,?)`,
 		id, pipelineID, userID, "running", time.Now().Unix())
 	return id, err

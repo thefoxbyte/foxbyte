@@ -58,7 +58,7 @@ func (s *Store) CreateRealtimeKey(userID int64, name, branchName string) (string
 		name = "realtime"
 	}
 	secret := RealtimeKeyPrefix + randToken(24)
-	id := randToken(8)
+	id := keyID()
 	prefix := secret[:12]
 	now := time.Now().Unix()
 	if _, err := s.db.Exec(
