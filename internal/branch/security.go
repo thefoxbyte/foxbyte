@@ -105,6 +105,35 @@ func AdminForFirstAccount(email string) {
 	}
 }
 
+// ClearStaleAdmin takes away the admin grant main and every running branch
+// still hold for an account that has just been created, and that therefore
+// cannot have been given one (see auth.Store.OnLaterUser). It covers the same
+// branches `fox admin grant` does without --branch. Best-effort like
+// AdminForFirstAccount: it must not stop an account being created, so a
+// failure is reported, not returned.
+func ClearStaleAdmin(email string) {
+	running, err := RunningBranches()
+	if err != nil || len(running) == 0 {
+		log.Printf("could not check for an admin grant left under %s (is main running?): %v — `fox admin list` shows one, `fox admin revoke %s` removes it", email, err, email)
+		return
+	}
+	for _, b := range running {
+		was, err := IsAdmin(b, email)
+		if err != nil {
+			log.Printf("could not check %s for an admin grant left under %s: %v — `fox admin revoke %s --branch %s` removes one", b, email, err, email, b)
+			continue
+		}
+		if !was {
+			continue
+		}
+		if err := RevokeAdmin(b, email); err != nil {
+			log.Printf("%s still holds an admin grant for %s from an earlier account with this email, and it could not be removed: %v — `fox admin revoke %s --branch %s` does it by hand", b, email, err, email, b)
+			continue
+		}
+		log.Printf("removed an admin grant %s still held for %s from an earlier account with this email; a new account starts without one", b, email)
+	}
+}
+
 // GrantAdmin makes email's per-user role a member of db_admin on a branch, so
 // that user may override the destructive-DDL guardrail there.
 func GrantAdmin(branchName, email string) error {

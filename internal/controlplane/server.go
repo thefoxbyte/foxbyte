@@ -66,6 +66,8 @@ func Serve(addr string) error {
 	// Whoever signs up first on a fresh install gets the admin grant: the engine
 	// no longer creates an account of its own to hold it.
 	store.OnFirstUser = func(u auth.User) { branch.AdminForFirstAccount(u.Email) }
+	// A new account never inherits an admin grant left under its email.
+	store.OnLaterUser = func(u auth.User) { branch.ClearStaleAdmin(u.Email) }
 
 	acl = access.New(store)
 	// The second factor's policy asks who is an admin (point 15).

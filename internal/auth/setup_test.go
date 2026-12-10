@@ -272,3 +272,25 @@ func TestPipelineMayReplace(t *testing.T) {
 		t.Error("allowed on a branch another account now owns")
 	}
 }
+
+// Every account after the first goes through OnLaterUser, whatever route made
+// it, and the first never does: the engine clears a stale admin grant there,
+// and the first account is the one that is meant to be an admin.
+func TestLaterAccountsRunTheirHook(t *testing.T) {
+	tokenIn(t)
+	s := testStore(t)
+	var first, later []string
+	s.OnFirstUser = func(u User) { first = append(first, u.Email) }
+	s.OnLaterUser = func(u User) { later = append(later, u.Email) }
+	for _, e := range []string{"a@x.com", "b@x.com", "c@x.com"} {
+		if _, err := s.CreateUser(e, "password1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(first) != 1 || first[0] != "a@x.com" {
+		t.Errorf("first-account hook ran for %v; want [a@x.com]", first)
+	}
+	if strings.Join(later, ",") != "b@x.com,c@x.com" {
+		t.Errorf("later-account hook ran for %v; want [b@x.com c@x.com]", later)
+	}
+}

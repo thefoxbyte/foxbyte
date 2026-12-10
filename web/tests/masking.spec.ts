@@ -69,6 +69,9 @@ test('a rule is set on a confirmed finding after its cost, and an account is mas
 // Keys (step 2): a domain made, a table put under it and back, its key
 // rotated after the page says what that does, and the domain deleted.
 test('a key domain is made, used, rotated and deleted', async ({ page }) => {
+  // Its waits (60s, 120s, 60s) are longer than the suite's 60s per test, which
+  // would end it before a slow rotation had the time its wait allows.
+  test.setTimeout(300_000)
   await signIn(page)
   await page.getByRole('link', { name: 'Masking' }).click()
   await page.getByLabel('Branch', { exact: true }).selectOption('e2emask')
@@ -222,6 +225,10 @@ test('a masked account reads masks on its own branch, and the page lists the pat
 // masked, then listed on the Masking page as masked and verified, and its
 // marked column holds the mask for anyone who reads it.
 test('a masked branch is made from the Dashboard, closed until masked and verified', async ({ page }) => {
+  // Masking a branch takes minutes on a busy machine (it switches WAL until
+  // none from the source is left, F8), and its wait allows 180s: the suite's
+  // 60s per test ended it first, after 60s, on 10 Dec 2026.
+  test.setTimeout(360_000)
   await signIn(page)
   await page.getByRole('link', { name: 'Masking' }).click()
   await page.getByLabel('Branch', { exact: true }).selectOption('e2emask')
