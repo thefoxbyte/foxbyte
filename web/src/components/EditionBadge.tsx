@@ -18,6 +18,18 @@ export type Badge = { label: string; tone: BadgeTone; title: string }
 export function badgeFor(lic: License | null): Badge | null {
   if (!lic) return null
   const ask = lic.you_are_admin ? '' : ' Ask an admin to activate a licence.'
+  // A good licence on a Standard engine: what an update that fetched the
+  // wrong edition used to leave behind. The licence says "unlocks", but the
+  // build has none of the paid code, so the badge must not say Enterprise over
+  // a page of locks — it says Standard, in amber, and why.
+  if (lic.edition === 'standard' && lic.present) {
+    return {
+      label: 'Standard',
+      tone: 'warn',
+      title: 'A licence is activated, but this engine is the Standard build, so it cannot use it. ' +
+        (lic.you_are_admin ? 'Upgrade installs the Enterprise build.' : 'Ask an admin to install the Enterprise build.'),
+    }
+  }
   if (!lic.present) {
     return {
       label: 'Standard',
@@ -44,7 +56,8 @@ export function badgeFor(lic: License | null): Badge | null {
 
 /** Whether to offer Upgrade: to someone who can use it, when there is something to upgrade. */
 export function offerUpgrade(lic: License | null): boolean {
-  return !!lic && !!lic.you_are_admin && !lic.unlocks
+  // A Standard engine always has something to upgrade, licence or not.
+  return !!lic && !!lic.you_are_admin && (!lic.unlocks || lic.edition === 'standard')
 }
 
 export default function EditionBadge({ lic }: { lic: License | null }) {

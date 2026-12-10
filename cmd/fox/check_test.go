@@ -313,6 +313,16 @@ func TestLicenceLine(t *testing.T) {
 		}
 	})
 
+	// What a wrong-edition update left behind: every paid page locked under a
+	// licence the badge called Enterprise, and nothing saying why.
+	t.Run("a good licence on a Standard build is flagged with the way out", func(t *testing.T) {
+		got := licenceLine(false, false, active, license.Status{State: license.Active}, false)
+		if got.state != stateWarn || !strings.Contains(got.detail, "standard build, which cannot use it") ||
+			!strings.Contains(got.fix, "upgrade --edition enterprise") {
+			t.Errorf("not flagged: %d %q / %q", got.state, got.detail, got.fix)
+		}
+	})
+
 	t.Run("an active licence is reported the same either way", func(t *testing.T) {
 		st := license.Status{State: license.Active}
 		a := licenceLine(true, false, active, st, false)

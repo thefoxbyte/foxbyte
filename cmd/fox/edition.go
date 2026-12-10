@@ -9,6 +9,7 @@ import (
 
 	"github.com/thefoxbyte/foxbyte/internal/brand"
 	"github.com/thefoxbyte/foxbyte/internal/edition"
+	"github.com/thefoxbyte/foxbyte/internal/license"
 	"github.com/thefoxbyte/foxbyte/internal/version"
 )
 
@@ -23,10 +24,9 @@ func requireFeature(f edition.Feature) {
 	// Phrased so the feature's name is never the subject: several of them are
 	// plural ("ETL pipelines", "change requests"), and "ETL pipelines is part
 	// of…" is the kind of thing nobody notices until a customer reads it.
-	fmt.Fprintf(os.Stderr, "error: %s Enterprise is needed for %s, and this is the %s edition.\n",
-		brand.Product, edition.Describe(f), edition.Name())
+	fmt.Fprintf(os.Stderr, "error: %s.\n", license.Refusal(f))
 	if edition.Enterprise {
-		fmt.Fprintf(os.Stderr, "\nThis build can run it, but no licence covers %q.\n"+
+		fmt.Fprintf(os.Stderr, "\nThis build can run it, but no active licence covers %q.\n"+
 			"Activate one with: %s license activate <file>\n", f, brand.CLI)
 	} else {
 		fmt.Fprintf(os.Stderr, "\nInstall the Enterprise edition to use it, then activate a licence:\n"+

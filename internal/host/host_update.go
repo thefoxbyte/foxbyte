@@ -68,6 +68,10 @@ type updater struct {
 	out         io.Writer
 	home        string // ~/.fox on this computer
 	interactive bool
+	// keep is the engine's edition when it is not this fox's: on macOS and
+	// Windows the console's Install button switches only the engine, and an
+	// update must not put the other edition back over it (see engineKeeps).
+	keep string
 }
 
 // Update runs `fox update`: it installs the newest release — the engine where it
@@ -126,7 +130,60 @@ func (u *updater) switching() bool {
 func (u *updater) target() update.Target {
 	t := u.hooks.target()
 	t.Edition = u.opts.Edition
+	if t.Edition == "" {
+		t.Edition = u.keep
+	}
 	return t
+}
+
+// wantEdition is the edition this run installs.
+func (u *updater) wantEdition() string {
+	if ed := u.target().Edition; ed != "" {
+		return ed
+	}
+	return update.ThisEdition()
+}
+
+// engineKeeps decides which edition an update keeps when there are two
+// programs (macOS and Windows): the engine's.
+//
+// The console's Install button switches only the engine, and fox on this
+// computer catches up the next time it runs an ordinary command
+// (SyncLauncherEdition) — but `update` is not one of those, because it
+// replaces fox itself. So an update run from a fox that had not caught up
+// used to fetch its own edition for both: an Enterprise engine was replaced by
+// the Standard one, every paid page said "this is the standard edition", and
+// the licence, still valid, kept the badge saying Enterprise. The engine is
+// where the paid features run and what the console last chose, so its edition
+// is the one kept, and fox on this computer is brought to it.
+//
+// engineLine is what the installed engine's `fox version` printed; "" when it
+// could not be asked, which keeps what is already decided.
+func (u *updater) engineKeeps(engineLine string) (changed bool) {
+	if u.opts.Edition != "" || u.hooks.replaceHost == nil {
+		return false // `fox upgrade` names its edition; on Linux fox is the engine
+	}
+	if _, err := reportedVersion(engineLine); err != nil {
+		return false
+	}
+	keep := editionOfLine(engineLine)
+	if keep == update.ThisEdition() {
+		keep = ""
+	}
+	if keep == u.keep {
+		return false
+	}
+	u.keep = keep
+	return true
+}
+
+// editionOfLine reads the edition out of what `fox version` printed: the
+// Enterprise build names its edition, the Standard one says nothing.
+func editionOfLine(out string) string {
+	if strings.Contains(out, "enterprise edition") {
+		return update.EditionEnterprise
+	}
+	return update.EditionStandard
 }
 
 // editionName is how an edition is named to a person.
@@ -271,6 +328,21 @@ func (u *updater) run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// Now the VM is certainly up, ask the installed engine its edition. Not
+	// before: the control plane may not be running, and a release offered in
+	// the wrong edition's files would read as "up to date".
+	if line, err := u.eh.output(installed, "version"); err == nil && u.engineKeeps(line) {
+		t = u.target()
+		if o, err = u.client.Resolve(ctx, cur, t, o.Release.Tag); err != nil {
+			return fmt.Errorf("checking for updates: %w", err)
+		} else if o == nil {
+			return fmt.Errorf("release has no %s build for this computer", editionName(u.wantEdition()))
+		}
+	}
+	if u.keep != "" {
+		u.printf("The engine in %s is the %s edition and fox on this computer is %s: both are updated as %s.\n",
+			u.eh.where(), editionName(u.keep), editionName(update.ThisEdition()), editionName(u.keep))
+	}
 
 	total := 5
 	if u.hooks.replaceHost != nil {
@@ -307,12 +379,13 @@ func (u *updater) run(ctx context.Context) error {
 	if err != nil || verr != nil || got.Compare(o.Version) != 0 {
 		return fmt.Errorf("the new engine doesn't run in %s (it printed %q, err %v)\nNothing was changed", u.eh.where(), strings.TrimSpace(out), err)
 	}
-	// A switch must have fetched the edition it asked for. The version line
-	// names the Enterprise edition and says nothing for Standard (cmd/fox
-	// versionLine), so a file published under the wrong name is caught here,
-	// before anything is replaced.
-	if u.switching() && strings.Contains(out, "enterprise edition") != (u.opts.Edition == update.EditionEnterprise) {
-		return fmt.Errorf("the downloaded engine is not the %s edition (it printed %q)\nNothing was changed", editionName(u.opts.Edition), strings.TrimSpace(out))
+	// The download must be the edition this run means to install — a switch's,
+	// or the one the engine already is. The version line names the Enterprise
+	// edition and says nothing for Standard (cmd/fox versionLine), so a file
+	// published under the wrong name is caught here, before anything is
+	// replaced; and so is any path that would put Standard over Enterprise.
+	if want := u.wantEdition(); editionOfLine(out) != want {
+		return fmt.Errorf("the downloaded engine is not the %s edition (it printed %q)\nNothing was changed", editionName(want), strings.TrimSpace(out))
 	}
 	u.printf("  engine %s runs ✓\n", got)
 	if u.hooks.preflight != nil {
@@ -384,6 +457,9 @@ func (u *updater) run(ctx context.Context) error {
 		return nil
 	}
 	u.printf("\nDone — FoxByte is now %s. Your data was not touched.\n", o.Release.Tag)
+	if u.keep != "" {
+		u.printf("  Kept the engine's %s edition; fox on this computer is now %s too.\n", editionName(u.keep), editionName(u.keep))
+	}
 	if o.Release.HTMLURL != "" {
 		u.printf("  What's new: %s\n", o.Release.HTMLURL)
 	}

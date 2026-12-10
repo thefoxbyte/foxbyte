@@ -46,6 +46,16 @@ describe('badgeFor', () => {
     expect(b?.tone).toBe('stop')
   })
 
+  // The state a wrong-edition update left behind: a good licence the Standard
+  // build cannot use. The badge used to read Enterprise over a page of locks.
+  it('reads Standard, in amber, when a licence is activated on a Standard engine', () => {
+    const b = badgeFor(lic({ edition: 'standard', features: [] }))
+    expect(b?.label).toBe('Standard')
+    expect(b?.tone).toBe('warn')
+    expect(b?.title).toMatch(/Standard build, so it cannot use it\. Upgrade installs the Enterprise build/)
+    expect(badgeFor(lic({ edition: 'standard', features: [], you_are_admin: false }))?.title).toMatch(/Ask an admin/)
+  })
+
   it('tells someone who is not an admin who can act', () => {
     const b = badgeFor(lic({ present: false, unlocks: false, you_are_admin: false }))
     expect(b?.title).toMatch(/Ask an admin/)
@@ -57,6 +67,8 @@ describe('offerUpgrade', () => {
     expect(offerUpgrade(lic({ present: false, unlocks: false }))).toBe(true)
     expect(offerUpgrade(lic({ edition: 'standard', present: false, unlocks: false }))).toBe(true)
     expect(offerUpgrade(lic({ state: 'lapsed', unlocks: false }))).toBe(true)
+    // A licence that unlocks, on a build that cannot use it.
+    expect(offerUpgrade(lic({ edition: 'standard', features: [] }))).toBe(true)
   })
 
   // The activation endpoint refuses anyone else. A button that ends in a 403

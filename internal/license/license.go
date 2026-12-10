@@ -40,6 +40,10 @@ import (
 // later one cannot be passed off as this one.
 const Format = "foxbyte-license/1"
 
+// EditionEnterprise is the edition every licence is issued for. It unlocks
+// every Enterprise feature (License.Has).
+const EditionEnterprise = "enterprise"
+
 // Grace is how long a licence keeps working past something being wrong with it.
 // A cliff on a weekend is how a billing mistake becomes an outage, so expiry
 // warns for this long before paid features refuse, and a fingerprint that no
@@ -158,10 +162,23 @@ func CheckSignature(l License, pub ed25519.PublicKey) error {
 	return nil
 }
 
-// Has reports whether l names a feature. A licence listing something this build
-// has never heard of is not an error: a newer licence on an older binary should
-// unlock what that binary knows about and ignore the rest.
+// Has reports whether l unlocks a feature.
+//
+// An Enterprise licence unlocks every Enterprise feature, including the ones
+// added after it was issued (decided 9 Dec 2026). Its feature list is kept, and
+// signed, as the record of what existed when it was issued — not as a limit.
+// Checking the list was how a customer licensed in October found the vault,
+// masking, the DPDP and GDPR tools and SSO locked in December: the licence
+// predated them, and nothing could be added to a signed file.
+//
+// A licence of no edition (none is issued, but the format allows it) still
+// unlocks only what it names. One listing something this build has never heard
+// of is not an error: a newer licence on an older binary unlocks what that
+// binary knows about and ignores the rest.
 func (l License) Has(f edition.Feature) bool {
+	if l.Edition == EditionEnterprise {
+		return true
+	}
 	for _, name := range l.Features {
 		if name == string(f) {
 			return true

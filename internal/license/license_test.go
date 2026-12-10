@@ -254,3 +254,19 @@ func TestTheSigningKeyIsGitignored(t *testing.T) {
 			"ever issued would have to be reissued under a new key", keyFile)
 	}
 }
+
+// An Enterprise licence unlocks every Enterprise feature, including those added
+// after it was issued: its list records what existed then and limits nothing.
+// The October licences listed seven features and found the vault, masking and
+// the compliance tools locked in December.
+func TestAnEnterpriseLicenceUnlocksLaterFeatures(t *testing.T) {
+	l := License{Edition: EditionEnterprise, Features: []string{"anchors", "export", "impact", "pipelines", "policy", "promotion", "realtime"}}
+	for _, f := range edition.Features() {
+		if !l.Has(f) {
+			t.Errorf("an Enterprise licence issued before %s does not unlock it", f)
+		}
+	}
+	if !l.Has("a-feature-from-next-year") {
+		t.Error("a feature added after this build does not count as unlocked")
+	}
+}

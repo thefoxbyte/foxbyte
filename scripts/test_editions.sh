@@ -35,6 +35,14 @@ echo "Building both editions…"
 go build -o "$TMP/fox" ./cmd/fox || { echo "the Standard build failed"; exit 1; }
 go build -tags enterprise -o "$TMP/fox-enterprise" ./cmd/fox || { echo "the Enterprise build failed"; exit 1; }
 
+# The binaries run below read the state directory (~/.fox) of whoever runs this,
+# and a developer with a licence activated there made check 3 ("Enterprise
+# without a licence unlocks nothing") fail on their own machine. They get an
+# empty home of their own; Go keeps its caches where they already are.
+export GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" GOPATH="$(go env GOPATH)"
+mkdir -p "$TMP/home"
+export HOME="$TMP/home"
+
 # 1. No paid code in the free binary.
 #
 # `go tool nm` lists the symbols the linker kept. A package whose code was
