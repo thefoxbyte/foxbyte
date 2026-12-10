@@ -2576,16 +2576,6 @@ assert_eq "a revoked key is refused from the next transaction on a running branc
 assert_eq "…and on a branch that was suspended when it was revoked, once woken" \
   "$(f1do "$SK" f1s "$(tok k2 -sub carol)" f1_j >/dev/null; forof f1s f1_j)" "none: token refused: revoked key"
 
-# F14: a key id can start with '-' (a key's default id, its thumbprint, does
-# one time in 64). Named bare, the command reads it as an option and says to
-# write it after "--"; after "--" it is revoked.
-"$F1D/mint" keygen "$F1D" k3 >"$F1D/k3.pub"
-$S app key add shop --key "$F1D/k3.pub" --kid -k3 >/dev/null 2>&1
-tok3() { "$F1D/mint" token "$F1D/k3.seed" -kid -k3 -iss shop -aud "$AUD" "$@"; }
-assert_eq "a key id that starts with '-': named bare, revoke says to write it after --, and the key still works; after --, it is revoked" \
-  "$($S app key revoke shop -k3 2>&1 | grep -c 'goes after "--"')|$(f1do "$SK" main "$(tok3 -sub erin)" f1_k >/dev/null; forof main f1_k)|$($S app key revoke shop -- -k3 2>&1 | grep -c 'is revoked')|$(f1do "$SK" main "$(tok3 -sub erin)" f1_l >/dev/null; forof main f1_l)" \
-  "1|erin, asserted by shop|1|none: token refused: revoked key"
-
 # A key reported compromised: what it asserted from then on says so.
 SINCE="$(date -u -d '-1 hour' +%Y-%m-%dT%H:%M:%SZ)"
 $S app key revoke shop k1 --compromised-since "$SINCE" >/dev/null 2>&1
@@ -2608,7 +2598,18 @@ assert_eq "each registration, key, revocation and removal is in the security log
 assert_eq "removing an application refuses its tokens, and keeps what it asserted" \
   "$(f1do "$SK" main "$(tok k1 -sub erin)" f1_k >/dev/null; forof main f1_k)|$($S blackbox main --limit 60 | grep -w public.f1_g | grep -c 'carol, asserted by shop')" \
   "none: token refused: unknown key|1"
-PGPASSWORD="$KEY" psql "$GATEWAY/main?sslmode=require" -X -q -c "SET bb.allow_destructive=on; DROP TABLE IF EXISTS f1_a, f1_b, f1_c, f1_d, f1_f, f1_g, f1_h, f1_i, f1_k" >/dev/null 2>&1
+# F14: a key id can start with '-' (a key's default id, its thumbprint, does
+# one time in 64). Named bare, the command reads it as an option and says to
+# write it after "--"; after "--" it is revoked. An application of its own,
+# after shop is gone, so no count above sees it.
+"$F1D/mint" keygen "$F1D" k3 >"$F1D/k3.pub"
+$S app register dashapp --account shop-svc@foxbyte.dev --key "$F1D/k3.pub" --kid -k3 >/dev/null 2>&1
+tok3() { "$F1D/mint" token "$F1D/k3.seed" -kid -k3 -iss dashapp -aud "$AUD" "$@"; }
+assert_eq "a key id that starts with '-': named bare, revoke says to write it after --, and the key still works; after --, it is revoked" \
+  "$($S app key revoke dashapp -k3 2>&1 | grep -c 'goes after "--"')|$(f1do "$SK" main "$(tok3 -sub erin)" f1_dk1 >/dev/null; forof main f1_dk1)|$($S app key revoke dashapp -- -k3 2>&1 | grep -c 'is revoked')|$(f1do "$SK" main "$(tok3 -sub erin)" f1_dk2 >/dev/null; forof main f1_dk2)" \
+  "1|erin, asserted by dashapp|1|none: token refused: revoked key"
+$S app remove dashapp >/dev/null 2>&1
+PGPASSWORD="$KEY" psql "$GATEWAY/main?sslmode=require" -X -q -c "SET bb.allow_destructive=on; DROP TABLE IF EXISTS f1_a, f1_b, f1_c, f1_d, f1_f, f1_g, f1_h, f1_i, f1_k, f1_dk1, f1_dk2" >/dev/null 2>&1
 for b in f1b f1s; do $S branch delete "$b" >/dev/null 2>&1; done
 rm -rf "$F1D"
 
