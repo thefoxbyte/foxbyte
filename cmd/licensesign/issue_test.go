@@ -28,15 +28,15 @@ func TestFeaturesAllIsEveryFeature(t *testing.T) {
 	}
 }
 
-func TestFeaturesNamedExplicitly(t *testing.T) {
-	got, err := featureList("anchors, policy ")
-	if err != nil {
-		t.Fatal(err)
+// An Enterprise licence unlocks every Enterprise feature, later ones included,
+// so a narrower list is refused rather than signed into a file that would look
+// as if it restricted something. Left out, it means all.
+func TestANarrowerListIsRefused(t *testing.T) {
+	if _, err := featureList("anchors, policy "); err == nil || !strings.Contains(err.Error(), "every Enterprise feature") {
+		t.Errorf("a narrower list was accepted: %v", err)
 	}
-	if len(got) != 2 || got[0] != "anchors" || got[1] != "policy" {
-		t.Errorf("featureList = %v", got)
-	}
-	if _, err := featureList("  "); err == nil {
-		t.Error("an empty feature list was accepted")
+	got, err := featureList("  ")
+	if err != nil || len(got) != len(edition.Features()) {
+		t.Errorf("--features left out gave %v, %v; want every feature", got, err)
 	}
 }

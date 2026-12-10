@@ -57,7 +57,11 @@ test('free text is reviewed as a risk, and the rows that mention an erased perso
     await row.getByRole('button', { name: /^Review/ }).click()
     const dlg = page.getByRole('dialog', { name: `Review public.${notes}.body` })
     await expect(dlg).toContainText('1 of 2 sampled texts mention email (1)')
-    await expect(dlg.getByRole('list', { name: 'Masked samples' })).toContainText('email a***@example.in', { timeout: 30_000 })
+    // On the dialog first, so a failure prints what it said instead (an error,
+    // "Reading…", nothing to show): once, it showed no list, and the run kept
+    // nothing that said why.
+    await expect(dlg).toContainText('email a***@example.in', { timeout: 30_000 })
+    await expect(dlg.getByRole('list', { name: 'Masked samples' })).toContainText('email a***@example.in')
     expect(await dlg.innerText()).not.toMatch(/hospital|sister|asha/)
     await dlg.getByRole('button', { name: 'Confirm' }).click()
     await expect(dlg.getByRole('list', { name: 'Decisions' })).toContainText(`confirmed by ${email}`)

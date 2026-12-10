@@ -1364,6 +1364,7 @@ func openStore() *auth.Store {
 	s, err := auth.OpenFromEnv()
 	must(err)
 	s.OnFirstUser = func(u auth.User) { branch.AdminForFirstAccount(u.Email) }
+	s.OnLaterUser = func(u auth.User) { branch.ClearStaleAdmin(u.Email) }
 	// The second factor's policy asks who is an admin (point 15).
 	s.IsAdmin = func(u auth.User) bool { ok, _ := branch.IsAdmin("main", u.Email); return ok }
 	s.SetAdmin = branch.SetAdminOnMain

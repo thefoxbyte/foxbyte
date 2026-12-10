@@ -336,7 +336,7 @@
       <li class="ok">Self-signed TLS on all three services, zero setup</li><li class="ok">TLS required from other machines (loopback clients may skip it)</li><li class="ok">No plain-HTTP fallback except on loopback</li></ul></td><td class="tb">Unit (<code>TestReadStartupUpgradesTLS</code>)</td></tr>
     <tr data-id="E3" data-st="done"><td class="c"><i class="ck done"></i></td><td class="id">E3</td><td><b>Keys are made by a person, not by start</b><ul class="subs">
       <li class="ok">Start creates no account and no key, and caches none on disk</li><li class="ok">The banner shows the connection string and how to make a key</li>
-      <li class="ok">The first account created gets the admin grant on main</li><li class="ok">First account over HTTP needs the setup token (<code>fox setup-token</code>)</li><li class="ok">Exactly one first account, however many sign up at once</li></ul></td><td class="tb">Integration §1</td></tr>
+      <li class="ok">The first account created gets the admin grant on main</li><li class="ok">A new account never inherits an admin grant left under its email by an account that left the store without a revoke (auth.db removed or restored): revoked on main and every running branch when the account is made (10 Dec 2026)</li><li class="ok">First account over HTTP needs the setup token (<code>fox setup-token</code>)</li><li class="ok">Exactly one first account, however many sign up at once</li></ul></td><td class="tb">Integration §1</td></tr>
     <tr data-id="E4" data-st="done"><td class="c"><i class="ck done"></i></td><td class="id">E4</td><td><b>Browser security headers</b><ul class="subs">
       <li class="ok">No response can be framed; none is type-sniffed</li><li class="ok">The console runs scripts from its own server only</li><li class="ok">The console loads its fonts from its own server, no other site</li>
       <li class="ok">HSTS on TLS to a real name, never to localhost</li><li class="ok">No console page breaks the policy (UI suite)</li></ul></td><td class="tb">Unit; VM §1c; UI</td></tr>
@@ -687,6 +687,9 @@
       <li class="ok">An Enterprise build with no licence behaves exactly like Standard</li>
       <li class="ok">Installer <code>--edition</code>/<code>FOX_EDITION</code>; launcher and VM engine always match</li>
       <li class="ok"><code>fox update</code> stays inside its edition; the release publishes and checks both sets</li>
+      <li class="ok">On macOS and Windows <code>fox update</code> keeps the <i>engine&rsquo;s</i> edition (switched by the console&rsquo;s Install button) and brings <code>fox</code> on the computer to it; a downloaded engine of the wrong edition is refused before anything changes (9 Dec 2026)</li>
+      <li class="ok">A licence on a Standard engine shows a Standard badge in amber with Upgrade offered, is flagged by <code>fox check</code>, and refusals name which of the four reasons applies (9 Dec 2026)</li>
+      <li class="ok">An Enterprise licence unlocks every Enterprise feature, including ones added after it was issued; its feature list is a record, not a limit (9 Dec 2026)</li>
       <li class="ok"><code>fox upgrade --edition enterprise|standard</code> switches an install at the same version, licence accepted first</li>
       <li class="ok">Install Enterprise from the console (admins); <code>fox</code> on macOS/Windows catches up on its next command (not on <code>version</code> or <code>help</code>)</li>
       <li class="lim">Source-available deters, it does not prevent: the check can be removed in breach</li>

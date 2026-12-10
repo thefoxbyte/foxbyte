@@ -46,8 +46,10 @@ FOX_LICENSE_SIGNING_KEY=$(cat license-signing.key) \
 
 Or `make license-samples`, which is the same thing.
 
-- `--features all` is every feature this build knows about, so the list cannot
-  fall out of step with `internal/edition` by hand.
+- An Enterprise licence unlocks **every Enterprise feature, including ones added
+  after it was issued**. Its signed feature list records what existed at issue
+  and limits nothing, so `--features` may be left out; anything but `all` is
+  refused.
 - `--count 50` with `--id FB-EVAL` gives `FB-EVAL-001` … `FB-EVAL-050`, each in
   its own file. They have **separate ids on purpose**: one shared reference
   across fifty licences makes the record useless the first time one has to be
