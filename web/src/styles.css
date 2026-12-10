@@ -1835,3 +1835,18 @@ fieldset.history-admin > legend.section-label { float: left; width: 100%; margin
 .ref-try-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--s-3); margin-bottom: var(--s-3); }
 .ref-try-head .section-label { margin: 0; }
 .ref-try pre { margin: 0; max-height: 320px; overflow: auto; }
+
+/* Dashboard: a status dot never shrinks beside a long value; the branch list
+   and its create form share one panel, with page-wide notices above it. */
+.tile .v { white-space: nowrap; }
+.tile .v .dot { flex: none; }
+.tile-sub { margin-top: 2px; font-size: var(--t-xs); color: var(--muted); }
+.dash-branches { margin-top: var(--s-5); }
+.dash-head { margin: 0 0 var(--s-4); flex-wrap: wrap; }
+.dash-head h3 { display: flex; align-items: center; gap: var(--s-2); }
+.dash-count { font-size: var(--t-xs); font-weight: 600; color: var(--muted); padding: 1px 8px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--panel-2); }
+.dash-create { margin: 0; flex-wrap: wrap; }
+.dash-create input:not([type="checkbox"]) { min-width: 220px; }
+.dash-branches > .err, .dash-branches > .pii-warning { margin: 0 0 var(--s-3); }
+.badge-cell > .badge { margin: 2px 0; }
