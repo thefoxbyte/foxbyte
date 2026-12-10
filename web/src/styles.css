@@ -1815,3 +1815,23 @@ fieldset.history-admin > legend.section-label { float: left; width: 100%; margin
 .gd-branches { flex: 1; min-width: 170px; display: flex; flex-direction: column; gap: 8px; }
 .gd-branch { flex-direction: row; justify-content: space-between; align-items: baseline; padding: 8px 14px; text-align: left; }
 .gd-branch b { font-family: var(--font-mono); font-size: var(--t-sm); }
+
+/* Reference (Docs): framed tables, a fixed first column, and commands that
+   wrap only between whole commands, never inside one. */
+.ref .guide-toc { margin-top: var(--s-3); }
+.ref h2.guide-h { margin-top: var(--s-6); }
+.ref-table { margin: var(--s-3) 0 var(--s-4); }
+.ref-table td { vertical-align: top; line-height: 1.55; }
+.ref-table td:first-child code { white-space: nowrap; }
+.ref-table td:first-child { color: var(--muted); }
+.ref-cli td:first-child { width: 44%; }
+.ref-api td:first-child { width: 48%; }
+.ref-mcp td:first-child { width: 52%; }
+.ref-mcp td:first-child code { white-space: normal; overflow-wrap: anywhere; }
+.ref-config td:first-child { width: 30%; }
+.ref-table td.muted { font-size: var(--t-sm); }
+.ref-try { margin: var(--s-3) 0 var(--s-4); border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--panel); padding: var(--s-3) var(--s-4); }
+.ref-try-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--s-3); margin-bottom: var(--s-3); }
+.ref-try-head .section-label { margin: 0; }
+.ref-try pre { margin: 0; max-height: 320px; overflow: auto; }
