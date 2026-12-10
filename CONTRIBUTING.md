@@ -43,7 +43,7 @@ There is no Compose file to bring the stack up by hand. `fox start` (Linux) and
 ```bash
 make vet          # go vet ./...
 make test         # Go unit tests (host, no VM needed)
-gofmt -l cmd internal   # must print nothing
+make fmt          # gofmt on every Go file; must list nothing
 ```
 
 The paid code is behind the `enterprise` build tag. CI vets and tests both
@@ -80,7 +80,7 @@ accounts), so each refuses to start anywhere `scripts/test_vm.sh` has not marked
    when you add or change a user-facing feature. Public wording should say what
    is true and no more: a number, a default, or a promise that the code does
    not back up will be sent back.
-4. Run `make vet`, `make test`, and `gofmt -l cmd internal` (empty output). If
+4. Run `make vet`, `make test`, and `make fmt` (no file listed). If
    you touched `web/`, run the vitest suite above.
 5. Open the pull request against `main`. Fill in the template: what changed,
    how you tested it, and what you did not test.

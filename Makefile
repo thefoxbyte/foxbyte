@@ -74,8 +74,8 @@ vet:              ## go vet
 vet-enterprise:   ## go vet, with the enterprise code compiled in
 	go vet -tags enterprise ./...
 
-fmt:              ## list files needing gofmt
-	gofmt -l cmd internal
+fmt:              ## list files needing gofmt (every Go file git tracks)
+	git ls-files -z '*.go' | xargs -0 gofmt -l
 
 vm-build: web-build   ## Build the Linux binary (UI embedded) inside the Lima VM to /tmp/fox
 	lima bash -c 'cd "$(CURDIR)" && go build -tags embedui -o /tmp/fox ./cmd/fox'
