@@ -2598,7 +2598,18 @@ assert_eq "each registration, key, revocation and removal is in the security log
 assert_eq "removing an application refuses its tokens, and keeps what it asserted" \
   "$(f1do "$SK" main "$(tok k1 -sub erin)" f1_k >/dev/null; forof main f1_k)|$($S blackbox main --limit 60 | grep -w public.f1_g | grep -c 'carol, asserted by shop')" \
   "none: token refused: unknown key|1"
-PGPASSWORD="$KEY" psql "$GATEWAY/main?sslmode=require" -X -q -c "SET bb.allow_destructive=on; DROP TABLE IF EXISTS f1_a, f1_b, f1_c, f1_d, f1_f, f1_g, f1_h, f1_i, f1_k" >/dev/null 2>&1
+# F14: a key id can start with '-' (a key's default id, its thumbprint, does
+# one time in 64). Named bare, the command reads it as an option and says to
+# write it after "--"; after "--" it is revoked. An application of its own,
+# after shop is gone, so no count above sees it.
+"$F1D/mint" keygen "$F1D" k3 >"$F1D/k3.pub"
+$S app register dashapp --account shop-svc@foxbyte.dev --key "$F1D/k3.pub" --kid -k3 >/dev/null 2>&1
+tok3() { "$F1D/mint" token "$F1D/k3.seed" -kid -k3 -iss dashapp -aud "$AUD" "$@"; }
+assert_eq "a key id that starts with '-': named bare, revoke says to write it after --, and the key still works; after --, it is revoked" \
+  "$($S app key revoke dashapp -k3 2>&1 | grep -c 'goes after "--"')|$(f1do "$SK" main "$(tok3 -sub erin)" f1_dk1 >/dev/null; forof main f1_dk1)|$($S app key revoke dashapp -- -k3 2>&1 | grep -c 'is revoked')|$(f1do "$SK" main "$(tok3 -sub erin)" f1_dk2 >/dev/null; forof main f1_dk2)" \
+  "1|erin, asserted by dashapp|1|none: token refused: revoked key"
+$S app remove dashapp >/dev/null 2>&1
+PGPASSWORD="$KEY" psql "$GATEWAY/main?sslmode=require" -X -q -c "SET bb.allow_destructive=on; DROP TABLE IF EXISTS f1_a, f1_b, f1_c, f1_d, f1_f, f1_g, f1_h, f1_i, f1_k, f1_dk1, f1_dk2" >/dev/null 2>&1
 for b in f1b f1s; do $S branch delete "$b" >/dev/null 2>&1; done
 rm -rf "$F1D"
 
@@ -6831,7 +6842,7 @@ RROFF() {
   for id in $($S privacy request list --open --json 2>/dev/null | hjson "print(' '.join(str(r['id']) for r in d['requests']))" 2>/dev/null); do
     $S privacy request close "$id" --outcome withdrawn --note "§11br cleanup" >/dev/null 2>&1
   done
-  for id in $($S privacy request intake list 2>/dev/null | awk 'NR>1 {print $1}'); do $S privacy request intake revoke "$id" >/dev/null 2>&1; done
+  for id in $($S privacy request intake list 2>/dev/null | awk 'NR>1 {print $1}'); do $S privacy request intake revoke -- "$id" >/dev/null 2>&1; done
   $S privacy request period 90 >/dev/null 2>&1
   pg pg-main "SET bb.allow_destructive=on; DROP TABLE IF EXISTS rr_people" >/dev/null
   $S privacy laws dpdp --reason "§11br cleanup" >/dev/null 2>&1
@@ -6927,6 +6938,22 @@ assert_eq "an admin sees it in the register, filed by the key; the refusals are 
 $S privacy request close "$(hjson "print(d['id'])" <<<"$RIN")" --outcome withdrawn --note "§11br" >/dev/null 2>&1
 assert_eq "revoked, it opens nothing" \
   "$($S privacy request intake revoke "$($S privacy request intake list | awk '/portal/ {print $1}')" 2>&1 | grep -c 'revoked')|$(code "$IK" https://localhost:8080/api/intake/rights)" "1|401"
+# F14: new IDs never start with '-'; one made before that still can. Given
+# such an ID bare, revoke says to write it after "--"; after "--" it works.
+OUT="$($S privacy request intake create dashkey --account test@foxbyte.dev 2>&1)"
+DK="$(grep -o 'rqk_[A-Za-z0-9_-]*' <<<"$OUT" | head -1)"
+DID="$($S privacy request intake list | awk '/dashkey/ {print $1}')"
+python3 - "$HOME/$BRAND_STATE_DIR/auth.db" "$DID" <<'PY'
+import sqlite3,sys
+c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE api_keys SET id=? WHERE id=?", ("-"+sys.argv[2][1:], sys.argv[2])); c.commit()
+PY
+DID="-${DID:1}"
+assert_eq "an intake key whose ID starts with '-': named bare, revoke says to write it after -- and the key still works; after --, it is revoked and opens nothing" \
+  "$($S privacy request intake revoke "$DID" 2>&1 | grep -c 'goes after "--"')|$(code "$DK" https://localhost:8080/api/intake/rights)|$($S privacy request intake revoke -- "$DID" 2>&1 | grep -c 'revoked')|$(code "$DK" https://localhost:8080/api/intake/rights)" \
+  "1|200|1|401"
+assert_eq "…and every new intake key's ID starts with a letter, a digit or '_'" \
+  "$(for i in $(seq 1 40); do $S privacy request intake create "idk$i" --account test@foxbyte.dev >/dev/null 2>&1; done; $S privacy request intake list | awk '/idk[0-9]/ {print $1}' | grep -c '^-')|$($S privacy request intake list | grep -c 'idk[0-9]')" "0|40"
+for id in $($S privacy request intake list 2>/dev/null | awk '/idk[0-9]/ {print $1}'); do $S privacy request intake revoke -- "$id" >/dev/null 2>&1; done
 
 # The warnings: fox check, and a signed webhook.
 $S privacy request close "$RG" --outcome refused --note "§11br: not a customer of ours" >/dev/null 2>&1
@@ -6963,7 +6990,7 @@ CSOFF() {
   for id in $($S privacy request list --open --json 2>/dev/null | hjson "print(' '.join(str(r['id']) for r in d['requests']))" 2>/dev/null); do
     $S privacy request close "$id" --outcome withdrawn --note "§11bs cleanup" >/dev/null 2>&1
   done
-  for id in $($S privacy request intake list 2>/dev/null | awk 'NR>1 {print $1}'); do $S privacy request intake revoke "$id" >/dev/null 2>&1; done
+  for id in $($S privacy request intake list 2>/dev/null | awk 'NR>1 {print $1}'); do $S privacy request intake revoke -- "$id" >/dev/null 2>&1; done
   for t in cs_news cs_profile cs_people cs_kyc; do $S dpdp unset "$t" --branch main >/dev/null 2>&1; done
   pg pg-main "SET bb.allow_destructive=on; DROP TABLE IF EXISTS cs_news; DROP TABLE IF EXISTS cs_profile; DROP TABLE IF EXISTS cs_kyc; DROP TABLE IF EXISTS cs_people" >/dev/null
   $S privacy laws dpdp --reason "§11bs cleanup" >/dev/null 2>&1

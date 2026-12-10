@@ -477,6 +477,19 @@ func randToken(n int) string {
 	return t
 }
 
+// keyID is the ID a key, an intake key, an agent key, a realtime key or a
+// pipeline is listed under: 8 random bytes in base64url. About one draw in 64
+// starts with '-', which a command line reads as an option, so `fox … revoke
+// <id>` could not name it (review follow-up F14); such a draw is made again.
+// IDs made before this keep working, written after "--".
+func keyID() string {
+	for {
+		if id := randToken(8); !strings.HasPrefix(id, "-") {
+			return id
+		}
+	}
+}
+
 // ---- users ----
 
 // CreateUser creates an account (password may be "" for OAuth-only users).
@@ -652,7 +665,7 @@ func (s *Store) CreateScopedAPIKey(userID int64, name, scope string) (string, Ke
 	}
 	scope = strings.TrimSpace(scope)
 	secret := KeyPrefix + randToken(24)
-	id := randToken(8)
+	id := keyID()
 	prefix := secret[:12]
 	now := time.Now().Unix()
 	if _, err := s.db.Exec(`INSERT INTO api_keys(id,user_id,name,key_hash,prefix,created,scope) VALUES(?,?,?,?,?,?,?)`,

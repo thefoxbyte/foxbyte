@@ -36,7 +36,7 @@ func (s *Store) CreateAgentKey(userID int64, name string) (string, KeyInfo, erro
 		name = "agent"
 	}
 	secret := KeyPrefix + randToken(24)
-	id := randToken(8)
+	id := keyID()
 	prefix := secret[:12]
 	now := time.Now().Unix()
 	if _, err := s.db.Exec(`INSERT INTO api_keys(id,user_id,name,key_hash,prefix,created,scope,kind) VALUES(?,?,?,?,?,?,'',?)`,

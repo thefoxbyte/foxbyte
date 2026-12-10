@@ -250,7 +250,8 @@ func intakeCmd(st *auth.Store, ps, args []string, audit func(kind, detail string
 		tw.Flush()
 	case "revoke":
 		if len(ps) < 2 {
-			must(fmt.Errorf("name the key: %s privacy request intake revoke <id>", brand.CLI))
+			must(fmt.Errorf("name the key: %s privacy request intake revoke <id>%s", brand.CLI,
+				dashIDHint(args, brand.CLI+" privacy request intake revoke -- <id>", "--account")))
 		}
 		k, err := st.RevokeIntakeKey(ps[1])
 		must(err)

@@ -47,7 +47,7 @@ func (s *Store) CreateIntakeKey(userID int64, name string) (string, KeyInfo, err
 		name = "intake"
 	}
 	secret := IntakeKeyPrefix + randToken(24)
-	id := randToken(8)
+	id := keyID()
 	prefix := secret[:12]
 	now := time.Now().Unix()
 	if _, err := s.db.Exec(
