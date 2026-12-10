@@ -197,7 +197,8 @@ export default function Dashboard() {
     )
   }
 
-  const tiles: [string, React.ReactNode][] = status ? [
+  // Each tile: a label, its value, and an optional line under it.
+  const tiles: [string, React.ReactNode, string?][] = status ? [
     ['Primary', <><Dot up={status.mainReady} /> {status.mainReady ? 'Ready' : 'Down'}</>],
     ['Branches', status.branches],
     ['Agent DBs', status.agents],
@@ -205,7 +206,7 @@ export default function Dashboard() {
     ['Replica', status.ha.enabled
       ? <><Dot up={status.ha.streaming} /> {status.ha.streaming ? 'streaming' : status.ha.standby}</>
       : <span style={{ color: 'var(--muted)', fontSize: 18 }}>none</span>],
-    ['Storage', status.storage?.used || '—'],
+    ['Storage', status.storage?.used || '—', status.storage?.avail ? status.storage.avail + ' free' : undefined],
   ] : []
 
   const maxUsed = Math.max(1, ...branches.map(b => toBytes(b.used)))
@@ -216,12 +217,31 @@ export default function Dashboard() {
       <p className="muted" style={{ marginTop: -2 }}>Live control plane · auto-refreshing every 10s.</p>
 
       <div className="grid stat-grid">
-        {tiles.map(([k, v], i) => (
-          <div className="tile" key={i}><div className="k">{k}</div><div className="v">{v}</div></div>
+        {tiles.map(([k, v, sub], i) => (
+          <div className="tile" key={i}>
+            <div className="k">{k}</div><div className="v">{v}</div>
+            {sub && <div className="tile-sub">{sub}</div>}
+          </div>
         ))}
       </div>
 
-      <div className="row">
+      {oldBranches.length > 0 && (
+        <div className="pii-warning" role="status" data-testid="old-branches">
+          {oldBranches.length} branch(es) are older than the maximum age: {oldBranches.map(b => `${b.branch} (${b.days} days)`).join(', ')}.
+          An erasure cannot finish while one holds a person's data. <Link to="/erasure-requests">Erasure requests</Link>
+        </div>
+      )}
+      {dpdpGaps && (
+        <div className="pii-warning" role="status" data-testid="dpdp-gaps">
+          {dpdpGaps.columns} column(s) in {dpdpGaps.tables} table(s) of main hold confirmed personal data with no DPDP inventory entry.{' '}
+          <Link to="/dpdp-inventory">Open the DPDP inventory</Link>
+        </div>
+      )}
+
+      <div className="panel dash-branches">
+      <div className="section-title dash-head">
+        <h3>Branches <span className="dash-count">{branches.length}</span></h3>
+      <div className="row dash-create">
         <input
           placeholder="new branch name (e.g. qa)"
           value={name}
@@ -243,20 +263,9 @@ export default function Dashboard() {
         )}
         <button className="primary" onClick={create} disabled={!name.trim()}>+ Create branch</button>
       </div>
+      </div>
       {err && <div className="err">{err}</div>}
       {warnings.map((w, i) => <div className="pii-warning" role="status" data-testid="create-warning" key={i}>{w}</div>)}
-      {oldBranches.length > 0 && (
-        <div className="pii-warning" role="status" data-testid="old-branches">
-          {oldBranches.length} branch(es) are older than the maximum age: {oldBranches.map(b => `${b.branch} (${b.days} days)`).join(', ')}.
-          An erasure cannot finish while one holds a person's data. <Link to="/erasure-requests">Erasure requests</Link>
-        </div>
-      )}
-      {dpdpGaps && (
-        <div className="pii-warning" role="status" data-testid="dpdp-gaps">
-          {dpdpGaps.columns} column(s) in {dpdpGaps.tables} table(s) of main hold confirmed personal data with no DPDP inventory entry.{' '}
-          <Link to="/dpdp-inventory">Open the DPDP inventory</Link>
-        </div>
-      )}
 
       <div className="table-wrap">
         <table>
@@ -275,7 +284,7 @@ export default function Dashboard() {
                 return (
                   <tr key={b.name}>
                     <td className="name-cell"><b>{b.name}</b></td>
-                    <td>
+                    <td className="badge-cell">
                       <span className={'badge ' + type}>{type}</span>
                       {b.masked && <> <span className="badge" data-testid={`masked-${b.name}`}>masked</span></>}
                       {b.personalData && b.personalData.unmasked > 0 && <> <span className="badge pii"
@@ -323,6 +332,7 @@ export default function Dashboard() {
               })}
           </tbody>
         </table>
+      </div>
       </div>
 
       <Backups />

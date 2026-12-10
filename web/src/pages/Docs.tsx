@@ -2,6 +2,12 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { getStatus, getBranches } from '../api'
 
+// The sections, for the contents at the top: this is a lookup page, so the
+// reader should be one click from the table they came for.
+const SECTIONS: [string, string][] = [
+  ['cli', 'CLI'], ['api', 'REST API'], ['mcp', 'Agents over MCP'], ['config', 'Configuration'],
+]
+
 export default function Docs() {
   const [out, setOut] = useState('// responses appear here')
   const call = async (label: string, fn: () => Promise<unknown>) => {
@@ -14,16 +20,22 @@ export default function Docs() {
   }
 
   return (
-    <div className="fade-up">
-      <h1>Reference</h1>
+    <div className="fade-up ref">
+      <h1 style={{ marginBottom: 4 }}>Reference</h1>
       <p className="lead">The <code>fox</code> CLI, the REST API, and configuration.</p>
 
-      <div className="note" style={{ border: '1px solid var(--border)', borderLeft: '4px solid var(--accent)', borderRadius: 10, padding: '10px 14px', background: 'var(--panel)' }}>
+      <nav className="guide-toc" aria-label="On this page">
+        <span className="section-label">On this page</span>
+        {SECTIONS.map(([id, label]) => <a key={id} href={'#' + id}>{label}</a>)}
+      </nav>
+
+      <div className="note guide-idea">
         <strong>New to FoxByte?</strong> The <Link to="/guide">Developer Guide</Link> walks you from install
         to connecting an app and doing CRUD. This page is the lookup reference.
       </div>
 
-      <h2>CLI reference</h2>
+      <h2 id="cli" className="guide-h">CLI reference</h2>
+      <div className="table-wrap ref-table ref-cli">
       <table>
         <thead><tr><th>Command</th><th>What it does</th></tr></thead>
         <tbody>
@@ -44,19 +56,26 @@ export default function Docs() {
           <tr><td><code>fox user create &lt;email&gt;</code> · <code>fox apikey create|list|revoke &lt;email&gt;</code></td><td>Accounts &amp; API keys</td></tr>
         </tbody>
       </table>
+      </div>
 
-      <h2>REST API</h2>
+      <h2 id="api" className="guide-h">REST API</h2>
       <p className="muted">Every path below is also served under <code>/api/v1/…</code> — the same routes, so new code can
         pin a version while anything written against <code>/api/…</code> keeps working.</p>
       <p className="muted">The control-plane API (default <code>https://localhost:8080</code>). Calls require a session
         cookie or <code>Authorization: Bearer &lt;api-key&gt;</code>. The full description is served at{' '}
-        <code>GET /api/openapi.yaml</code> — point a client generator at it. Try the live ones:</p>
-      <div className="row">
-        <button className="ghost" onClick={() => call('GET /api/status', getStatus)}>GET /api/status</button>
-        <button className="ghost" onClick={() => call('GET /api/branches', getBranches)}>GET /api/branches</button>
+        <code>GET /api/openapi.yaml</code> — point a client generator at it.</p>
+      <div className="ref-try">
+        <div className="ref-try-head">
+          <span className="section-label">Try the live ones</span>
+          <div className="row">
+            <button className="ghost" onClick={() => call('GET /api/status', getStatus)}>GET /api/status</button>
+            <button className="ghost" onClick={() => call('GET /api/branches', getBranches)}>GET /api/branches</button>
+          </div>
+        </div>
+        <pre><code>{out}</code></pre>
       </div>
-      <pre><code>{out}</code></pre>
 
+      <div className="table-wrap ref-table ref-api">
       <table>
         <thead><tr><th>Method &amp; path</th><th>Description</th></tr></thead>
         <tbody>
@@ -87,20 +106,24 @@ export default function Docs() {
           <tr><td><code>POST /agents/{'{id}'}/branch</code> · <code>DELETE …</code></td><td>Agent API (<code>https://localhost:8088</code>) — create / destroy an agent database</td></tr>
         </tbody>
       </table>
+      </div>
 
-      <h2>Agents over MCP</h2>
+      <h2 id="mcp" className="guide-h">Agents over MCP</h2>
       <p className="muted">Agent frameworks can skip HTTP: <code>fox mcp</code> speaks the Model Context Protocol on
         stdio, with 18 tools for branches, SQL, Blackbox, impact analysis, the policy gate and change requests.{' '}
         <a href="https://github.com/thefoxbyte/foxbyte/blob/main/docs/mcp.md" target="_blank" rel="noreferrer">Setup and tool reference</a>.</p>
+      <div className="table-wrap ref-table ref-mcp">
       <table>
         <thead><tr><th>Client config</th><th>Notes</th></tr></thead>
         <tbody>
           <tr><td><code>{'{ "command": "fox", "args": ["mcp"], "env": { "FOX_API_KEY": "key_…" } }'}</code></td><td>Needs <code>fox start</code> running and an API key — the server acts as that account; a branch-scoped key limits it to one branch</td></tr>
         </tbody>
       </table>
+      </div>
 
-      <h2>Configuration</h2>
+      <h2 id="config" className="guide-h">Configuration</h2>
       <p className="muted">Set these in the environment before <code>fox start</code>.</p>
+      <div className="table-wrap ref-table ref-config">
       <table>
         <thead><tr><th>Variable</th><th>Purpose</th></tr></thead>
         <tbody>
@@ -118,6 +141,7 @@ export default function Docs() {
           <tr><td><code>FOX_LIMA_INSTANCE</code></td><td>macOS: which Lima VM <code>fox</code> manages</td></tr>
         </tbody>
       </table>
+      </div>
     </div>
   )
 }

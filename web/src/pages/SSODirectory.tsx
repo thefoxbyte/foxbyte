@@ -73,16 +73,21 @@ export default function SSODirectory({ providers, licensed }: { providers: SSOPr
     <div data-testid="sso-directory">
       {err && <div className="err" data-testid="ssod-err" style={{ marginTop: 12 }}>{err}</div>}
       {msg && <p className="ok" data-testid="ssod-msg">{msg}</p>}
-      <label className="field" style={{ marginTop: 12 }}>Why<input aria-label="Why it changes" placeholder="for the security log" value={reason} onChange={e => setReason(e.target.value)} /></label>
+      <div className="section-label">Groups, domains and the directory</div>
+      {/* Asked once, for every change in the three panels below. */}
+      <div className="panel reason-panel">
+        <label className="field">Why these change<input aria-label="Why it changes" placeholder="e.g. the platform team moves to Okta" value={reason} onChange={e => setReason(e.target.value)} /></label>
+        <p className="muted">Recorded in the security log with each change to the groups, enforced domains or directory below.</p>
+      </div>
 
       <div className="panel" style={{ marginTop: 12 }} data-testid="sso-groups">
         <h2 style={{ marginTop: 0 }}>Groups</h2>
         <p className="muted" style={{ marginTop: 0 }}>A group from a provider&rsquo;s sign-in (its <code>groups</code> claim) or from the directory gives a grant, at each sign-in and sweep, and takes it back when the person leaves the group. A grant given by hand is never taken back.</p>
         {maps.length === 0 ? <p className="muted">None.</p> : (
-          <ul>
+          <ul className="item-list">
             {maps.map(m => (
               <li key={m.id} data-testid={`group-${m.id}`}>
-                <b>{m.group}</b> <span className="muted">({m.source === 'ldap' ? 'the directory' : m.source})</span> gives {grantText(m)}{' '}
+                <span className="il-main"><b className="il-name">{m.group}</b> <span className="muted">({m.source === 'ldap' ? 'the directory' : m.source})</span> gives <span className={'badge' + (m.grant === 'admin' ? ' warn' : ' primary')}>{grantText(m)}</span></span>{' '}
                 <button className="ghost" disabled={busy} onClick={async () => {
                   if (await confirm({ title: `Stop ${m.group} giving ${grantText(m)}?`, message: 'What it gave is taken back at each member’s next sign-in or sweep.', confirmText: 'Remove', danger: true })) {
                     await act(() => removeGroupMap(m.id, reason.trim()), `${m.group} no longer gives ${grantText(m)}.`)
@@ -94,6 +99,7 @@ export default function SSODirectory({ providers, licensed }: { providers: SSOPr
         )}
         <form className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }} onSubmit={addGroup}>
           <label className="field">From<select aria-label="Group source" value={grp.source || sources[0] || ''} onChange={e => setGrp(g => ({ ...g, source: e.target.value }))}>
+            {sources.length === 0 && <option value="">no provider yet</option>}
             {sources.map(s => <option key={s} value={s}>{s === 'ldap' ? 'the directory' : s}</option>)}
           </select></label>
           <label className="field">Group<input aria-label="Group name" value={grp.group} onChange={e => setGrp(g => ({ ...g, group: e.target.value }))} /></label>
@@ -109,10 +115,10 @@ export default function SSODirectory({ providers, licensed }: { providers: SSOPr
         <h2 style={{ marginTop: 0 }}>Enforced domains</h2>
         <p className="muted" style={{ marginTop: 0 }}>Every account in an enforced domain signs in only through its provider: no password, admins too. On the machine, <code>fox sso enforce off &lt;domain&gt;</code> is the way back in.</p>
         {enforced.length === 0 ? <p className="muted">None.</p> : (
-          <ul>
+          <ul className="item-list">
             {enforced.map(e => (
               <li key={e.domain} data-testid={`enforced-${e.domain}`}>
-                <b>{e.domain}</b> through {e.provider} <span className="muted">since {when(e.at)}, by {e.by}</span>{' '}
+                <span className="il-main"><b>{e.domain}</b> through {e.provider} <span className="muted">since {when(e.at)}, by {e.by}</span></span>{' '}
                 <button className="ghost" disabled={busy} onClick={() => act(() => unenforceDomain(e.domain, reason.trim()), `${e.domain} may sign in with a password again.`)}>Stop enforcing</button>
               </li>
             ))}
@@ -121,6 +127,7 @@ export default function SSODirectory({ providers, licensed }: { providers: SSOPr
         <form className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }} onSubmit={enforce}>
           <label className="field">Domain<input aria-label="Domain to enforce" placeholder="example.com" value={dom.domain} onChange={e => setDom(d => ({ ...d, domain: e.target.value }))} /></label>
           <label className="field">Through<select aria-label="Enforced through" value={dom.provider || providers[0]?.name || ''} onChange={e => setDom(d => ({ ...d, provider: e.target.value }))}>
+            {providers.length === 0 && <option value="">no provider yet</option>}
             {providers.map(p => <option key={p.name} value={p.name}>{p.label}</option>)}
           </select></label>
           <button className="primary" disabled={busy || !licensed || providers.length === 0 || !dom.domain.trim()}>Enforce…</button>
@@ -131,7 +138,15 @@ export default function SSODirectory({ providers, licensed }: { providers: SSOPr
         <h2 style={{ marginTop: 0 }}>Directory (LDAP or Active Directory)</h2>
         <p className="muted" style={{ marginTop: 0 }}>Read hourly with a service account for who has left and which groups people are in; never a sign-in. Someone it says is disabled or gone loses their sessions, API keys and group grants. Where there is none, an SSO account&rsquo;s keys stop after 30 days without a sign-in through its provider.</p>
         {dir && (
-          <p data-testid="sso-ldap-now"><code>{dir.url}</code> as <code>{dir.bindDn}</code>, for {dir.domains.join(', ')}.{dir.lastSweep ? ` Last swept ${when(dir.lastSweep)}: ${dir.lastResult}.` : ' Not swept yet.'}</p>
+          <div data-testid="sso-ldap-now" className="sso-now">
+            <span className={'badge' + (dir.lastSweep ? ' ok' : ' warn')}>{dir.lastSweep ? 'connected' : 'not swept yet'}</span>
+            <dl>
+              <dt>Directory</dt><dd><code>{dir.url}</code></dd>
+              <dt>Reads as</dt><dd><code>{dir.bindDn}</code></dd>
+              <dt>For</dt><dd>{dir.domains.join(', ')}</dd>
+              <dt>Last sweep</dt><dd>{dir.lastSweep ? `${when(dir.lastSweep)}: ${dir.lastResult}.` : 'Not swept yet.'}</dd>
+            </dl>
+          </div>
         )}
         <form onSubmit={saveDir}>
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>

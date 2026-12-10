@@ -94,7 +94,7 @@ export default function PrivacyRights({ gdpr }: { gdpr: boolean }) {
         <form className="panel" style={{ marginTop: 12 }} onSubmit={restrict} data-testid="restrict-form">
           <h2 style={{ marginTop: 0 }}>Restrict a person&rsquo;s data (Article 18)</h2>
           <p className="muted" style={{ marginTop: 0 }}>Their rows, on main and every branch, are kept but neither read nor changed by any SQL session, table owners included, until lifted.</p>
-          <label className="field">The values the person is known by, one a line<textarea aria-label="Values to restrict" rows={2} value={rValues} onChange={e => setRValues(e.target.value)} /></label>
+          <label className="field">The values the person is known by, one a line<textarea aria-label="Values to restrict" rows={3} placeholder="email:asha@example.in" value={rValues} onChange={e => setRValues(e.target.value)} /></label>
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
             <label className="field" style={{ flex: 1, minWidth: 240 }}>Ground<select aria-label="Restriction ground" value={ground} onChange={e => setGround(e.target.value)}>
               {rg.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
@@ -108,10 +108,14 @@ export default function PrivacyRights({ gdpr }: { gdpr: boolean }) {
       <form className="panel" style={{ marginTop: 12 }} onSubmit={correct} data-testid="rectify-form">
         <h2 style={{ marginTop: 0 }}>Correct a person&rsquo;s data</h2>
         <p className="muted" style={{ marginTop: 0 }}>GDPR Article 16, DPDP Act s.12: columns of their rows set, on main and every branch. Neither the old nor the new value is kept here.</p>
-        <label className="field">The values the person is known by, one a line<textarea aria-label="Values to correct" rows={2} value={cValues} onChange={e => setCValues(e.target.value)} /></label>
-        <label className="field">What to set, one a line: schema.table.column=value<textarea aria-label="Corrections" rows={2} placeholder="public.customers.phone=+49 151 0000000" value={sets} onChange={e => setSets(e.target.value)} /></label>
-        <label className="field">Note (optional)<input aria-label="Correction note" value={cNote} onChange={e => setCNote(e.target.value)} /></label>
-        <label className="field">For rights request # (optional)<input aria-label="Rights request for the correction" inputMode="numeric" value={cRq} onChange={e => setCRq(e.target.value.replace(/\D/g, ''))} placeholder="the register's number" /></label>
+        <div className="row">
+          <label className="field">The values the person is known by, one a line<textarea aria-label="Values to correct" rows={3} placeholder="email:asha@example.in" value={cValues} onChange={e => setCValues(e.target.value)} /></label>
+          <label className="field">What to set, one a line: schema.table.column=value<textarea aria-label="Corrections" rows={3} placeholder="public.customers.phone=+49 151 0000000" value={sets} onChange={e => setSets(e.target.value)} /></label>
+        </div>
+        <div className="row">
+          <label className="field">Note (optional)<input aria-label="Correction note" value={cNote} onChange={e => setCNote(e.target.value)} /></label>
+          <label className="field">For rights request # (optional)<input aria-label="Rights request for the correction" inputMode="numeric" value={cRq} onChange={e => setCRq(e.target.value.replace(/\D/g, ''))} placeholder="the register's number" /></label>
+        </div>
         <button className="primary" disabled={busy || !cValues.trim() || !sets.trim()}>Correct</button>
       </form>
       <div className="panel" style={{ marginTop: 12 }} data-testid="privacy-requests">

@@ -15,6 +15,7 @@ import { AuditControl } from '../components/AuditMark'
 import TableUpkeep from '../components/TableUpkeep'
 import PlanView from '../components/PlanView'
 import { RoutineDialog } from '../components/RoutineDialogs'
+import { IconChart, IconDatabase, IconInfo, IconMaximize, IconMessage, IconMinimize, IconPanel, IconPlay, IconRefresh, IconTable, IconView } from '../components/icons'
 import { explainSQL, parsePlan, type Plan } from '../plan'
 import { countQuery, nextSort, rowsQuery, summary, type Filter, type Sort } from '../gridquery'
 import { applySuggestion, schemaFrom, snippets, SCHEMA_SQL, type Rel } from '../sqlcomplete'
@@ -100,6 +101,13 @@ export default function Console() {
   // An EXPLAIN's plan (point 12.4), shown in place of a result.
   const [plan, setPlan] = useState<{ plan: Plan; raw: string } | null>(null)
   const [analyse, setAnalyse] = useState(false)
+  // The output area's two tabs: what the last run returned, and a log of every
+  // run in this tab — its time, what each statement did, and any error.
+  const [outTab, setOutTab] = useState<'results' | 'messages'>('results')
+  const [runLog, setRunLog] = useState<RunLog[]>([])
+  const logSeq = useRef(0)
+  const logRun = (e: Omit<RunLog, 'id' | 'at'>) =>
+    setRunLog(l => [{ ...e, id: ++logSeq.current, at: Date.now() }, ...l].slice(0, MAX_LOG))
   const [newRoutine, setNewRoutine] = useState(false)
   const [newTable, setNewTable] = useState(false)
   const [ranSql, setRanSql] = useState('')
@@ -340,12 +348,15 @@ export default function Console() {
     // is the belt to that pair of braces, and it costs one assignment.
     setRanSql(q)
     setRanBranch(b)
+    const t0 = performance.now()
     try {
       const r = await runQuery(b, q, override)
       setQueryRes(r)
+      logRun({ kind: 'run', branch: b, sql: q, ms: performance.now() - t0, lines: messagesFor(r, q), note: r.note })
       if (!r.error && DDL.test(q)) loadObjects(b)
     } catch (e) {
       setQueryRes({ error: (e as Error).message })
+      logRun({ kind: 'run', branch: b, sql: q, ms: performance.now() - t0, lines: [{ ok: false, text: (e as Error).message }] })
     } finally {
       setBusy(false); setAllowDestructive(false); setHistoryTick(t => t + 1)
     }
@@ -358,14 +369,23 @@ export default function Console() {
     const picked = ta && ta.selectionEnd > ta.selectionStart ? sql.slice(ta.selectionStart, ta.selectionEnd) : sql
     const e = explainSQL(picked, analyse)
     setPlan(null); setMode('query')
-    if (!e.sql) { setQueryRes({ error: e.error }); return }
+    if (!e.sql) {
+      setQueryRes({ error: e.error })
+      logRun({ kind: 'explain', branch, sql: picked, ms: 0, lines: [{ ok: false, text: e.error ?? 'Nothing to explain' }] })
+      return
+    }
     setBusy(true); setQueryRes(null); setRanSql(picked); setRanBranch(branch)
+    const t0 = performance.now()
     try {
       const r = await runQuery(branch, e.sql, { history: false })
       const all = r.results ?? [r]
       const bad = all.find(x => x.error)
       const got = all.find(x => x.columns?.[0] === 'QUERY PLAN' && x.rows?.length)
-      if (bad || !got) { setQueryRes(bad ?? { error: 'Postgres gave no plan' }); return }
+      if (bad || !got) {
+        setQueryRes(bad ?? { error: 'Postgres gave no plan' })
+        logRun({ kind: 'explain', branch, sql: picked, ms: performance.now() - t0, lines: [{ ok: false, text: bad?.error ?? 'Postgres gave no plan' }] })
+        return
+      }
       // The plan is JSON text: an array of one plan, which an older engine
       // sent with the plan inside as text of its own.
       const v = got.rows![0][0]
@@ -373,8 +393,12 @@ export default function Console() {
       if (Array.isArray(doc) && typeof doc[0] === 'string') doc = [JSON.parse(doc[0])]
       const raw = JSON.stringify(doc, null, 2)
       setPlan({ plan: parsePlan(raw), raw })
+      logRun({ kind: 'explain', branch, sql: picked, ms: performance.now() - t0, lines: [{ ok: true, text: analyse
+        ? 'Plan shown, measured by running it in a transaction that was then rolled back'
+        : 'Plan shown; the statement did not run' }] })
     } catch (err) {
       setQueryRes({ error: (err as Error).message })
+      logRun({ kind: 'explain', branch, sql: picked, ms: performance.now() - t0, lines: [{ ok: false, text: (err as Error).message }] })
     } finally {
       setBusy(false)
     }
@@ -445,7 +469,7 @@ export default function Console() {
   const blocked = GUARDRAIL.test(err) || !!blockedRule
   const item = (o: DbObject) => (
     <button key={key(o)} className={'obj-item' + (mode === 'browse' && sel && key(sel) === key(o) ? ' active' : '')} onClick={() => openObject(o)}>
-      <i className="ic">{o.type === 'view' ? '◈' : '▦'}</i>{label(o)}
+      <i className={'ic tone-' + (o.type === 'view' ? 'teal' : 'blue')} aria-hidden="true">{o.type === 'view' ? <IconView /> : <IconTable />}</i>{label(o)}
     </button>
   )
 
@@ -461,7 +485,7 @@ export default function Console() {
           prose does not. */}
       <div className="wb-bar">
         <button className="wb-icon" title={railOpen ? 'Hide schema' : 'Show schema'}
-          aria-pressed={railOpen} onClick={() => setRailOpen(v => !v)}>▤</button>
+          aria-pressed={railOpen} onClick={() => setRailOpen(v => !v)}><IconPanel /></button>
         <label className="field-inline">
           <span>Branch</span>
           <select value={branch} onChange={e => setBranch(e.target.value)}>
@@ -469,12 +493,17 @@ export default function Console() {
           </select>
         </label>
         <button className={'primary' + (allowDestructive ? ' danger' : '')} onClick={() => runSql()} disabled={busy}>
-          {busy ? 'Running…' : 'Run'} <span className="kbd">⌘↵</span>
+          {busy ? 'Running…' : 'Run'}{!busy && <IconPlay className="run-play" />} <span className="kbd">⌘↵</span>
         </button>
         <button className="ghost" onClick={explain} disabled={busy}
           title="The plan of the selected statement, or of the editor's only one">Explain</button>
-        <label className="field-inline" title="Runs the statement to measure it, inside a transaction that is then rolled back">
-          <input type="checkbox" aria-label="Analyse" checked={analyse} onChange={e => setAnalyse(e.target.checked)} /> <span>Analyse</span>
+        {/* An on/off button to look at, and still a checkbox underneath: the
+            keyboard, a screen reader and the tests all see the same control.
+            The checkbox is invisible but covers the whole chip, so a click
+            anywhere on it lands on the checkbox itself. */}
+        <label className={'toggle-chip' + (analyse ? ' on' : '')} title="Runs the statement to measure it, inside a transaction that is then rolled back">
+          <input type="checkbox" className="toggle-chip-input" aria-label="Analyse" checked={analyse} onChange={e => setAnalyse(e.target.checked)} />
+          <IconChart /> <span>Analyse</span>
         </label>
         <label className={'override-toggle' + (allowDestructive ? ' on' : '')}
           title={admins && !canOverride
@@ -494,7 +523,7 @@ export default function Console() {
         <aside className={'obj-panel wb-rail' + (railOpen ? '' : ' shut')}>
           <div className="obj-head">
             <span>Schema</span>
-            <button title={listing ? 'Reloading…' : 'Reload tables'} className={listing ? 'spinning' : ''} disabled={listing} onClick={reload}>↻</button>
+            <button title={listing ? 'Reloading…' : 'Reload tables'} className={listing ? 'spinning' : ''} disabled={listing} onClick={reload}><IconRefresh /></button>
           </div>
           <div className="obj-filter-wrap">
             <input className="obj-filter" placeholder="Filter tables…" value={filter} onChange={e => setFilter(e.target.value)} />
@@ -510,9 +539,9 @@ export default function Console() {
                 {f ? 'No tables match.' : <>No tables yet. Create one with <code>CREATE TABLE …</code> in the SQL query.</>}
               </div>
             )}
-            {tables.length > 0 && <div className="obj-group">Tables</div>}
+            {tables.length > 0 && <div className="obj-group obj-group-ic tone-blue"><span className="grp-ic" aria-hidden="true"><IconTable /></span>Tables</div>}
             {tables.map(item)}
-            {views.length > 0 && <div className="obj-group">Views</div>}
+            {views.length > 0 && <div className="obj-group obj-group-ic tone-teal"><span className="grp-ic" aria-hidden="true"><IconView /></span>Views</div>}
             {views.map(item)}
             <CatalogGroups objects={catalog} filter={filter} showSystem={showSystem}
               active={mode === 'object' ? objSel : null}
@@ -535,7 +564,7 @@ export default function Console() {
             {system.length > 0 && (
               <button className="obj-show-system" onClick={() => setShowSystem(v => !v)} aria-expanded={showSystem}
                 title={`Blackbox, policies and agent sessions — kept by ${BRAND.product}, not your data`}>
-                {showSystem ? 'Hide system tables' : `Show system tables (${system.length})`}
+                <IconDatabase aria-hidden="true" />{showSystem ? 'Hide system tables' : `Show system tables (${system.length})`}
               </button>
             )}
           </div>
@@ -547,11 +576,11 @@ export default function Console() {
               {expand !== 'results' && (
               <section className="wb-pane wb-ed" style={expand === 'editor' ? undefined : { flex: `0 0 ${editorH}px` }}>
                 <div className="pane-h">
-                  <span>Query</span>
+                  <span className="pane-tab">Query</span>
                   <span className="wb-sp" />
                   <span className="kbd">⌘/Ctrl + ↵</span>
                   <button className="wb-icon sm" title={expand === 'editor' ? 'Back to the split' : 'Give the editor the window'}
-                    onClick={() => setExpand(x => (x === 'editor' ? 'none' : 'editor'))}>{expand === 'editor' ? '⤡' : '⤢'}</button>
+                    onClick={() => setExpand(x => (x === 'editor' ? 'none' : 'editor'))}>{expand === 'editor' ? <IconMinimize /> : <IconMaximize />}</button>
                 </div>
                 {/* The gutter is a sibling, not a wrapper: a textarea cannot hold
                     anything, so the numbers are drawn beside it with the same font
@@ -607,39 +636,56 @@ export default function Console() {
               )}
               {expand !== 'editor' && (
               <section className="wb-pane wb-res">
-                {fixNote && <div className="err-hint wb-note" role="status">{fixNote}</div>}
-                {plan
-                  ? <PlanView plan={plan.plan} raw={plan.raw} />
-                  : queryRes
-                  ? <QueryOutput res={queryRes} sql={ranSql} branch={ranBranch} onFix={fix}
-                      expanded={expand === 'results'}
-                      onExpand={() => setExpand(x => (x === 'results' ? 'none' : 'results'))} />
-                  : <div className="wb-empty">Results appear here. ⌘↵ runs what is in the editor.</div>}
-              {blocked && (
-                <div className="override-help">
-                  {canOverride ? (
-                    <>
-                      <div>
-                        <b>{blockedRule ? <>Blocked by policy rule <code>{blockedRule}</code>.</> : 'Blocked by the guardrail.'}</b>{' '}
-                        You’re an admin on <code>{branch}</code>, so you can let this change through once.
-                      </div>
-                      <div className="row" style={{ marginTop: 10 }}>
-                        <button className="primary danger" disabled={busy}
-                          onClick={() => runSql(blockedRule ? { allowRules: [blockedRule] } : { allowDestructive: true })}>
-                          {blockedRule ? <>Allow rule {blockedRule} &amp; run again</> : <>Allow &amp; run again</>}
-                        </button>
-                      </div>
-                    </>
-                  ) : (
-                    <div>
-                      <b>{blockedRule ? <>Blocked by policy rule <code>{blockedRule}</code>.</> : 'Blocked by the guardrail.'}</b> Only admins of <code>{branch}</code> can override it
-                      {admins && <> — you’re signed in as <code>{admins.you}</code></>}. Ask an admin to grant you on
-                      the <Link to="/policies">Policies</Link> page, or run{' '}
-                      <code>fox admin grant {admins?.you || '<email>'} --branch {branch}</code>.
+                <div className="wb-out">
+                  {/* Results and Messages, and the expander. The statement tabs of a
+                      script sit under Results, as a strip of their own. */}
+                  <div className="res-tabs out-tabs" role="tablist" aria-label="Output">
+                    <button type="button" role="tab" aria-selected={outTab === 'results'} className={'out-tab' + (outTab === 'results' ? ' on' : '')}
+                      onClick={() => setOutTab('results')}><IconInfo aria-hidden="true" />Results</button>
+                    <button type="button" role="tab" aria-selected={outTab === 'messages'} className={'out-tab' + (outTab === 'messages' ? ' on' : '')}
+                      onClick={() => setOutTab('messages')}><IconMessage aria-hidden="true" />Messages
+                      {runLog.length > 0 && <span className="out-n">{runLog.length}</span>}</button>
+                    <span className="wb-sp" />
+                    <button className="wb-icon sm" title={expand === 'results' ? 'Back to the split' : 'Give the results the window'}
+                      onClick={() => setExpand(x => (x === 'results' ? 'none' : 'results'))}>
+                      {expand === 'results' ? <IconMinimize /> : <IconMaximize />}</button>
+                  </div>
+                  {outTab === 'messages' ? <MessagesPane log={runLog} onClear={() => setRunLog([])} /> : (
+                    <div className="out-body" role="tabpanel" aria-label="Results">
+                      {fixNote && <div className="err-hint wb-note" role="status">{fixNote}</div>}
+                      {plan
+                        ? <PlanView plan={plan.plan} raw={plan.raw} />
+                        : queryRes
+                        ? <QueryOutput res={queryRes} sql={ranSql} branch={ranBranch} onFix={fix} />
+                        : <ResultsEmpty busy={busy} />}
+                      {blocked && (
+                        <div className="override-help">
+                          {canOverride ? (
+                            <>
+                              <div>
+                                <b>{blockedRule ? <>Blocked by policy rule <code>{blockedRule}</code>.</> : 'Blocked by the guardrail.'}</b>{' '}
+                                You’re an admin on <code>{branch}</code>, so you can let this change through once.
+                              </div>
+                              <div className="row" style={{ marginTop: 10 }}>
+                                <button className="primary danger" disabled={busy}
+                                  onClick={() => runSql(blockedRule ? { allowRules: [blockedRule] } : { allowDestructive: true })}>
+                                  {blockedRule ? <>Allow rule {blockedRule} &amp; run again</> : <>Allow &amp; run again</>}
+                                </button>
+                              </div>
+                            </>
+                          ) : (
+                            <div>
+                              <b>{blockedRule ? <>Blocked by policy rule <code>{blockedRule}</code>.</> : 'Blocked by the guardrail.'}</b> Only admins of <code>{branch}</code> can override it
+                              {admins && <> — you’re signed in as <code>{admins.you}</code></>}. Ask an admin to grant you on
+                              the <Link to="/policies">Policies</Link> page, or run{' '}
+                              <code>fox admin grant {admins?.you || '<email>'} --branch {branch}</code>.
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
-              )}
               </section>
               )}
             </>
@@ -801,8 +847,8 @@ function SnippetMenu({ rel, onPick }: { rel: Rel; onPick: (sql: string) => void 
   )
 }
 
-function QueryOutput({ res, sql, branch, expanded, onExpand, onFix }:
-  { res: QueryResult; sql: string; branch: string; expanded: boolean; onExpand: () => void; onFix?: FixFn }) {
+function QueryOutput({ res, sql, branch, onFix }:
+  { res: QueryResult; sql: string; branch: string; onFix?: FixFn }) {
   const all = res.results && res.results.length > 1 ? res.results : null
   const labels = all ? labelsFor(sql, all.length) : null
   // Which statement's result is on screen. A script that failed opens on the
@@ -813,11 +859,6 @@ function QueryOutput({ res, sql, branch, expanded, onExpand, onFix }:
     setActive(bad >= 0 ? bad : 0)
   }, [res])
 
-  const expander = (
-    <button className="wb-icon sm" title={expanded ? 'Back to the split' : 'Give the results the window'}
-      onClick={onExpand}>{expanded ? '⤡' : '⤢'}</button>
-  )
-
   // One statement: nothing to choose between, so the strip is only a header.
   // The note still belongs here. A script that fails at its second statement
   // comes back with one completed result, so it lands in this branch and not
@@ -825,8 +866,7 @@ function QueryOutput({ res, sql, branch, expanded, onExpand, onFix }:
   // whose first statement was an INSERT needs to be told.
   if (!all) {
     return (
-      <div className="wb-out">
-        <div className="res-tabs"><span className="pane-t">Result</span><span className="wb-sp" />{expander}</div>
+      <div className="res-stack">
         {res.note && <div className="err-hint wb-note">{res.note}</div>}
         <div className="res-body"><Grid res={res} showCommand sql={sql} branch={branch} onFix={onFix} /></div>
       </div>
@@ -838,8 +878,8 @@ function QueryOutput({ res, sql, branch, expanded, onExpand, onFix }:
   // that can be worked out safely, and its position where it cannot.
   const shown = all[active]
   return (
-    <div className="wb-out">
-      <div className="res-tabs">
+    <div className="res-stack">
+      <div className="res-tabs stmt-tabs">
         {all.map((r, i) => (
           <button key={i} className={'res-tab' + (i === active ? ' on' : '') + (r.error ? ' bad' : '')}
             onClick={() => setActive(i)} title={labels ? labels[i] : `Statement ${i + 1}`}>
@@ -852,7 +892,6 @@ function QueryOutput({ res, sql, branch, expanded, onExpand, onFix }:
                 : null}
           </button>
         ))}
-        <span className="wb-sp" />{expander}
       </div>
       {res.note && <div className="err-hint wb-note">{res.note}</div>}
       <div className="res-body"><Grid res={shown} showCommand sql={sql} branch={branch} script onFix={onFix} /></div>
@@ -1020,6 +1059,103 @@ function JsonModal({ cols, row, onClose }: { cols: string[]; row: unknown[]; onC
         </div>
         <pre className="json-modal-body">{text}</pre>
       </div>
+    </div>
+  )
+}
+
+// The Messages tab: every run and Explain in this browser tab, newest first.
+type LogLine = { ok: boolean; text: string }
+type RunLog = { id: number; at: number; kind: 'run' | 'explain'; branch: string; sql: string; ms: number; lines: LogLine[]; note?: string }
+const MAX_LOG = 100
+
+// What each statement of a run did, in words: its command tag (which carries
+// the rows an INSERT, UPDATE or DELETE touched), the rows a query returned, or
+// its error and where Postgres placed it.
+export function messagesFor(r: QueryResult, sql: string): LogLine[] {
+  const all = r.results && r.results.length > 1 ? r.results : [r]
+  const labels = all.length > 1 ? labelsFor(sql, all.length) : null
+  return all.map((st, i) => {
+    const where = all.length > 1 ? `${labels ? labels[i] : `Statement ${i + 1}`}: ` : ''
+    if (st.error) {
+      const at = st.position ? lineColOf(sql, st.position) : null
+      return { ok: false, text: where + st.error + (at ? ` (line ${at.line}, column ${at.col})` : '') }
+    }
+    const n = st.rows?.length ?? 0
+    const returned = (st.columns?.length ?? 0) > 0 ? ` · ${n} row${n === 1 ? '' : 's'} returned` : ''
+    return { ok: true, text: where + (st.command || 'ok') + returned }
+  })
+}
+
+/** How long a run took, as the browser timed it (so it includes the network). */
+export function took(ms: number): string {
+  return ms < 999.5 ? `${Math.max(0, Math.round(ms))} ms` : `${(ms / 1000).toFixed(2)} s`
+}
+
+function MessagesPane({ log, onClear }: { log: RunLog[]; onClear: () => void }) {
+  if (log.length === 0) {
+    return (
+      <div className="out-body msg-empty" role="tabpanel" aria-label="Messages">
+        No messages yet. Each run is listed here with how long it took, what every statement did, and any error.
+      </div>
+    )
+  }
+  return (
+    <div className="out-body" role="tabpanel" aria-label="Messages">
+      <div className="msg-tools">
+        <span className="muted">{log.length} run{log.length === 1 ? '' : 's'} in this tab, newest first · times include the network</span>
+        <span className="wb-sp" />
+        <button type="button" className="ghost sm" onClick={onClear}>Clear</button>
+      </div>
+      <ol className="msg-list">
+        {log.map(e => (
+          <li key={e.id} className={'msg-item' + (e.lines.some(l => !l.ok) ? ' bad' : '')}>
+            <div className="msg-head">
+              <span className="mono">{new Date(e.at).toLocaleTimeString()}</span>
+              <span>{e.kind === 'explain' ? 'Explain' : 'Run'} on <b>{e.branch}</b></span>
+              <span className="muted">{e.ms > 0 ? took(e.ms) : ''}</span>
+            </div>
+            <code className="msg-sql" title={e.sql}>{e.sql.replace(/\s+/g, ' ').trim()}</code>
+            {e.lines.map((l, i) => (
+              <div key={i} className={'msg-line ' + (l.ok ? 'ok' : 'bad')}><span aria-hidden="true">{l.ok ? '✓' : '✕'}</span> {l.text}</div>
+            ))}
+            {e.note && <div className="msg-line note">{e.note}</div>}
+          </li>
+        ))}
+      </ol>
+    </div>
+  )
+}
+
+// Before anything has run: a picture and a sentence, where an empty grey pane
+// used to be. Its colours are the theme's, so it sits right in light and dark.
+function ResultsEmpty({ busy }: { busy: boolean }) {
+  return (
+    <div className="res-empty" role="status">
+      <svg className="res-empty-art" viewBox="0 0 160 120" aria-hidden="true">
+        <defs>
+          <linearGradient id="resEmptyDb" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" style={{ stopColor: 'var(--empty-db-a)' }} />
+            <stop offset="1" style={{ stopColor: 'var(--empty-db-b)' }} />
+          </linearGradient>
+        </defs>
+        <path className="spark" d="M34 38l2.2 5.3L41.5 45l-5.3 2.2L34 52.5l-2.2-5.3L26.5 45l5.3-1.7z" />
+        <path className="spark" d="M128 22l1.6 3.9 3.9 1.6-3.9 1.6-1.6 3.9-1.6-3.9-3.9-1.6 3.9-1.6z" />
+        <path className="spark" d="M126 54l1.2 2.8 2.8 1.2-2.8 1.2-1.2 2.8-1.2-2.8-2.8-1.2 2.8-1.2z" />
+        <path className="spark" d="M42 68l1.2 2.8 2.8 1.2-2.8 1.2-1.2 2.8-1.2-2.8-2.8-1.2 2.8-1.2z" />
+        <path fill="url(#resEmptyDb)" d="M50 32v52c0 5.5 13.4 10 30 10s30-4.5 30-10V32z" />
+        <path className="ring" d="M50 50c0 5.5 13.4 10 30 10s30-4.5 30-10M50 68c0 5.5 13.4 10 30 10s30-4.5 30-10" />
+        <ellipse className="top" cx="80" cy="32" rx="30" ry="10" />
+        <circle className="badge" cx="108" cy="86" r="13" />
+        <path className="tick" d="M102 86.5l4 4 8-8.5" />
+      </svg>
+      <h3>{busy ? 'Running…' : 'Run a query to view results'}</h3>
+      <p>{busy
+        ? 'The results will appear here when it finishes.'
+        : <>Results will appear here after execution. <span className="kbd">⌘↵</span> runs what is in the editor.</>}</p>
+      <svg className="res-empty-wave" viewBox="0 0 1200 120" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M0 70C200 20 400 20 600 60s400 60 600 0v60H0z" />
+        <path className="w2" d="M0 90c250-40 450-30 650 0s350 30 550-10v40H0z" />
+      </svg>
     </div>
   )
 }

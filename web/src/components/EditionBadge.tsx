@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Link } from 'react-router-dom'
 import type { License } from '../api'
+import { IconCrown } from './icons'
 
 // The edition, at the top of every page, and the way up from it.
 //
@@ -68,6 +69,7 @@ export default function EditionBadge({ lic }: { lic: License | null }) {
   return (
     <Link to="/license" className={'edition-badge ' + b.tone} title={b.title} aria-label={`${b.label}. ${b.title}`}>
       {b.tone === 'warn' && <span className="edition-dot" aria-hidden />}
+      {b.tone === 'enterprise' && <IconCrown className="edition-crown" />}
       {b.label}
     </Link>
   )

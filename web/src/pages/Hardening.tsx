@@ -13,6 +13,8 @@ import { useLatest } from '../useLatest'
 // matters and the fix. Admins only, every edition. The page prints, for a PDF.
 
 const LABEL: Record<HardeningCheck['status'], string> = { pass: 'pass', fail: 'fail', manual: 'manual', 'n/a': 'n/a' }
+// A status's colour: a pass green, a fail red, one for a person amber.
+const TONE: Record<HardeningCheck['status'], string> = { pass: ' ok', fail: ' danger', manual: ' warn', 'n/a': '' }
 
 // What a fix will change and run, for the confirmation before it is made.
 function FixPlan({ f }: { f: HardeningFix }) {
@@ -96,7 +98,8 @@ export default function Hardening() {
         fails and how to fix it, and what needs a person to judge.
       </p>
 
-      <div className="row no-print" style={{ flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }}>
+      <div className="panel hd-bar no-print">
+        <div className="hd-pick">
         <label className="field">Branch
           <select aria-label="Branch" value={branch} onChange={e => setBranch(e.target.value)}>
             {(branches.length ? branches.map(b => b.name) : ['main']).map(n => <option key={n} value={n}>{n}</option>)}
@@ -111,11 +114,12 @@ export default function Hardening() {
           </select>
         </label>
         <label className="check-row"><input type="checkbox" checked={open} onChange={e => setOpen(e.target.checked)} /> Only what did not pass</label>
+        </div>
         {report && (
-          <>
+          <div className="hd-exports">
             <a className="btn ghost" href={hardeningJsonUrl(report.branch)} download={`hardening-${report.branch}.json`}>JSON</a>
             <button className="ghost" onClick={() => window.print()}>Print or save as PDF</button>
-          </>
+          </div>
         )}
       </div>
 
@@ -124,7 +128,14 @@ export default function Hardening() {
 
       {report && s && (
         <>
-          <p className="muted" style={{ marginTop: 14 }} data-testid="hardening-summary">
+          <div className="hd-stats" aria-hidden>
+            {(['pass', 'fail', 'manual', 'n/a'] as const).map(k => (
+              <div key={k} className={'panel hd-stat ' + k.replace('/', '') + (s[k] > 0 ? ' some' : '')}>
+                <span>{{ pass: 'Pass', fail: 'Fail', manual: 'For a person', 'n/a': 'Not applicable' }[k]}</span><b>{s[k]}</b>
+              </div>
+            ))}
+          </div>
+          <p className="muted hd-summary" data-testid="hardening-summary">
             {report.branch}, PostgreSQL {report.postgres}, checked {new Date(report.generated).toLocaleString()}:{' '}
             <b>{s.pass}</b> pass, <b>{s.fail}</b> fail, <b>{s.manual}</b> manual, {s['n/a']} not applicable.
             {report.profile && <> The {report.profile.profile} profile was applied by {report.profile.by}, {new Date(report.profile.at).toLocaleString()}.</>}
@@ -162,20 +173,25 @@ export default function Hardening() {
           </div>
           {sections.map(sec => (
             <div key={sec}>
-              <h2 style={{ marginTop: 18, textTransform: 'capitalize' }}>{sec}</h2>
+              <h2 className="hd-h">
+                <span style={{ textTransform: 'capitalize' }}>{sec}</span>
+                {(() => { const n = shown.filter(c => c.section === sec && c.status === 'fail').length
+                  return n > 0 && <span className="badge danger">{n} failing</span> })()}
+              </h2>
               <div className="table-wrap">
-                <table aria-label={`Hardening: ${sec}`}>
+                <table aria-label={`Hardening: ${sec}`} className="hd-table">
+                  <colgroup><col style={{ width: 96 }} /><col style={{ width: '42%' }} /><col style={{ width: '28%' }} /><col /></colgroup>
                   <thead><tr><th>Status</th><th>Check</th><th>Found</th><th>Fix</th></tr></thead>
                   <tbody>
                     {shown.filter(c => c.section === sec).map(c => (
                       <tr key={c.id} data-testid={`check-${c.id}`}>
-                        <td><span className={'badge' + (c.status === 'pass' ? ' primary' : '')}>{LABEL[c.status]}</span></td>
+                        <td><span className={'badge' + TONE[c.status]}>{LABEL[c.status]}</span></td>
                         <td>
-                          {c.title} <span className="muted" style={{ fontSize: 12 }}>({c.level})</span>
+                          {c.title} <span className="hd-level">({c.level})</span>
                           <div className="muted" style={{ fontSize: 12 }}>{c.why}</div>
                         </td>
-                        <td style={{ fontSize: 13 }}>{c.evidence}</td>
-                        <td style={{ fontSize: 13 }}>
+                        <td className="hd-found">{c.evidence}</td>
+                        <td className="hd-fix">
                           {c.fixable && fixing
                             ? <button className="ghost" onClick={() => fix(c)}>Fix…</button>
                             : c.fix ? <code>{c.fix}</code> : '–'}

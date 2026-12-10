@@ -60,7 +60,8 @@ export default function QueryHistoryPanel() {
       {s && (
         <>
           {!s.enabled && <p className="err-hint">History is off for this install: nothing new is kept.</p>}
-          <p data-testid="history-count">
+          <div className="section-label">Yours</div>
+          <p data-testid="history-count" className="qh-count">
             {s.count} {s.count === 1 ? 'query' : 'queries'} in your history, kept {s.retention_days} days.
           </p>
           <label className="check-row">
@@ -68,18 +69,18 @@ export default function QueryHistoryPanel() {
               onChange={e => change({ mine: e.target.checked }, e.target.checked ? 'Your queries are kept again.' : 'Your queries are no longer kept. What is there stays until you delete it or it expires.')} />
             {' '}Keep a history of my queries
           </label>
-          <div style={{ marginTop: 12 }}>
+          <div className="qh-row">
             <button type="button" className="ghost" onClick={clear} disabled={busy || s.count === 0}>Delete my history</button>
           </div>
           {s.admin && (
-            <fieldset className="history-admin" style={{ marginTop: 16, border: 0, padding: 0 }}>
-              <legend className="muted">For everyone on this install (admins)</legend>
+            <fieldset className="history-admin">
+              <legend className="section-label">For everyone on this install (admins)</legend>
               <label className="check-row">
                 <input type="checkbox" checked={s.enabled} disabled={busy}
                   onChange={e => change({ enabled: e.target.checked }, e.target.checked ? 'History is on for this install.' : 'History is off for this install.')} />
                 {' '}Query history on
               </label>
-              <label className="fld" style={{ maxWidth: 240 }}>Keep history for
+              <label className="field qh-keep">Keep history for
                 <select aria-label="Keep history for" value={s.retention_days} disabled={busy}
                   onChange={e => change({ retention_days: Number(e.target.value) }, `History is kept ${e.target.value} days; anything older was deleted.`)}>
                   {(RETENTION.includes(s.retention_days) ? RETENTION : [...RETENTION, s.retention_days].sort((a, b) => a - b))

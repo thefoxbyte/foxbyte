@@ -6,6 +6,7 @@ import { buildCall, inputsOf, quoteIdent, type ArgInput } from '../runcall'
 import { dropColumn, dropKey, dropRoutine, dropTable, dropTrigger, renameKey, renameRoutine, renameTable, renameTrigger } from '../ddl'
 import { RenameDialog, RoutineDialog, runDDL, TriggerDialog } from './RoutineDialogs'
 import { ColumnDialog, DropDialog, KeyDialog } from './TableDialogs'
+import { IconChevron, IconExtension, IconFunction, IconPlus, IconProcedure, IconSchema, IconSequence, IconTable, IconType, type IconProps } from './icons'
 
 // The object browser (point 12.1). The schema rail already lists tables and
 // views; these are the rest of what a branch holds (functions, procedures,
@@ -15,13 +16,15 @@ import { ColumnDialog, DropDialog, KeyDialog } from './TableDialogs'
 // off and on (point 12.4), and functions, procedures and triggers made, edited,
 // renamed and dropped (point 12.3): all as SQL the person runs, through the console.
 
-const GROUPS: { kind: CatalogKind; title: string; icon: string }[] = [
-  { kind: 'function', title: 'Functions', icon: 'ƒ' },
-  { kind: 'procedure', title: 'Procedures', icon: '▸' },
-  { kind: 'sequence', title: 'Sequences', icon: '#' },
-  { kind: 'type', title: 'Types', icon: 'T' },
-  { kind: 'schema', title: 'Schemas', icon: '▤' },
-  { kind: 'extension', title: 'Extensions', icon: '⧉' },
+// tone picks the group's colour (styles.css, .tone-*): one per kind, so a
+// glance down the rail finds the group before reading its name.
+const GROUPS: { kind: CatalogKind; title: string; icon: (p: IconProps) => ReactNode; tone: string }[] = [
+  { kind: 'function', title: 'Functions', icon: IconFunction, tone: 'purple' },
+  { kind: 'procedure', title: 'Procedures', icon: IconProcedure, tone: 'purple' },
+  { kind: 'sequence', title: 'Sequences', icon: IconSequence, tone: 'orange' },
+  { kind: 'type', title: 'Types', icon: IconType, tone: 'amber' },
+  { kind: 'schema', title: 'Schemas', icon: IconSchema, tone: 'indigo' },
+  { kind: 'extension', title: 'Extensions', icon: IconExtension, tone: 'green' },
 ]
 
 /** objectLabel is how the rail names an object: schema-qualified outside public, with a function's arguments. */
@@ -47,8 +50,22 @@ export function CatalogGroups({ objects, filter, showSystem, active, onOpen, onN
   const f = filter.trim().toLowerCase()
   return (
     <>
-      {onNewTable && <button type="button" className="ghost sm obj-new" onClick={onNewTable}>+ New table…</button>}
-      {onNew && <button type="button" className="ghost sm obj-new" onClick={onNew}>+ New function…</button>}
+      {/* Named by aria-label alone: the card's second line describes it, and
+          a screen reader saying both would say the same thing twice. */}
+      {onNewTable && (
+        <button type="button" className="obj-new-card tone-blue" aria-label="New table…" onClick={onNewTable}>
+          <span className="nc-ic" aria-hidden="true"><IconTable /></span>
+          <span className="nc-txt" aria-hidden="true"><b>New table</b><small>Create a database table</small></span>
+          <span className="nc-plus" aria-hidden="true"><IconPlus /></span>
+        </button>
+      )}
+      {onNew && (
+        <button type="button" className="obj-new-card tone-purple" aria-label="New function…" onClick={onNew}>
+          <span className="nc-ic" aria-hidden="true"><IconFunction /></span>
+          <span className="nc-txt" aria-hidden="true"><b>New function</b><small>Create a database function</small></span>
+          <span className="nc-plus" aria-hidden="true"><IconPlus /></span>
+        </button>
+      )}
       {GROUPS.map(g => {
         const list = objects.filter(o => o.kind === g.kind && (showSystem || !o.system)
           && (!f || objectLabel(o).toLowerCase().includes(f) || (o.schema ?? '').toLowerCase().includes(f)))
@@ -56,14 +73,15 @@ export function CatalogGroups({ objects, filter, showSystem, active, onOpen, onN
         const shown = open[g.kind] ?? !!f
         return (
           <div key={g.kind} className="obj-cat">
-            <button className="obj-group obj-group-btn" aria-expanded={shown}
+            <button className={'obj-group obj-group-btn tone-' + g.tone} aria-expanded={shown}
               onClick={() => setOpen(s => ({ ...s, [g.kind]: !shown }))}>
-              <span className="caret" aria-hidden="true">{shown ? '▾' : '▸'}</span>{g.title} <span className="n">{list.length}</span>
+              <span className={'caret' + (shown ? ' open' : '')} aria-hidden="true"><IconChevron /></span>
+              <span className="grp-ic" aria-hidden="true"><g.icon /></span>{g.title} <span className="n">{list.length}</span>
             </button>
             {shown && list.map(o => (
               <button key={objKey(o)} className={'obj-item' + (active && objKey(active) === objKey(o) ? ' active' : '')}
                 title={objectLabel(o) + (o.sub ? ` (${o.sub})` : '')} onClick={() => onOpen(o)}>
-                <i className="ic">{g.icon}</i><span className="obj-name">{objectLabel(o)}</span>
+                <i className={'ic tone-' + g.tone} aria-hidden="true"><g.icon /></i><span className="obj-name">{objectLabel(o)}</span>
                 {o.sub && o.kind !== 'extension' && <span className="obj-sub">{o.sub}</span>}
                 {o.kind === 'extension' && <span className="obj-sub">{o.sub}</span>}
               </button>

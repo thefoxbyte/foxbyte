@@ -1351,3 +1351,506 @@ td button.sm { padding: 2px 10px; font-size: 12px; }
 .dpdp-whose label { display: inline-flex; align-items: center; gap: 6px; font-size: var(--t-sm); cursor: pointer; }
 .dpdp-whose input { width: auto; margin: 0; }
 .dpdp-gap { color: color-mix(in srgb, var(--amber) 70%, var(--text)); }
+
+/* ── The SQL console, restyled (Dec 2026) ────────────────────────────────────
+   Line icons in place of text glyphs, one colour per kind of object, the New
+   table / New function actions as cards, Analyse as an on/off chip, the output
+   split into Results and Messages, and a drawn empty state. Colours come from
+   the tokens above, so light and dark both follow. */
+:root, [data-theme='dark'] {
+  --tone-purple: #a78bfa;
+  --tone-indigo: #8b93ff;
+  --empty-db-a: #6f9bff;
+  --empty-db-b: #3567d6;
+  --empty-db-top: #a9c3ff;
+}
+[data-theme='light'] {
+  --tone-purple: #7c3aed;
+  --tone-indigo: #4f46e5;
+  --empty-db-a: #a9c3ff;
+  --empty-db-b: #5b8def;
+  --empty-db-top: #d6e3ff;
+}
+.tone-blue { --tone: var(--accent); }
+.tone-teal { --tone: var(--info); }
+.tone-purple { --tone: var(--tone-purple); }
+.tone-indigo { --tone: var(--tone-indigo); }
+.tone-orange { --tone: var(--grad-a); }
+.tone-amber { --tone: var(--amber); }
+.tone-green { --tone: var(--green); }
+
+/* Toolbar */
+.wb-icon svg { width: 16px; height: 16px; }
+.wb-icon.sm svg { width: 15px; height: 15px; }
+.wb-bar button.primary { display: inline-flex; align-items: center; gap: 2px; }
+.run-play { width: 12px; height: 12px; margin-left: 6px; }
+.toggle-chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--border); border-radius: var(--radius); background: transparent;
+  color: var(--muted); font-size: var(--t-sm); font-weight: 600; cursor: pointer; user-select: none;
+  transition: background var(--speed), color var(--speed), border-color var(--speed);
+}
+.toggle-chip svg { width: 16px; height: 16px; }
+.toggle-chip:hover { color: var(--text); border-color: var(--border-strong); }
+.toggle-chip.on {
+  color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.toggle-chip:focus-within { box-shadow: var(--ring); border-color: var(--accent); }
+/* The chip's checkbox: invisible, over the whole chip, so the click a person
+   or a test makes lands on the control and not on the icon above it. */
+.toggle-chip { position: relative; }
+.toggle-chip-input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; z-index: 1; }
+
+/* The rail */
+.obj-head button { display: inline-grid; place-items: center; }
+.obj-head button svg { width: 15px; height: 15px; }
+.obj-item .ic { display: inline-grid; place-items: center; color: var(--tone, var(--muted)); opacity: .9; }
+.obj-item .ic svg { width: 15px; height: 15px; }
+.obj-item.active .ic { color: inherit; }
+.obj-group-ic, .obj-group-btn {
+  display: flex; align-items: center; gap: 8px; color: color-mix(in srgb, var(--text) 82%, transparent);
+}
+.grp-ic { display: inline-grid; place-items: center; color: var(--tone, var(--muted)); }
+.grp-ic svg { width: 17px; height: 17px; }
+.obj-group-btn { padding: var(--s-2); border-radius: var(--radius-sm); margin-top: 2px; font: inherit;
+  font-size: var(--t-xs); text-transform: uppercase; letter-spacing: .07em; font-weight: 650; }
+.obj-group-btn:hover { background: var(--row-hover); }
+.obj-group-btn .caret { width: 12px; display: inline-grid; place-items: center; color: var(--faint); transition: transform var(--speed); }
+.obj-group-btn .caret svg { width: 12px; height: 12px; stroke-width: 2.4; }
+.obj-group-btn .caret.open { transform: rotate(90deg); }
+.obj-group-btn .n { font-variant-numeric: tabular-nums; }
+
+.obj-new-card {
+  display: flex; align-items: center; gap: var(--s-3); width: 100%; margin: var(--s-2) 0 0;
+  padding: 10px var(--s-3); border-radius: var(--radius); text-align: left; cursor: pointer;
+  border: 1px solid color-mix(in srgb, var(--tone) 22%, var(--border));
+  background: color-mix(in srgb, var(--tone) 8%, var(--panel)); color: var(--text);
+  transition: background var(--speed), border-color var(--speed);
+}
+.obj-new-card:hover { background: color-mix(in srgb, var(--tone) 14%, var(--panel)); border-color: color-mix(in srgb, var(--tone) 40%, var(--border)); }
+.obj-new-card .nc-ic, .obj-new-card .nc-plus { display: inline-grid; place-items: center; color: var(--tone); flex: none; }
+.obj-new-card .nc-ic svg { width: 22px; height: 22px; }
+.obj-new-card .nc-plus svg { width: 17px; height: 17px; stroke-width: 2.2; }
+.obj-new-card .nc-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.obj-new-card .nc-txt b { font-size: var(--t-sm); color: color-mix(in srgb, var(--tone) 70%, var(--text)); }
+.obj-new-card .nc-txt small { font-size: var(--t-xs); color: var(--muted); font-weight: 500; }
+.obj-new-card + .obj-new-card { margin-top: var(--s-2); }
+.obj-new-card:last-of-type { margin-bottom: var(--s-2); }
+
+.obj-show-system {
+  display: flex; align-items: center; justify-content: center; gap: var(--s-2);
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-3);
+  color: var(--text); font-weight: 600; font-size: var(--t-sm); padding: 9px var(--s-3);
+}
+.obj-show-system svg { width: 16px; height: 16px; color: var(--muted); }
+.obj-show-system:hover { color: var(--accent); border-color: var(--accent); background: var(--panel-3); }
+
+/* The query pane's header reads as a tab, ready for more than one. */
+.pane-h { height: 36px; }
+.pane-tab {
+  align-self: stretch; display: inline-flex; align-items: center; padding: 0 var(--s-2);
+  color: var(--accent); border-bottom: 2px solid var(--accent); margin-bottom: -1px;
+}
+
+/* Results | Messages */
+.out-tabs { height: 42px; align-items: stretch; background: var(--panel); }
+.out-tab {
+  display: inline-flex; align-items: center; gap: 7px; padding: 0 var(--s-4);
+  border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent;
+  color: var(--muted); font-size: var(--t-sm); font-weight: 600;
+}
+.out-tab svg { width: 16px; height: 16px; }
+.out-tab:hover { color: var(--text); }
+.out-tab.on { color: var(--accent); border-bottom-color: var(--accent); }
+.out-tabs .wb-icon.sm { align-self: center; margin-right: var(--s-2); }
+.out-n {
+  min-width: 18px; padding: 1px 6px; border-radius: var(--radius-pill); font-size: 11px; line-height: 1.4;
+  background: var(--panel-3); color: var(--muted); text-align: center;
+}
+.out-body { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; position: relative; }
+.res-stack { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.stmt-tabs { background: var(--panel-2); }
+
+.res-empty {
+  flex: 1; position: relative; overflow: hidden; min-height: 240px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: var(--s-6) var(--s-4) 90px; text-align: center;
+}
+.res-empty h3 { margin: var(--s-3) 0 var(--s-1); font-size: var(--t-lg); position: relative; }
+.res-empty p { margin: 0; color: var(--muted); font-size: var(--t-base); position: relative; }
+.res-empty p .kbd { margin: 0 2px; }
+.res-empty-art { width: 150px; height: 112px; position: relative; }
+.res-empty-art .spark { fill: color-mix(in srgb, var(--accent) 45%, transparent); }
+.res-empty-art .ring { fill: none; stroke: rgba(255, 255, 255, .55); stroke-width: 1.6; }
+.res-empty-art .top { fill: var(--empty-db-top); }
+.res-empty-art .badge { fill: var(--green); stroke: var(--bg); stroke-width: 3; }
+.res-empty-art .tick { fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.res-empty-wave { position: absolute; left: 0; bottom: 0; width: 100%; height: 90px; pointer-events: none; }
+.res-empty-wave path { fill: color-mix(in srgb, var(--accent) 5%, transparent); }
+.res-empty-wave path.w2 { fill: color-mix(in srgb, var(--accent) 6%, transparent); }
+
+.msg-empty { padding: var(--s-5) var(--s-4); color: var(--muted); font-size: var(--t-sm); }
+.msg-tools { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-4);
+  border-bottom: 1px solid var(--border); font-size: var(--t-xs); }
+.msg-tools button.sm { padding: 3px 10px; font-size: 12px; }
+.msg-list { list-style: none; margin: 0; padding: 0; }
+.msg-item { padding: 10px var(--s-4); border-bottom: 1px solid var(--border); border-left: 3px solid color-mix(in srgb, var(--green) 60%, transparent); }
+.msg-item.bad { border-left-color: var(--red); }
+.msg-head { display: flex; flex-wrap: wrap; gap: var(--s-3); font-size: var(--t-xs); color: var(--muted); }
+.msg-head b { color: var(--text); }
+.msg-sql { display: block; margin: 4px 0; padding: 0; background: none; border: 0; font-family: var(--font-mono); font-size: 12px;
+  color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.msg-line { font-size: var(--t-sm); line-height: 1.5; }
+.msg-line.ok > span { color: var(--green); }
+.msg-line.bad { color: color-mix(in srgb, var(--red) 80%, var(--text)); }
+.msg-line.note { color: var(--amber); }
+
+.edition-crown { width: 13px; height: 13px; }
+/* The rail fills the window's height: the 58vh cap is for the old stacked
+   layout, and in the workbench it cut the list off above Extensions and the
+   system-tables button, leaving the rest of the rail empty. Wider by 20px so
+   the New function card's line fits on one row. */
+.wb-rail { width: 260px; }
+.wb-rail .obj-list { max-height: none; }
+
+/* ── Forms in a panel (Dec 2026) ─────────────────────────────────────────────
+   A .field is inline-flex, so fields and the submit button placed straight in
+   a form flowed side by side like words: labels ran together ("one a lineWhat
+   to set…"), textareas took whatever width was left, and a button sat halfway
+   up beside a label. A panel form now stacks its parts with even spacing; a
+   field placed on its own takes the full width; a row of fields shares the
+   width evenly; and a row that ends in a button lets the fields grow and keeps
+   the button on their baseline. */
+form.panel { display: flex; flex-direction: column; gap: var(--s-3); }
+form.panel > :is(h2, h3) { margin: 0; }
+form.panel > p { margin: 0; }
+form.panel > ul { margin: 0; }
+form.panel > .field, .panel > .field.wide { display: flex; width: 100%; }
+form.panel .field > :is(input, select, textarea), .panel > .field.wide > input { width: 100%; }
+form.panel .field textarea { resize: vertical; min-height: 68px; line-height: 1.5; }
+form.panel > button, form.panel > .row > button:only-child { align-self: flex-start; }
+form.panel > .row { margin: 0; }
+/* A row of fields only: an even grid. */
+form.panel .row:has(> .field):not(:has(> :not(.field))) {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: var(--s-3);
+}
+/* Fields beside a button: the fields grow, the button stays at the end. */
+form.panel .row:has(> .field):has(> button) { align-items: flex-end; }
+form.panel .row:has(> button) > .field { flex: 1 1 200px; }
+form.panel .row > .field:has(> select) { min-width: 120px; }
+
+/* A page's own grouping, above a run of panels. */
+.section-label {
+  margin: var(--s-6) 0 var(--s-2); font-size: var(--t-xs); text-transform: uppercase;
+  letter-spacing: .08em; font-weight: 700; color: var(--faint);
+}
+/* The reason a page's settings change, asked once for the panels below it. */
+.reason-panel { display: flex; flex-direction: column; gap: var(--s-1); margin-top: var(--s-3); }
+.reason-panel .field { display: flex; width: 100%; }
+.reason-panel .field > input { width: 100%; }
+.reason-panel p { margin: 0; font-size: var(--t-sm); }
+form.panel > p.hint { font-size: var(--t-xs); margin-top: calc(-1 * var(--s-1)); }
+/* A dropdown in a row of fields is never narrower than a short name: an
+   empty one (no provider yet) collapsed to its arrow, and a one-word choice
+   left no room to read it. */
+.panel .row > .field > select, .panel form.row > .field > select { min-width: 160px; }
+
+/* ── Access review (Dec 2026) ────────────────────────────────────────────────
+   The controls in one bar (produce on the left, downloads on the right), the
+   counts in an even grid with the ones that want looking at in amber, a count
+   beside each table's title, badges that do not break mid-phrase, and the
+   applications' findings in a callout rather than a bare list. */
+.badge { white-space: nowrap; }
+.badge.warn { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 50%, var(--border)); background: color-mix(in srgb, var(--amber) 12%, transparent); }
+.ar-bar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3);
+  padding: var(--s-3) var(--s-4); margin-top: var(--s-2);
+}
+.ar-produce, .ar-exports { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.ar-produce label, .ar-exports > .muted { font-size: var(--t-sm); }
+.ar-produce input { width: 84px; }
+.ar-csv { display: inline-flex; }
+.ar-csv .btn { border-radius: 0; margin-left: -1px; padding: 6px 12px; font-size: var(--t-sm); }
+.ar-csv .btn:first-child { border-radius: var(--radius-sm) 0 0 var(--radius-sm); margin-left: 0; }
+.ar-csv .btn:last-child { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+.ar-exports > button { padding: 6px 12px; font-size: var(--t-sm); }
+.ar-generated { margin: var(--s-4) 0 var(--s-2); font-size: var(--t-sm); }
+.ar-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--s-3); }
+@media (max-width: 900px) { .ar-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ar-stat { padding: 10px 14px; margin: 0; }
+.ar-stat-l { color: var(--muted); font-size: 12px; }
+.ar-stat-v { font-size: 22px; font-weight: 700; line-height: 1.3; }
+.ar-stat.attn { border-color: color-mix(in srgb, var(--amber) 45%, var(--border)); background: color-mix(in srgb, var(--amber) 7%, var(--panel)); }
+.ar-stat.attn .ar-stat-v { color: var(--amber); }
+.ar-h { display: flex; align-items: center; gap: var(--s-2); margin: var(--s-6) 0 var(--s-3); }
+.ar-count {
+  font-size: 12px; font-weight: 600; color: var(--muted); padding: 1px 8px; border-radius: 999px;
+  border: 1px solid var(--border); font-family: var(--font-sans, inherit);
+}
+.ar-sub { margin: calc(-1 * var(--s-1)) 0 var(--s-3); }
+.ar-ok { color: var(--muted); }
+.ar-why { color: var(--muted); font-size: 12px; margin-top: 3px; }
+.ar-findings-box {
+  margin-top: var(--s-3); padding: var(--s-3) var(--s-4); border-radius: var(--radius);
+  border: 1px solid color-mix(in srgb, var(--amber) 45%, var(--border));
+  background: color-mix(in srgb, var(--amber) 8%, transparent);
+}
+.ar-findings-h { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--amber); margin-bottom: var(--s-1); }
+.ar-findings { margin: 0; padding-left: 1.1em; }
+.ar-findings li + li { margin-top: 2px; }
+.ar-limits { margin-top: var(--s-5); }
+.ar-limits h3 { margin-top: 0; }
+.ar-limits ul { margin: 0; }
+
+/* ── Review campaigns (Dec 2026) ─────────────────────────────────────────────
+   Decisions and states as badges (a revoke used to take the page's error box:
+   red, monospaced, in the middle of a table), the note and both buttons on one
+   line, a decided-so-far bar, and a late campaign said in amber, not as an
+   error. */
+.badge.ok { color: var(--green); border-color: color-mix(in srgb, var(--green) 45%, var(--border)); background: color-mix(in srgb, var(--green) 10%, transparent); }
+.badge.danger { color: var(--red); border-color: color-mix(in srgb, var(--red) 45%, var(--border)); background: color-mix(in srgb, var(--red) 10%, transparent); }
+.badge.cmp-undecided { color: var(--muted); }
+.cmp-outcome { font-size: 12px; color: color-mix(in srgb, var(--red) 70%, var(--text)); margin-top: 3px; max-width: 260px; }
+.cmp-due { font-size: var(--t-sm); margin: var(--s-3) 0 0; }
+.cmp-due.late { color: var(--amber); font-weight: 600; }
+form.panel .row > .field.cmp-days { flex: 0 0 auto; }
+form.panel .row > .field.cmp-days > input { width: 110px; }
+.cmp-act { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
+.cmp-act input { width: 130px; padding: 5px 10px; font-size: var(--t-sm); }
+.cmp-act button { padding: 5px 12px; font-size: var(--t-sm); }
+.cmp-progress { display: flex; align-items: center; gap: var(--s-3); margin: var(--s-2) 0 var(--s-3); font-size: var(--t-sm); }
+.cmp-bar { flex: 0 0 220px; height: 6px; border-radius: 999px; background: color-mix(in srgb, var(--muted) 18%, transparent); overflow: hidden; }
+.cmp-bar > div { height: 100%; border-radius: inherit; background: var(--green); }
+
+/* ── Applications (Dec 2026) ─────────────────────────────────────────────────
+   Each application is a card with its name and active-key count on top, the
+   facts below as one dotted line, and Add key / Remove always top right (they
+   used to drop under the text when it wrapped). A deleted account is a warning
+   badge; a key reported compromised is a red badge. The register form is a
+   four-column grid, so no placeholder is cut off. */
+.app-aud-line { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2) var(--s-3); font-size: var(--t-sm); }
+.app-notready { margin: var(--s-2) 0 0; font-size: var(--t-sm); color: var(--amber); }
+.app-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--s-4); }
+.app-title { min-width: 0; flex: 1; }
+.app-name { display: flex; align-items: baseline; gap: var(--s-2); font-size: var(--t-md); }
+.app-count { font-size: var(--t-xs); color: var(--muted); }
+.app-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; margin-top: 6px; font-size: var(--t-sm); color: var(--muted); }
+.app-facts > span:not(:first-child)::before { content: '·'; margin: 0 8px; color: var(--muted); }
+.app-actions { display: flex; gap: 6px; flex: 0 0 auto; }
+.app-keys { margin-top: var(--s-3); }
+.app-kid { text-transform: none; letter-spacing: 0; font-family: var(--font-mono); font-weight: 500; }
+.app-nokey { margin: var(--s-3) 0 0; font-size: var(--t-sm); color: var(--muted); font-style: italic; }
+.app-reg { display: flex; flex-direction: column; gap: var(--s-3); }
+.app-reg .field { display: flex; }
+.app-reg-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-3); }
+.app-reg-grid > .field > :is(input, select) { width: 100%; min-width: 0; }
+.app-kidfield { max-width: 360px; }
+.app-reg-hint { margin: 0; font-size: var(--t-sm); color: var(--muted); }
+.app-reg > button { align-self: flex-start; }
+@media (max-width: 900px) { .app-reg-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* ── Audit log (Dec 2026) ────────────────────────────────────────────────────
+   What is wrong comes first, under the status, as an amber callout (it was at
+   the foot of the page); the space warning, finding kinds and the two "not
+   audited" notes are amber; a failing SIEM is a red callout in prose, not the
+   monospaced error box. Each section's controls sit in a panel; records show
+   the command bold with its class as a tag and a failed outcome in red. */
+.audit-log .check-row { font-size: var(--t-sm); color: var(--muted); }
+.audit-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s-3); }
+.audit-filters > .field > :is(input, select) { min-width: 160px; }
+.audit-filters > .primary, .audit-filters > .btn { margin-left: auto; }
+.audit-log td.nowrap, .audit-cmd { white-space: nowrap; }
+.audit-cmd { font-weight: 600; }
+.audit-class { margin-left: 6px; padding: 1px 6px; border-radius: 6px; font-size: var(--t-xs); color: var(--muted); border: 1px solid var(--border); letter-spacing: .04em; }
+.audit-outcome.bad { color: var(--red); }
+.audit-warn { margin-top: var(--s-3); padding: var(--s-3) var(--s-4); border-radius: var(--radius);
+  border: 1px solid color-mix(in srgb, var(--amber) 45%, var(--border)); background: color-mix(in srgb, var(--amber) 8%, var(--panel)); font-size: var(--t-sm); }
+.audit-warn > p:first-child { margin-top: 0; }
+.audit-warn > :last-child { margin-bottom: 0; }
+.audit-warn-h { margin: 0 0 6px; font-size: var(--t-xs); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--amber); }
+.audit-warn li + li { margin-top: 4px; }
+.audit-allgood { margin-top: var(--s-3); padding: var(--s-3) var(--s-4); border-radius: var(--radius); font-size: var(--t-sm);
+  border: 1px solid color-mix(in srgb, var(--green) 40%, var(--border)); background: color-mix(in srgb, var(--green) 7%, var(--panel)); color: color-mix(in srgb, var(--green) 70%, var(--text)); }
+.audit-pending { margin: var(--s-2) 0 0; font-size: var(--t-sm); color: var(--amber); }
+.audit-fail { margin: var(--s-2) 0 var(--s-3); padding: 10px 14px; border-radius: var(--radius-sm); font-size: var(--t-sm);
+  color: color-mix(in srgb, var(--red) 80%, var(--text)); background: color-mix(in srgb, var(--red) 9%, var(--panel)); border: 1px solid color-mix(in srgb, var(--red) 40%, var(--border)); }
+.audit-branch { margin-bottom: var(--s-2); }
+.audit-branch > select { min-width: 160px; }
+
+/* ── Hardening (Dec 2026) ────────────────────────────────────────────────────
+   A pass was the blue badge and a fail the grey one; now pass is green, fail
+   red, for-a-person amber. The counts lead as four cards; the controls sit in
+   one bar (exports on the right); every section's table has the same columns,
+   and a section with failures says how many. */
+.hd-bar { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: var(--s-3); }
+.hd-pick { display: flex; align-items: flex-end; flex-wrap: wrap; gap: var(--s-3); }
+.hd-pick > .field > select { min-width: 140px; }
+.hd-pick .check-row { font-size: var(--t-sm); color: var(--muted); padding-bottom: 8px; }
+.hd-exports { display: flex; gap: 6px; }
+.hd-exports > :is(a, button) { padding: 7px 14px; font-size: var(--t-sm); }
+.hd-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-3); margin-top: var(--s-4); }
+.hd-stat { display: flex; flex-direction: column; gap: 2px; padding: var(--s-3) var(--s-4); margin: 0; }
+.hd-stat > span { font-size: var(--t-xs); color: var(--muted); }
+.hd-stat > b { font-size: 26px; line-height: 1.1; }
+.hd-stat.pass.some > b { color: var(--green); }
+.hd-stat.fail.some { border-color: color-mix(in srgb, var(--red) 45%, var(--border)); background: color-mix(in srgb, var(--red) 6%, var(--panel)); }
+.hd-stat.fail.some > b { color: var(--red); }
+.hd-stat.manual.some { border-color: color-mix(in srgb, var(--amber) 45%, var(--border)); background: color-mix(in srgb, var(--amber) 6%, var(--panel)); }
+.hd-stat.manual.some > b { color: var(--amber); }
+.hd-summary { margin: var(--s-3) 0 0; font-size: var(--t-sm); }
+.hd-h { display: flex; align-items: center; gap: var(--s-3); margin-top: var(--s-5); }
+.hd-h .badge { font-size: var(--t-xs); font-weight: 600; }
+.hd-table { table-layout: fixed; width: 100%; }
+.hd-level { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.hd-found, .hd-fix { font-size: 13px; overflow-wrap: anywhere; }
+.hd-fix code { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 900px) { .hd-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media print { .hd-stats { grid-template-columns: repeat(4, 1fr); } }
+
+/* ── API keys (Dec 2026) ─────────────────────────────────────────────────────
+   Making a key is its own panel (it floated at the end of a long paragraph);
+   a key's kind is a badge; the password form has labels and sits on one line;
+   query history's two parts are labelled and read at one size. */
+.key-new { display: flex; align-items: flex-end; flex-wrap: wrap; gap: var(--s-3) var(--s-4); margin: var(--s-4) 0; }
+.key-new .key-name { flex: 1 1 280px; }
+.key-new .key-name > input { width: 100%; }
+.key-new .key-agent-toggle { flex-wrap: wrap; padding-bottom: 9px; color: var(--text); }
+.key-agent-hint { flex-basis: 100%; margin-left: 22px; font-size: var(--t-xs); color: var(--muted); white-space: normal; }
+.key-new > .primary { margin-left: auto; }
+.key-kind { text-transform: none; }
+.key-pw { display: flex; align-items: flex-end; flex-wrap: wrap; gap: var(--s-3); }
+.key-pw > .field { flex: 1 1 220px; max-width: 320px; }
+.key-pw > .field > input { width: 100%; }
+.key-pw-hint { margin: var(--s-2) 0 0; font-size: var(--t-sm); color: var(--muted); }
+.qh-count { margin: 0 0 var(--s-2); font-size: var(--t-sm); }
+[aria-label="Query history"] .check-row { font-size: var(--t-sm); }
+.qh-row { margin-top: var(--s-3); }
+fieldset.history-admin { margin: var(--s-4) 0 0; border: 0; padding: var(--s-3) 0 0; border-top: 1px solid var(--border); min-width: 0; }
+fieldset.history-admin > legend.section-label { float: left; width: 100%; margin-bottom: var(--s-2); padding: 0; }
+.qh-keep { clear: both; }
+.qh-keep > select { min-width: 160px; }
+
+/* ── Security (Dec 2026) ─────────────────────────────────────────────────────
+   Your three factors side by side as cards, each heading carrying where it
+   stands (on/off, how many); passkeys a list with Remove on the right; the
+   authenticator card spans the row while its QR code is up. For admins, an
+   account the policy requires and that has nothing set up is a red badge. */
+.sec-factors { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-3); margin-top: var(--s-4); align-items: stretch; }
+.sec-card { margin: 0; display: flex; flex-direction: column; }
+.sec-card.wide { grid-column: 1 / -1; }
+.sec-card > :last-child { margin-top: auto; }
+.sec-card p { font-size: var(--t-sm); }
+.sec-h { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); margin: 0 0 var(--s-3); font-size: var(--t-lg, 20px); }
+.sec-h .badge { font-size: var(--t-xs); }
+.sec-note { margin-top: 0; }
+.sec-list { list-style: none; margin: 0 0 var(--s-3); padding: 0; }
+.sec-list > li { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); padding: 8px 0; border-bottom: 1px solid var(--border); font-size: var(--t-sm); }
+.sec-list > li:last-child { border-bottom: 0; }
+.sec-list > li > button { padding: 4px 10px; font-size: var(--t-xs); flex: 0 0 auto; }
+.sec-add { display: flex; align-items: flex-end; gap: var(--s-2); }
+.sec-add > .field { flex: 1; min-width: 0; }
+.sec-add > .field > input { width: 100%; }
+@media (max-width: 1100px) { .sec-factors { grid-template-columns: 1fr; } }
+.sec-card > button { align-self: flex-start; }
+.sec-factors:has(> .wide) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+/* ── Single sign-on (Dec 2026) ───────────────────────────────────────────────
+   The providers table fits (its Remove was cut off at the edge); groups and
+   enforced domains are lists with their button on the right, a group's grant
+   a badge (admin amber); the directory's state is a labelled block with a
+   badge, not one long sentence. .item-list is the shared row list. */
+.item-list { list-style: none; margin: 0 0 var(--s-3); padding: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.item-list > li { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); padding: 10px 14px; font-size: var(--t-sm); }
+.item-list > li + li { border-top: 1px solid var(--border); }
+.item-list > li > button { flex: 0 0 auto; padding: 4px 12px; font-size: var(--t-xs); }
+.il-main { min-width: 0; overflow-wrap: anywhere; }
+.il-main .badge { margin-left: 2px; }
+.sso-providers td { vertical-align: middle; }
+.sso-providers code { white-space: normal; overflow-wrap: anywhere; }
+.sso-name b { white-space: nowrap; }
+.sso-name .muted { display: block; font-size: var(--t-xs); }
+.sso-now { display: flex; align-items: flex-start; gap: var(--s-3); margin: 0 0 var(--s-4); padding: var(--s-3) var(--s-4); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.sso-now dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px var(--s-4); margin: 0; font-size: var(--t-sm); }
+.sso-now dt { color: var(--muted); }
+.sso-now dd { margin: 0; overflow-wrap: anywhere; }
+
+/* ── Licence (Dec 2026) ──────────────────────────────────────────────────────
+   The state was a .tag, which nothing styles, so "active" read as plain text;
+   it is a badge now. The facts' labels no longer wrap, the expiry says how
+   long is left (amber inside 30 days), and the features are chips with names
+   people use. */
+.lic-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-3); }
+.lic-edition { font-size: var(--t-sm); }
+.lic-facts { margin-top: var(--s-4); }
+.lic-facts td:first-child { width: 140px; white-space: nowrap; vertical-align: top; }
+.lic-left { margin-left: var(--s-2); font-size: var(--t-xs); color: var(--muted); }
+.lic-left.soon { color: var(--amber); font-weight: 600; }
+.lic-features { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.lic-features > li { padding: 3px 10px; border-radius: 999px; font-size: var(--t-xs); font-weight: 600;
+  border: 1px solid color-mix(in srgb, var(--green) 40%, var(--border)); background: color-mix(in srgb, var(--green) 8%, transparent); color: color-mix(in srgb, var(--green) 75%, var(--text)); }
+
+/* ── Developer Guide (Dec 2026) ──────────────────────────────────────────────
+   A long page of prose: kept to a readable width, with contents at the top
+   that jump to each section, and numbered headings. The callout's accent
+   edge was lost (a later `border` overrode `borderLeft`), and the diagram's
+   emoji are gone in favour of the console's own type. */
+.guide { max-width: 980px; }
+.guide-top { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--s-3); }
+.guide-top .btn { white-space: nowrap; }
+.guide-toc { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: var(--s-4) 0 var(--s-5);
+  padding: var(--s-3) var(--s-4); border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
+.guide-toc .section-label { margin: 0 var(--s-2) 0 0; }
+.guide-toc a { font-size: var(--t-sm); padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border); color: var(--text); text-decoration: none; }
+.guide-toc a:hover { border-color: var(--accent); color: var(--accent); }
+.guide-idea { margin: var(--s-4) 0; padding: var(--s-3) var(--s-4); border: 1px solid var(--border);
+  border-left: 4px solid var(--accent); border-radius: 10px; background: var(--card); line-height: 1.6; }
+.guide-h { display: flex; align-items: center; gap: var(--s-3); scroll-margin-top: 80px; }
+.guide-num { display: inline-grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 9px;
+  font-size: var(--t-sm); font-weight: 700; color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border)); }
+.guide-diagram { display: flex; gap: 10px; align-items: stretch; flex-wrap: wrap; margin: var(--s-4) 0 var(--s-5); }
+.gd-box { flex: 1; min-width: 150px; border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px;
+  background: var(--card); text-align: center; display: flex; flex-direction: column; justify-content: center; gap: 2px; }
+.gd-gateway { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent); }
+.gd-title { font-weight: 700; margin-bottom: 2px; }
+.gd-sub { font-size: var(--t-xs); color: var(--muted); }
+.gd-arrow { color: var(--muted); font-size: 22px; align-self: center; }
+.gd-branches { flex: 1; min-width: 170px; display: flex; flex-direction: column; gap: 8px; }
+.gd-branch { flex-direction: row; justify-content: space-between; align-items: baseline; padding: 8px 14px; text-align: left; }
+.gd-branch b { font-family: var(--font-mono); font-size: var(--t-sm); }
+
+/* Reference (Docs): framed tables, a fixed first column, and commands that
+   wrap only between whole commands, never inside one. */
+.ref .guide-toc { margin-top: var(--s-3); }
+.ref h2.guide-h { margin-top: var(--s-6); }
+.ref-table { margin: var(--s-3) 0 var(--s-4); }
+.ref-table td { vertical-align: top; line-height: 1.55; }
+.ref-table td:first-child code { white-space: nowrap; }
+.ref-table td:first-child { color: var(--muted); }
+.ref-cli td:first-child { width: 44%; }
+.ref-api td:first-child { width: 48%; }
+.ref-mcp td:first-child { width: 52%; }
+.ref-mcp td:first-child code { white-space: normal; overflow-wrap: anywhere; }
+.ref-config td:first-child { width: 30%; }
+.ref-table td.muted { font-size: var(--t-sm); }
+.ref-try { margin: var(--s-3) 0 var(--s-4); border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--panel); padding: var(--s-3) var(--s-4); }
+.ref-try-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--s-3); margin-bottom: var(--s-3); }
+.ref-try-head .section-label { margin: 0; }
+.ref-try pre { margin: 0; max-height: 320px; overflow: auto; }
+
+/* Dashboard: a status dot never shrinks beside a long value; the branch list
+   and its create form share one panel, with page-wide notices above it. */
+.tile .v { white-space: nowrap; }
+.tile .v .dot { flex: none; }
+.tile-sub { margin-top: 2px; font-size: var(--t-xs); color: var(--muted); }
+.dash-branches { margin-top: var(--s-5); }
+.dash-head { margin: 0 0 var(--s-4); flex-wrap: wrap; }
+.dash-head h3 { display: flex; align-items: center; gap: var(--s-2); }
+.dash-count { font-size: var(--t-xs); font-weight: 600; color: var(--muted); padding: 1px 8px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--panel-2); }
+.dash-create { margin: 0; flex-wrap: wrap; }
+.dash-create input:not([type="checkbox"]) { min-width: 220px; }
+.dash-branches > .err, .dash-branches > .pii-warning { margin: 0 0 var(--s-3); }
+.badge-cell > .badge { margin: 2px 0; }

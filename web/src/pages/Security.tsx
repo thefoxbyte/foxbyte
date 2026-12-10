@@ -97,8 +97,9 @@ export default function Security() {
 
       {st && (
         <>
-          <div className="panel" style={{ marginTop: 12 }} data-testid="mfa-app">
-            <h2 style={{ marginTop: 0 }}>Authenticator app</h2>
+          <div className="sec-factors">
+          <div className={'panel sec-card' + (enrolling ? ' wide' : '')} data-testid="mfa-app">
+            <h2 className="sec-h">Authenticator app <span className={'badge ' + (st.totp ? 'ok' : '')}>{st.totp ? 'on' : 'off'}</span></h2>
             {st.totp ? (
               <p>Set up since {day(st.since)}.</p>
             ) : (
@@ -140,13 +141,13 @@ export default function Security() {
             )}
           </div>
 
-          <div className="panel" style={{ marginTop: 12 }} data-testid="mfa-passkeys">
-            <h2 style={{ marginTop: 0 }}>Passkeys and security keys</h2>
+          <div className="panel sec-card" data-testid="mfa-passkeys">
+            <h2 className="sec-h">Passkeys and security keys <span className={'badge ' + (st.passkeys.length ? 'ok' : '')}>{st.passkeys.length}</span></h2>
             {st.passkeys.length === 0 ? <p className="muted">None.</p> : (
-              <ul>
+              <ul className="sec-list">
                 {st.passkeys.map(p => (
                   <li key={p.id} data-testid={`passkey-${p.name}`}>
-                    <b>{p.name}</b> <span className="muted">added {day(p.created)}{p.lastUsed ? `, last used ${day(p.lastUsed)}` : ''}</span>{' '}
+                    <span><b>{p.name}</b> <span className="muted">added {day(p.created)}{p.lastUsed ? `, last used ${day(p.lastUsed)}` : ''}</span></span>{' '}
                     <button className="ghost" disabled={busy} onClick={async () => {
                       if (!await confirm({ title: `Remove ${p.name}?`, message: 'It will no longer sign this account in.', confirmText: 'Remove', danger: true })) return
                       act(() => removePasskey(p.id), `${p.name} is removed.`)
@@ -156,21 +157,23 @@ export default function Security() {
               </ul>
             )}
             {passkeysAvailable() ? (
-              <div className="row" style={{ gap: 8, alignItems: 'flex-end' }}>
+              <div className="sec-add">
                 <label className="field">Name<input aria-label="Passkey name" placeholder="Laptop" value={keyName} onChange={e => setKeyName(e.target.value)} /></label>
                 <button className="ghost" disabled={busy} onClick={addPasskey}>Add a passkey</button>
               </div>
             ) : <p className="muted">This browser cannot make passkeys.</p>}
           </div>
 
-          <div className="panel" style={{ marginTop: 12 }} data-testid="mfa-recovery">
-            <h2 style={{ marginTop: 0 }}>Recovery codes</h2>
+          <div className="panel sec-card" data-testid="mfa-recovery">
+            <h2 className="sec-h">Recovery codes <span className={'badge ' + (st.recovery > 2 ? 'ok' : st.recovery > 0 ? 'warn' : '')}>{st.recovery}</span></h2>
             <p>{st.recovery} unused.</p>
+            <p className="muted sec-note">Each works once, in place of a code, when neither the app nor a passkey is at hand.</p>
             <button className="ghost" disabled={busy || none === true} onClick={async () => {
               if (!await confirm({ title: 'Make new recovery codes?', message: 'The ones you have stop working.', confirmText: 'Make new ones' })) return
               setBusy(true); setErr('')
               try { setCodes((await newRecoveryCodes()).recovery); await load() } catch (x) { setErr((x as Error).message) } finally { setBusy(false) }
             }}>New codes…</button>
+          </div>
           </div>
 
           {admin && <AdminSecurity onError={setErr} onDone={setMsg} />}
@@ -195,6 +198,7 @@ function AdminSecurity({ onError, onDone }: { onError: (e: string) => void; onDo
   return (
     <div className="panel" style={{ marginTop: 12 }} data-testid="mfa-admin">
       <h2 style={{ marginTop: 0 }}>For the install</h2>
+      <div className="section-label">The policy</div>
       <form className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }} onSubmit={async e => {
         e.preventDefault()
         // Read back before saying so: a choice made after the message is not
@@ -210,17 +214,20 @@ function AdminSecurity({ onError, onDone }: { onError: (e: string) => void; onDo
         <label className="field" style={{ flex: 1, minWidth: 200 }}>Why<input aria-label="Why the policy changes" value={reason} onChange={e => setReason(e.target.value)} /></label>
         <button className="primary" disabled={chosen === policy || !reason.trim()}>Save</button>
       </form>
-      <div className="table-wrap" style={{ marginTop: 12 }}>
+      <div className="section-label" style={{ marginTop: 'var(--s-5)' }}>Each account</div>
+      <div className="table-wrap">
         <table aria-label="Accounts' second factors">
           <thead><tr><th>Account</th><th>Authenticator app</th><th className="num">Passkeys</th><th className="num">Recovery codes</th><th>Required</th><th></th></tr></thead>
           <tbody>
             {users.map(u => (
               <tr key={u.id} data-testid={`mfa-user-${u.email}`}>
                 <td>{u.email}</td>
-                <td>{u.mfa.totp ? 'yes' : 'no'}</td>
+                <td><span className={'badge ' + (u.mfa.totp ? 'ok' : '')}>{u.mfa.totp ? 'yes' : 'no'}</span></td>
                 <td className="num">{u.mfa.passkeys.length}</td>
                 <td className="num">{u.mfa.recovery}</td>
-                <td>{u.mfa.required ? (u.mfa.totp || u.mfa.passkeys.length ? 'yes' : 'yes, none set up') : 'no'}</td>
+                <td>{u.mfa.required
+                  ? (u.mfa.totp || u.mfa.passkeys.length ? 'yes' : <span className="badge danger">yes, none set up</span>)
+                  : <span className="muted">no</span>}</td>
                 <td><ResetButton u={u} onDone={async m => { onDone(m); await load() }} onError={onError} /></td>
               </tr>
             ))}

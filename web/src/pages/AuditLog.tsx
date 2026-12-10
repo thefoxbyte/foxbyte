@@ -27,6 +27,14 @@ function outcomeOf(e: AuditEntry) {
   return e.error ? `error ${e.error}` : '–'
 }
 
+// outcomeTone colours an outcome: a rollback, an error or a refusal reads as
+// one; a commit is plain.
+function outcomeTone(e: AuditEntry) {
+  const o = outcomeOf(e)
+  if (o === '–' || o === 'commit') return ''
+  return 'bad'
+}
+
 function forOf(f?: AuditFor | null) {
   if (!f || !f.state || f.state === 'none') return '–'
   return f.state === 'asserted' ? `${f.actor}, asserted by ${f.issuer}` : `${f.actor} (${f.state})`
@@ -53,7 +61,7 @@ function Records({ branches }: { branches: Branch[] }) {
         Who did what to which object, how it ended, and whom it was for. Never what a statement held. Reading them is
         recorded in the security log.
       </p>
-      <div className="row" style={{ flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }}>
+      <div className="panel audit-filters">
         <label className="field">Branch
           <select aria-label="Records branch" value={q.branch} onChange={e => setQ({ ...q, branch: e.target.value })}>
             <option value="">every branch</option>
@@ -83,11 +91,11 @@ function Records({ branches }: { branches: Branch[] }) {
               {rows.map(e => (
                 <tr key={e.seq}>
                   <td style={{ whiteSpace: 'nowrap' }}>{new Date(e.time).toLocaleString()}</td>
-                  <td>{e.branch}</td>
+                  <td className="nowrap">{e.branch}</td>
                   <td>{e.login || '–'}</td>
-                  <td>{e.kind === 'outcome' ? e.outcome : e.command}{e.class && <span className="muted"> · {e.class}</span>}</td>
+                  <td className="nowrap"><b className="audit-cmd">{e.kind === 'outcome' ? e.outcome : e.command}</b>{e.class && <span className="audit-class"><span className="sr-only"> · </span>{e.class}</span>}</td>
                   <td>{e.object ? <code>{e.object}</code> : '–'}</td>
-                  <td>{outcomeOf(e)}</td>
+                  <td className={'audit-outcome ' + outcomeTone(e)}>{outcomeOf(e)}</td>
                   <td>{forOf(e.txn_for)}</td>
                 </tr>
               )).flatMap((row, i) => {
@@ -154,6 +162,7 @@ function Settings({ data, branches, onChange }: { data: AuditLogReply; branches:
       {err && <div className="err" style={{ marginTop: 8 }}>{err}</div>}
       {note && <div className="ok" role="status" style={{ marginTop: 8 }}>{note}</div>}
       <div className="panel" data-testid="audit-mode">
+        <div className="section-label">Forensic mode</div>
         {grants.length === 0
           ? <p style={{ marginTop: 0 }}><span className="badge">default mode</span> No statement text, no values, on every branch.</p>
           : grants.map(([b, g]) => (
@@ -175,7 +184,8 @@ function Settings({ data, branches, onChange }: { data: AuditLogReply; branches:
           <button className="ghost danger" disabled={!reason.trim()} onClick={forensicOn}>Turn on forensic mode</button>
         </div>
       </div>
-      <div className="panel" style={{ marginTop: 10 }}>
+      <div className="panel audit-keep" style={{ marginTop: 10 }}>
+        <div className="section-label">How long it keeps them</div>
         <div className="row" style={{ flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }}>
           <label className="field">Records kept (days)
             <input aria-label="Records kept days" type="number" min={1} max={3650} value={days} onChange={e => setDays(e.target.value)} style={{ width: 110 }} />
@@ -186,7 +196,8 @@ function Settings({ data, branches, onChange }: { data: AuditLogReply; branches:
           </label>
           <button className="ghost" onClick={() => act(async () => { const r = await setAuditRetention(Number(textDays), true); return `Statement text is kept ${r.forensic_days} days.` })}>Save</button>
         </div>
-        <div className="row" style={{ flexWrap: 'wrap', gap: 10, alignItems: 'flex-end', marginTop: 10 }}>
+        <div className="section-label" style={{ marginTop: 'var(--s-4)' }}>Purge</div>
+        <div className="row" style={{ flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }}>
           <label className="field">Purge a person's statement text
             <input aria-label="Purge login" value={purgeUser} onChange={e => setPurgeUser(e.target.value)} placeholder="alice@example.com" />
           </label>
@@ -264,7 +275,7 @@ function Forwarding({ data, onChange }: { data: AuditLogReply; onChange: () => v
                 Delivered up to record {f.position} of {f.head} ({f.waiting} waiting), {f.sent} sent in all
                 {f.last_ok && <span className="muted">; last delivered {new Date(f.last_ok).toLocaleString()}</span>}.
               </p>
-              {f.last_err && <div className="err" data-testid="forward-error">Failing since {f.err_since ? new Date(f.err_since).toLocaleString() : 'now'}: {f.last_err}. The records wait in the store.</div>}
+              {f.last_err && <div className="audit-fail" data-testid="forward-error">Failing since {f.err_since ? new Date(f.err_since).toLocaleString() : 'now'}: {f.last_err}. The records wait in the store.</div>}
               {(f.skipped ?? 0) > 0 && <p className="muted">{f.skipped} record(s) were removed by retention before they could be sent.</p>}
               <div className="row" style={{ gap: 10 }}>
                 <button className="ghost" onClick={send}>Send now</button>
@@ -329,7 +340,7 @@ function PersonalTables({ branch, onMarked }: { branch: string; onMarked: (m: Au
     } catch (e) { setMsg((e as Error).message) } finally { setBusy(false) }
   }
   return (
-    <div className="panel" style={{ marginTop: 10 }} data-testid="personal-unmarked">
+    <div className="audit-warn" data-testid="personal-unmarked">
       {tables.length > 0 && <>
         <p style={{ marginTop: 0 }}>
           <b>Confirmed personal data, writes not audited:</b> {tables.map(t => <code key={t} style={{ marginRight: 6 }}>{t}</code>)}
@@ -359,7 +370,7 @@ function Evidence() {
         to the SIEM, what was found wrong, and every change to the audit log in the period. With the records, the chain can
         be checked without {BRAND.product}. Never a statement&rsquo;s text.
       </p>
-      <div className="row" style={{ flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }} data-testid="audit-evidence">
+      <div className="panel audit-filters" data-testid="audit-evidence">
         <label className="field">Period
           <select aria-label="Evidence period" value={since} onChange={e => setSince(e.target.value)}>
             <option value="30d">the last 30 days</option>
@@ -451,7 +462,7 @@ export default function AuditLog() {
                   <th>Space</th>
                   <td data-testid="audit-space">
                     {data.quota > 0 ? `${bytes(data.used)} of ${bytes(data.quota)} (${pct}%)` : `${bytes(data.used)}, no quota on this storage`}
-                    {pct !== null && pct >= 80 && <span className="badge" style={{ marginLeft: 8 }}>a full log loses audit lines without a word</span>}
+                    {pct !== null && pct >= 80 && <span className="badge warn" style={{ marginLeft: 8 }}>a full log loses audit lines without a word</span>}
                   </td>
                 </tr>
                 <tr><th>Anchors</th><td data-testid="audit-anchors">{anchorText(data.anchors)}</td></tr>
@@ -464,6 +475,31 @@ export default function AuditLog() {
         </div>
       )}
 
+      {data?.on && (
+        <div className={(data.findings ?? []).length === 0 ? 'audit-allgood' : 'audit-warn'} data-testid="audit-findings">
+          {(data.findings ?? []).length === 0
+            ? <p style={{ margin: 0 }}>Nothing found wrong: lines are arriving, none are missing, every mark is in place.</p>
+            : <>
+                <p className="audit-warn-h">Found</p>
+                <ul style={{ margin: 0, paddingLeft: 20 }}>
+                  {(data.findings ?? []).map((f, i) => (
+                    <li key={i}>
+                      <span className="badge warn">{f.kind}</span>{' '}
+                      {f.branch && <b>{f.branch}: </b>}{f.detail}
+                      {f.since && <span className="muted"> (since {new Date(f.since).toLocaleString()})</span>}
+                    </li>
+                  ))}
+                </ul>
+              </>}
+        </div>
+      )}
+
+      {pending.length > 0 && (
+        <p className="audit-pending" data-testid="audit-pending">
+          Still running as before the last change, until each is next started: {pending.join(', ')}. A suspended branch
+          picks it up when it wakes.
+        </p>
+      )}
       {data && <Records branches={branches} />}
       {data && <Settings data={data} branches={branches} onChange={() => getAuditLog().then(setData, () => {})} />}
       {data && <Forwarding data={data} onChange={() => getAuditLog().then(setData, () => {})} />}
@@ -475,7 +511,7 @@ export default function AuditLog() {
         the console (<b>Audit…</b>), or with <code>fox audit-log table &lt;table&gt; [--reads]</code>. A branch made from this
         one has the same marks.
       </p>
-      <label className="field">Branch
+      <label className="field audit-branch">Branch
         <select aria-label="Branch" value={branch} onChange={e => setBranch(e.target.value)}>
           {(branches.length ? branches.map(b => b.name) : ['main']).map(n => <option key={n} value={n}>{n}</option>)}
         </select>
@@ -499,7 +535,7 @@ export default function AuditLog() {
         </div>
       )}
       {(marks?.definers ?? []).length > 0 && (
-        <div className="panel" style={{ marginTop: 10 }} data-testid="audit-definers">
+        <div className="audit-warn" data-testid="audit-definers">
           <p style={{ marginTop: 0 }}>
             <b>Not audited:</b> these SECURITY DEFINER functions name marked tables, and pgAudit does not see the statements
             inside a definer function. Made SECURITY INVOKER, they are audited.
@@ -511,31 +547,6 @@ export default function AuditLog() {
       )}
       <PersonalTables branch={branch} onMarked={setMarks} />
 
-      {data?.on && (
-        <div className="panel" style={{ marginTop: 10 }} data-testid="audit-findings">
-          {(data.findings ?? []).length === 0
-            ? <p style={{ margin: 0 }} className="muted">Nothing found wrong: lines are arriving, none are missing, every mark is in place.</p>
-            : <>
-                <p style={{ marginTop: 0 }}><b>Found</b></p>
-                <ul style={{ margin: 0, paddingLeft: 20 }}>
-                  {(data.findings ?? []).map((f, i) => (
-                    <li key={i}>
-                      <span className="badge">{f.kind}</span>{' '}
-                      {f.branch && <b>{f.branch}: </b>}{f.detail}
-                      {f.since && <span className="muted"> (since {new Date(f.since).toLocaleString()})</span>}
-                    </li>
-                  ))}
-                </ul>
-              </>}
-        </div>
-      )}
-
-      {pending.length > 0 && (
-        <p className="muted" style={{ fontSize: 13 }} data-testid="audit-pending">
-          Still running as before the last change, until each is next started: {pending.join(', ')}. A suspended branch
-          picks it up when it wakes.
-        </p>
-      )}
     </div>
   )
 }
