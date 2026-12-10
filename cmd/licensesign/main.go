@@ -82,7 +82,7 @@ func usage() {
 
 issue flags:
   --customer NAME        who it is for                    (required)
-  --features a,b|all     which features it unlocks         (required; "all" = every one)
+  --features all         optional: an Enterprise licence unlocks every Enterprise feature
   --months N             how long it runs                  (default 12)
   --id ID                our reference                     (default from the date)
   --fingerprint HASH     tie it to one machine; omit for a site licence
@@ -165,7 +165,7 @@ func writeGoKey(pubB64 string) error {
 func issue(args []string) error {
 	fs := flag.NewFlagSet("issue", flag.ContinueOnError)
 	customer := fs.String("customer", "", "who the licence is for")
-	features := fs.String("features", "", "comma-separated feature names")
+	features := fs.String("features", "all", "kept for older scripts: only \"all\" — an Enterprise licence unlocks every Enterprise feature")
 	months := fs.Int("months", 12, "how long it runs")
 	id := fs.String("id", "", "our reference")
 	fingerprint := fs.String("fingerprint", "", "machine fingerprint; omit for a site licence")
@@ -175,8 +175,8 @@ func issue(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if *customer == "" || *features == "" {
-		return fmt.Errorf("--customer and --features are both required")
+	if *customer == "" {
+		return fmt.Errorf("--customer is required")
 	}
 	if *count < 1 {
 		return fmt.Errorf("--count must be at least 1")
@@ -224,7 +224,7 @@ func issue(args []string) error {
 			ref = fmt.Sprintf("%s-%03d", ref, i)
 		}
 		l := license.License{
-			ID: ref, Customer: *customer, Edition: "enterprise",
+			ID: ref, Customer: *customer, Edition: license.EditionEnterprise,
 			Features: wanted, IssuedAt: now,
 			NotAfter:    now.AddDate(0, *months, 0),
 			Fingerprint: *fingerprint, RebindsAllowed: *rebinds,
@@ -247,16 +247,14 @@ func issue(args []string) error {
 	return nil
 }
 
-// featureList turns --features into the names to sign. "all" is every feature
-// this build knows about, which is what an evaluation licence wants and what
-// nobody should have to keep in step by hand.
+// featureList is the feature list to sign: every feature this build knows,
+// recorded as what existed at issue. It is not a limit — an Enterprise licence
+// unlocks every Enterprise feature, later ones included (license.Has) — so a
+// narrower list is refused rather than signed into a file that would look like
+// it restricts something.
 func featureList(spec string) ([]string, error) {
-	if strings.TrimSpace(spec) != "all" {
-		names := split(spec)
-		if len(names) == 0 {
-			return nil, fmt.Errorf("--features named nothing")
-		}
-		return names, nil
+	if s := strings.TrimSpace(spec); s != "all" && s != "" {
+		return nil, fmt.Errorf("--features %s: an Enterprise licence unlocks every Enterprise feature, including later ones, so there is no list to choose — leave --features out", s)
 	}
 	var all []string
 	for _, f := range edition.Features() {
