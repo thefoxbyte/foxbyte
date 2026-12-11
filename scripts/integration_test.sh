@@ -12,6 +12,10 @@ set -uo pipefail
 # Names in one place (generated from brand.json by `make brand`).
 . "$(cd "$(dirname "$0")" && pwd)/lib/brand.sh"
 . "$(cd "$(dirname "$0")" && pwd)/lib/apparmor.sh"
+# ok/bad/assert_eq/assert_contains, and what they print when one fails: the
+# line and section it came from, which of several joined readings was wrong,
+# and what the database said. Every suite had its own identical copy.
+. "$(cd "$(dirname "$0")" && pwd)/lib/assert.sh"
 
 S="${FOX_BIN:-/tmp/fox}"
 # A step-up stands this long here, not five minutes, so §11bg can see one
@@ -24,11 +28,6 @@ export FOX_BREACH_SWEEP=5s
 GATEWAY="postgresql://dbadmin@127.0.0.1:6432"
 PASS=0
 FAIL=0
-
-ok()  { echo "  PASS: $1"; PASS=$((PASS + 1)); }
-bad() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
-assert_eq() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got '$2', want '$3')"; fi; }
-assert_contains() { case "$2" in *"$3"*) ok "$1";; *) bad "$1 (got '$2', want something containing '$3')";; esac; }
 
 # A helper this suite does not define used to be silent. bash printed "command
 # not found" on stderr, the assertion produced neither a PASS nor a FAIL, and
@@ -46,12 +45,25 @@ command_not_found_handle() {
   return 127
 }
 # pg <container> <sql>  -> tuples-only result
-pg() { local c="$1"; shift; sudo docker exec -e PGPASSWORD=foxbyte "$c" psql -U dbadmin -d appdb -tAc "$*" 2>/dev/null; }
+# psql's stderr is kept, not dropped: a failing assertion shows what the
+# database said (lib/assert.sh), and anything that passes clears it. Still off
+# stdout, so every assertion reads exactly the value it read before.
+pg() { local c="$1"; shift; sudo docker exec -e PGPASSWORD=foxbyte "$c" psql -U dbadmin -d appdb -tAc "$*" 2>>"$ASSERT_ERRLOG"; }
 # pgt is pg with a deadline, for section 6's zero-data-loss block. The failure
 # that feature can have is a commit that never returns, and an unguarded psql
 # would hang the whole suite instead of failing one assertion.
-pgt() { local t="$1" c="$2"; shift 2; timeout "$t" sudo docker exec -e PGPASSWORD=foxbyte "$c" psql -q -U dbadmin -d appdb -tAc "$*" 2>/dev/null; }
-jget() { python3 -c 'import sys,json; print(json.load(sys.stdin)[sys.argv[1]])' "$1"; }
+pgt() {
+  local t="$1" c="$2"; shift 2
+  timeout "$t" sudo docker exec -e PGPASSWORD=foxbyte "$c" psql -q -U dbadmin -d appdb -tAc "$*" 2>>"$ASSERT_ERRLOG"
+  local rc=$?
+  # The failure this guards against is a commit that never returns, and that
+  # left the assertion saying only `got ''`.
+  if [ "$rc" = 124 ]; then assert_note "psql did not return within $t: timed out"; fi
+  return "$rc"
+}
+# Why the JSON would not parse, kept with the failure it causes rather than
+# left loose in the log thousands of lines from it.
+jget() { python3 -c 'import sys,json; print(json.load(sys.stdin)[sys.argv[1]])' "$1" 2>>"$ASSERT_ERRLOG"; }
 
 echo "### 0. a foreign container named \"minio\" does not break the stack"
 # The object store used to be called plainly "minio". A container of that name
@@ -6424,6 +6436,9 @@ assert_eq "a request clears the person's own notes, and lists the other rows tha
 # A mention written since the plan is listed by the apply, and does not stop it.
 pg pg-main "UPDATE ft_tickets SET body = 'also seen: $FT' WHERE id = 12" >/dev/null
 OUT="$(FV | $S dpdp erase apply "$FID" --yes 2>&1)"; RC=$?
+# Its own words, if it failed: the assertion below reads only its exit
+# status, so a refusal was reported as a 1 with no reason anywhere.
+if [ "$RC" != 0 ]; then assert_note "it exited $RC and said: $OUT"; fi
 assert_eq "applying leaves those rows exactly as they were" \
   "$RC|$(pg pg-main "SELECT notes IS NULL AND email IS NULL FROM ft_people WHERE id = 1")|$(pg pg-main "SELECT count(*) FROM ft_tickets WHERE body ILIKE '%$FT%'")|$(pg pg-main "SELECT count(*) FROM ft_logs WHERE doc::text LIKE '%$FT%'")" "0|t|3|1"
 FS() { $S dpdp erase status "$FID" --json 2>/dev/null | hjson "o=d.get('outcomes', d); o=o.get('outcomes', o) if isinstance(o, dict) else o; x=[y for y in o if y['key']=='text'][0]; print($1)"; }
@@ -6595,6 +6610,9 @@ es "DELETE FROM orders WHERE id = 3"
 OUT="$($S pipeline run /tmp/elinc.json --as elinc 2>&1)"
 assert_eq "a row deleted at the source stays until keys are compared (not due yet)" "$(pg pg-elinc 'SELECT count(*) FROM raw.orders WHERE id = 3')" "1"
 OUT="$($S pipeline run /tmp/elinc.json --as elinc --compare-keys 2>&1)"; RC=$?
+# Its own words, if it failed: the assertion below reads only its exit
+# status, so a refusal was reported as a 1 with no reason anywhere.
+if [ "$RC" != 0 ]; then assert_note "it exited $RC and said: $OUT"; fi
 assert_eq "--compare-keys deletes it, and the model loses it too" \
   "$RC|$(pg pg-elinc 'SELECT count(*) FROM raw.orders WHERE id = 3')|$(pg pg-elinc 'SELECT count(*) FROM order_totals WHERE id = 3')|$(ER | hjson 'r=d["runs"][0]; print([(c["name"], c["deleted"], c.get("compared", False)) for c in r["counts"] if c["name"] in ("orders","order_totals")])')" \
   "0|0|0|[('orders', 1, True), ('order_totals', 1, False)]"
@@ -6629,6 +6647,9 @@ assert_eq "…the Blackbox record moved with the rollback, said in the security 
   "$($S audit --limit 30 | grep -c 'blackbox.head.*elinc.*record moved with a pipeline rollback to before run 4: from entry #[0-9]* to #[0-9]*')|$($S blackbox verify elinc 2>&1 | grep -c 'ledger intact.*matches the record outside the database')" \
   "1|1"
 OUT="$($S pipeline run /tmp/elinc.json --as elinc 2>&1)"; RC=$?
+# Its own words, if it failed: the assertion below reads only its exit
+# status, so a refusal was reported as a 1 with no reason anywhere.
+if [ "$RC" != 0 ]; then assert_note "it exited $RC and said: $OUT"; fi
 assert_eq "the next run is run 4 again, and finds the deleted row by its own comparison when due" \
   "$RC|$(pg pg-elinc 'SELECT max(id) FROM fox_pipeline.runs')|$(pg pg-elinc 'SELECT count(*) FROM raw.orders WHERE id = 3')" "0|4|0"
 assert_eq "fox pipeline runs lists each run's counts and where the next reads from" \
@@ -6848,6 +6869,9 @@ curl -sk -o /dev/null -H "$AUTH" -X DELETE "https://localhost:8080/api/pipelines
 OUT="$($S pipeline cdc teardown cdinc 2>&1)"
 assert_eq "teardown shows its SQL and waits for --yes" "$(grep -c 'DROP PUBLICATION IF EXISTS "fox_pl_cdinc"' <<<"$OUT")|$(cs 'SELECT count(*) FROM pg_replication_slots')" "1|1"
 OUT="$($S pipeline cdc teardown cdinc --yes 2>&1)"; RC=$?
+# Its own words, if it failed: the assertion below reads only its exit
+# status, so a refusal was reported as a 1 with no reason anywhere.
+if [ "$RC" != 0 ]; then assert_note "it exited $RC and said: $OUT"; fi
 assert_eq "…with it, nothing is left on the source, nor in the store" \
   "$RC|$(cs 'SELECT count(*) FROM pg_replication_slots')|$(cs 'SELECT count(*) FROM pg_publication')|$($S pipeline cdc status 2>&1)" "0|0|0|No change data capture is set up."
 for b in cdinc cdapi; do $S branch delete "$b" >/dev/null 2>&1; done
@@ -7283,6 +7307,9 @@ assert_eq "over the API: an admin reads the backups and takes one; anyone else i
 
 # The software token: sealed under a passphrase, for somewhere else.
 OUT="$(printf '%s\n' "$VPASS" | $S vault token export --out "$VBT/token.fvt" 2>&1)"; RC=$?
+# Its own words, if it failed: the assertion below reads only its exit
+# status, so a refusal was reported as a 1 with no reason anywhere.
+if [ "$RC" != 0 ]; then assert_note "it exited $RC and said: $OUT"; fi
 assert_eq "the token exported, sealed; status says it is current; a short passphrase is refused" \
   "$RC|$(head -c 40 "$VBT/token.fvt" | grep -c 'fox-vault-token/1')|$($S vault token status --json | VJ "print(d['exported'], d['current'])")|$(printf 'short\n' | $S vault token export --out "$VBT/t2.fvt" 2>&1 | grep -c 'at least 12')" \
   "0|1|True True|1"
@@ -7323,6 +7350,9 @@ assert_eq "the bucket back, a rehearsal passes again" "$($S vault backup verify 
 
 # A standby here: streaming on the vault's network, let in from its address only.
 OUT="$($S vault standby enable 2>&1)"; RC=$?
+# Its own words, if it failed: the assertion below reads only its exit
+# status, so a refusal was reported as a 1 with no reason anywhere.
+if [ "$RC" != 0 ]; then assert_note "it exited $RC and said: $OUT"; fi
 assert_eq "the standby streams at the address beside the service, on the vault's network" \
   "$RC|$($S vault standby status --json | VJ "print(d['mode'], d['addr'], d['streaming'], d['healthy'])")|$(sudo docker network inspect -f '{{range .Containers}}{{.Name}} {{end}}' fox-vault | tr ' ' '\n' | grep . | sort | tr '\n' ' ')|$(sudo docker port fox-vault-standby | wc -l | tr -d ' ')" \
   "0|local 172.29.213.4 True True|fox-vault fox-vault-db fox-vault-standby |0"
@@ -7553,10 +7583,18 @@ if [ -s "$MISSING_CMD_FLAG" ]; then
   echo
   echo "  $MISSING assertion(s) called a command this suite does not define:"
   sort -u "$MISSING_CMD_FLAG" | sed 's/^/    /'
+  # Into the replay below with the rest, so the end of the log is the whole
+  # list of what failed and nothing has to be grepped out of the middle.
+  sort -u "$MISSING_CMD_FLAG" |
+    sed 's/^/  FAIL: this suite called a command that does not exist: /' >> "$ASSERT_FAILLOG"
 fi
 rm -f "$MISSING_CMD_FLAG"
 
+# This log runs to tens of thousands of lines and CI shows its tail, so the
+# failures are gathered here rather than left scattered through all of it.
+assert_replay
 echo
 echo "==== ${PASS} passed, ${FAIL} failed ===="
+assert_cleanup
 vm_pause_report
 [ "$FAIL" -eq 0 ]

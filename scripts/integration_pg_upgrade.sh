@@ -22,6 +22,10 @@ set -uo pipefail
 # Refuses to run anywhere but the throwaway test VM (see scripts/lib/test_guard.sh).
 . "$(cd "$(dirname "$0")" && pwd)/lib/test_guard.sh" || exit 2
 . "$(cd "$(dirname "$0")" && pwd)/lib/brand.sh"
+# ok/bad/assert_eq/assert_contains, and what they print when one fails: the
+# line and section it came from, which of several joined readings was wrong,
+# and what the database said (scripts/lib/assert.sh).
+. "$(cd "$(dirname "$0")" && pwd)/lib/assert.sh"
 
 S="${FOX_BIN:-/tmp/fox}"
 GATEWAY="postgresql://$DB_SUPERUSER@127.0.0.1:6432"
@@ -32,12 +36,9 @@ ENC="${PG_UPGRADE_ENCRYPTED:-0}"
 PASS=0
 FAIL=0
 
-ok()  { echo "  PASS: $1"; PASS=$((PASS + 1)); }
-bad() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
-assert_eq() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got '$2', want '$3')"; fi; }
 contains() { if grep -qF -- "$2" <<<"$3"; then ok "$1"; else bad "$1 (no '$2' in output)"; tail -n 12 <<<"$3" | sed 's/^/      /'; fi; }
 lacks()    { if grep -qF -- "$2" <<<"$3"; then bad "$1 ('$2' in output)"; else ok "$1"; fi; }
-pg() { local c="$1"; shift; sudo docker exec "$c" psql -U "$DB_SUPERUSER" -d "$DB_DATABASE" -tAc "$*" 2>/dev/null; }
+pg() { local c="$1"; shift; sudo docker exec "$c" psql -U "$DB_SUPERUSER" -d "$DB_DATABASE" -tAc "$*" 2>>"$ASSERT_ERRLOG"; }
 major() { pg "$1" "SHOW server_version_num" | cut -c1-2; }
 state() { local v; v="$(sudo docker inspect -f '{{.State.Status}}' "$1" 2>/dev/null | tr -d '[:space:]')"; echo "${v:-absent}"; }
 # ledger_digest <container> <max id> -> count:md5 of the entries up to that id.
@@ -226,5 +227,8 @@ contains "an install on 18 has nothing to upgrade" "Nothing to do" "$($S pg upgr
 assert_eq "…and the data is still there" "$(gw main 'SELECT count(*) FROM people')" "100"
 
 echo
+# Gathered here because this log is long and CI shows its tail.
+assert_replay
 echo "integration-pg-upgrade: $PASS passed, $FAIL failed"
+assert_cleanup
 [ "$FAIL" -eq 0 ]

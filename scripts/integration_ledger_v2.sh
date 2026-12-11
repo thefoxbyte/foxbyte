@@ -13,6 +13,10 @@ set -uo pipefail
 . "$(cd "$(dirname "$0")" && pwd)/lib/test_guard.sh" || exit 2
 # Names in one place (generated from brand.json by `make brand`).
 . "$(cd "$(dirname "$0")" && pwd)/lib/brand.sh"
+# ok/bad/assert_eq/assert_contains, and what they print when one fails: the
+# line and section it came from, which of several joined readings was wrong,
+# and what the database said (scripts/lib/assert.sh).
+. "$(cd "$(dirname "$0")" && pwd)/lib/assert.sh"
 
 S="${FOX_BIN:-/tmp/fox}"
 GATEWAY="postgresql://dbadmin@127.0.0.1:6432"
@@ -21,11 +25,8 @@ AGENTS="https://localhost:8088"
 PASS=0
 FAIL=0
 
-ok()  { echo "  PASS: $1"; PASS=$((PASS + 1)); }
-bad() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
-assert_eq() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got '$2', want '$3')"; fi; }
 # pg <container> <sql>  -> tuples-only result, as the superuser over the local socket
-pg() { local c="$1"; shift; sudo docker exec "$c" psql -U dbadmin -d appdb -tAc "$*" 2>/dev/null; }
+pg() { local c="$1"; shift; sudo docker exec "$c" psql -U dbadmin -d appdb -tAc "$*" 2>>"$ASSERT_ERRLOG"; }
 # gw <key> <branch> <sql>  -> psql through the gateway, stderr included
 gw() { PGPASSWORD="$1" psql "$GATEWAY/$2" -tAc "$3" 2>&1; }
 # main_ready: wait until main really is serving. Deliberately over TCP
@@ -56,7 +57,7 @@ count_main() {
   return 1
 }
 
-jget() { python3 -c 'import sys,json; print(json.load(sys.stdin)[sys.argv[1]])' "$1"; }
+jget() { python3 -c 'import sys,json; print(json.load(sys.stdin)[sys.argv[1]])' "$1" 2>>"$ASSERT_ERRLOG"; }
 jcols() { python3 -c 'import sys,json; print(",".join(json.load(sys.stdin)["columns"]))'; }
 # mcp_call <tool> <json-args> [env...]  -> the tool's text result
 # The MCP server acts as an API key's account (K6), so every call carries one;
@@ -1693,6 +1694,9 @@ for b in v2red v2tgt v2tgt2; do $S branch delete "$b" >/dev/null 2>&1; done
 curl -sk -o /dev/null -H "$AUTH" -X DELETE "$AGENTS/agents/v2ph/branch"
 
 echo
+# Gathered here because this log is long and CI shows its tail.
+assert_replay
 echo "==== ${PASS} passed, ${FAIL} failed ===="
+assert_cleanup
 vm_pause_report
 [ "$FAIL" -eq 0 ]
