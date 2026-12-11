@@ -5663,6 +5663,13 @@ fxe dpdp erase status "$OQ" --json > /tmp/op-st.json
 assert_eq "status shows the outcomes: removed from live queries and rewritten in the files met, searched again by row key with none found" \
   "$(hjson "o=d['outcomes']; x={y['key']:y for y in o['outcomes']}; print(x['live']['state'], x['files']['state'], x['derived']['state'], o['recheck']['branches'][0]['branch'], sum(t['found'] for b in o['recheck']['branches'] for t in b['tables']))" < /tmp/op-st.json)|$(grep -c '^Outcomes, read at' <<<"$OUT")" \
   "met met not traced main 0|1"
+# On the nightly's runner "removed from live queries" once read "never": a
+# branch the request did not reach. Which one, and why, so one run says.
+hjson "x={y['key']:y for y in d['outcomes']['outcomes']}['live']
+if x['state'] != 'met':
+    print('  (11be diag) live:', x['state'], x.get('why', ''))
+    for b in d.get('branches') or []:
+        print('  (11be diag) branch', b['branch'], 'from', b.get('parent'), b['state'], b.get('why', ''), b.get('made', ''))" < /tmp/op-st.json
 assert_eq "…and status --json keeps the request's own fields beside them" \
   "$(hjson "print(d['id'] == $OQ, d['state'], 'plan' in d)" < /tmp/op-st.json)" "True applied True"
 assert_eq "\"clears on\" is never while the tar in the exports folder from before the erasure is there, naming it" \
