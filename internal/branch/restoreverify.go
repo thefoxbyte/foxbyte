@@ -100,9 +100,17 @@ type primaryState struct {
 	Status    string // docker's State.Status: "running", "restarting", "exited", "absent", …
 	StartedAt string
 	Ready     bool // pg_isready over TCP
+	// InRecovery is pg_is_in_recovery(): the server answers but refuses every
+	// write. `fox ha failback` leaves main exactly so while it catches up with
+	// the standby, before it is promoted — running, accepting connections, and
+	// read-only. A check that writes its probe row then fails with psql's exit
+	// status 1, which neither the container's status nor pg_isready explains.
+	InRecovery bool
 }
 
-func (s primaryState) up() bool { return s.Status == "running" && s.Ready }
+// up is a server that can answer the check's question: running, accepting
+// connections, and able to take a write.
+func (s primaryState) up() bool { return s.Status == "running" && s.Ready && !s.InRecovery }
 
 func readPrimaryState(name string) primaryState {
 	out, err := capture("docker", "inspect", "-f", "{{.Id}} {{.State.Status}} {{.State.StartedAt}}", container(name))
@@ -122,6 +130,19 @@ func readPrimaryState(name string) primaryState {
 			"pg_isready", "-h", "127.0.0.1", "-U", pgUser, "-d", pgDatabase)
 		s.Ready = cmd.Run() == nil
 		cancel()
+		if s.Ready {
+			// Asked only of a server that answers, and bounded like the readiness
+			// probe above rather than through Query, whose ten-minute bound is
+			// far too long for a state waitPrimary reads every two seconds. An
+			// answer this cannot get leaves InRecovery false, so a server it
+			// cannot ask is treated as writable and the check goes on as before.
+			cmd, _, cancel := sudoCmd(execProbe, "docker", "exec",
+				"--env-file", pgEnvFile(), container(name),
+				"psql", "-U", pgUser, "-d", pgDatabase, "-tAc", "SELECT pg_is_in_recovery()")
+			out, err := cmd.Output()
+			cancel()
+			s.InRecovery = err == nil && strings.EqualFold(strings.TrimSpace(string(out)), "t")
+		}
 	}
 	return s
 }
@@ -147,6 +168,9 @@ func describeState(s primaryState) string {
 	if s.Status == "running" && !s.Ready {
 		return "running but not accepting connections"
 	}
+	if s.Status == "running" && s.InRecovery {
+		return "running but in recovery, so read-only (a failback promotes it)"
+	}
 	return s.Status
 }
 
@@ -156,6 +180,20 @@ func describeState(s primaryState) string {
 // on the primary is the restart's doing, not the backups'.
 func primaryWentAway(before, after primaryState) bool {
 	return !after.up() || after.ID != before.ID || after.StartedAt != before.StartedAt
+}
+
+// probeSQL writes the probe row and keeps psql's own message for the error.
+// SQL streams through run(), so a refused write was recorded as bare "exit
+// status 1" and the reason only ever reached the log.
+func probeSQL(name, stmt string) error {
+	out, err := captureCombined("docker", "exec", "--env-file", pgEnvFile(), container(name),
+		"psql", "-U", pgUser, "-d", pgDatabase, "-v", "ON_ERROR_STOP=1", "-c", stmt)
+	if err != nil {
+		if o := lastLines(out, 1); o != "" {
+			return fmt.Errorf("%w: %s", err, o)
+		}
+	}
+	return err
 }
 
 // onPrimary classifies a failure in a step that runs on the primary: one the
@@ -249,7 +287,7 @@ func VerifyRestore(logf func(string, ...any)) (RestoreCheck, error) {
 	}
 	c.Token = token
 	logf("Writing a probe row on %s …\n", primary)
-	if err := SQL(primary, fmt.Sprintf(
+	if err := probeSQL(primary, fmt.Sprintf(
 		`CREATE TABLE IF NOT EXISTS %s (id bigserial PRIMARY KEY, token text NOT NULL, at timestamptz NOT NULL DEFAULT now());
 		 INSERT INTO %s (token) VALUES (%s);`, probeTable, probeTable, quoteLiteral(token))); err != nil {
 		return finish(onPrimary(primary, fmt.Errorf("writing the probe row: %w", err), before, readPrimaryState(primary)))
