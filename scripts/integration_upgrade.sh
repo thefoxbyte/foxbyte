@@ -39,14 +39,16 @@ MODULE="$(awk 'NR==1 {print $2}' "$ROOT/go.mod")"
 # also the version line under test: "fox 9.99.0" and nothing after it.
 CANDIDATE="9.99.0"
 HOW_MANY="${FOX_UPGRADE_COUNT:-5}"
+# ok/bad/assert_eq/assert_contains, and what they print when one fails: the
+# line and section it came from, which of several joined readings was wrong,
+# and what the database said (scripts/lib/assert.sh).
+. "$(cd "$(dirname "$0")" && pwd)/lib/assert.sh"
 PASS=0
 FAIL=0
 SKIP=0
 VERSIONS=0   # released versions actually exercised, as opposed to setup steps passed
 HTTP_PID=""
 
-ok()   { echo "  PASS: $1"; PASS=$((PASS + 1)); }
-bad()  { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
 skip() { echo "  SKIP: $1"; SKIP=$((SKIP + 1)); }
 
 cleanup() {
@@ -196,7 +198,10 @@ while IFS= read -r tag; do
 done <<<"$TAGS"
 
 echo
+# Gathered here because this log is long and CI shows its tail.
+assert_replay
 echo "### $PASS passed, $FAIL failed, $SKIP skipped ($VERSIONS released version(s) exercised)"
+assert_cleanup
 # Counted by version, not by PASS: the setup steps above pass on their own, so
 # "no version reached" used to read as 2 passed and exit 0.
 if [ "$VERSIONS" = 0 ]; then

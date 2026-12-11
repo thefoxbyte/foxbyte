@@ -16,6 +16,10 @@ set -uo pipefail
 
 . "$(cd "$(dirname "$0")" && pwd)/lib/test_guard.sh" || exit 2
 . "$(cd "$(dirname "$0")" && pwd)/lib/brand.sh"
+# ok/bad/assert_eq/assert_contains, and what they print when one fails: the
+# line and section it came from, which of several joined readings was wrong,
+# and what the database said (scripts/lib/assert.sh).
+. "$(cd "$(dirname "$0")" && pwd)/lib/assert.sh"
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 S=/tmp/fox-rt            # the Enterprise build, with a throwaway licence key
@@ -24,13 +28,9 @@ API="https://localhost:8080"
 PASS=0
 FAIL=0
 
-ok()  { echo "  PASS: $1"; PASS=$((PASS + 1)); }
-bad() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
-assert_eq()       { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got '$2', want '$3')"; fi; }
-assert_contains() { case "$2" in *"$3"*) ok "$1";; *) bad "$1 (got '$2', want something containing '$3')";; esac; }
 assert_missing()  { case "$2" in *"$3"*) bad "$1 (got '$2', which must not contain '$3')";; *) ok "$1";; esac; }
 
-pg() { local c="$1"; shift; sudo docker exec "$c" psql -U dbadmin -d appdb -tAc "$*" 2>/dev/null; }
+pg() { local c="$1"; shift; sudo docker exec "$c" psql -U dbadmin -d appdb -tAc "$*" 2>>"$ASSERT_ERRLOG"; }
 # pgx keeps stderr. Setup steps use it: the first version hid a DROP that the
 # engine's own guardrail was refusing, so the tables survived between runs and
 # three assertions failed for reasons that had nothing to do with them.
@@ -1683,5 +1683,8 @@ assert_eq "it leaves none of its tables on main, nor a branch of its own" \
   "0|0|0"
 
 echo
+# Gathered here because this log is long and CI shows its tail.
+assert_replay
 echo "$PASS passed, $FAIL failed"
+assert_cleanup
 [ "$FAIL" -eq 0 ]

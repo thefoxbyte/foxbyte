@@ -11,6 +11,10 @@ set -uo pipefail
 
 . "$(cd "$(dirname "$0")" && pwd)/lib/test_guard.sh" || exit 2
 . "$(cd "$(dirname "$0")" && pwd)/lib/brand.sh"
+# ok/bad/assert_eq/assert_contains, and what they print when one fails: the
+# line and section it came from, which of several joined readings was wrong,
+# and what the database said (scripts/lib/assert.sh).
+. "$(cd "$(dirname "$0")" && pwd)/lib/assert.sh"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 S="${FOX_BIN:-/tmp/fox}"
@@ -18,9 +22,6 @@ API="${FOX_API_URL:-https://localhost:8080}"
 EMAIL="sdk@foxbyte.dev"
 PASS=0
 FAIL=0
-ok()  { echo "  PASS: $1"; PASS=$((PASS + 1)); }
-bad() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
-assert_eq() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got '$2', want '$3')"; fi; }
 
 echo "### setup: a running stack, an account and a key"
 # Restarted with this binary, not merely started. Every build mints its own
@@ -369,5 +370,8 @@ for b in sdkpy sdkts; do "$S" branch delete "$b" >/dev/null 2>&1; done
 rm -rf "$TS"
 
 echo
+# Gathered here because this log is long and CI shows its tail.
+assert_replay
 echo "==== ${PASS} passed, ${FAIL} failed ===="
+assert_cleanup
 [ "$FAIL" -eq 0 ]

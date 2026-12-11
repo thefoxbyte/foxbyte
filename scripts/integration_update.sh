@@ -15,6 +15,10 @@ set -uo pipefail
 . "$(cd "$(dirname "$0")" && pwd)/lib/test_guard.sh" || exit 2
 # Names in one place (generated from brand.json by `make brand`).
 . "$(cd "$(dirname "$0")" && pwd)/lib/brand.sh"
+# ok/bad/assert_eq/assert_contains, and what they print when one fails: the
+# line and section it came from, which of several joined readings was wrong,
+# and what the database said (scripts/lib/assert.sh).
+. "$(cd "$(dirname "$0")" && pwd)/lib/assert.sh"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ARCH="$(go env GOARCH)"
@@ -28,12 +32,9 @@ PASS=0
 FAIL=0
 HTTP_PID=""
 
-ok()  { echo "  PASS: $1"; PASS=$((PASS + 1)); }
-bad() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
-assert_eq() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got '$2', want '$3')"; fi; }
 contains() { if grep -qF -- "$2" <<<"$3"; then ok "$1"; else bad "$1 (no '$2' in output)"; tail -n 15 <<<"$3" | sed 's/^/      /'; fi; }
 lacks()    { if grep -qF -- "$2" <<<"$3"; then bad "$1 ('$2' in output)"; else ok "$1"; fi; }
-pg() { local c="$1"; shift; sudo docker exec "$c" psql -U dbadmin -d appdb -tAc "$*" 2>/dev/null; }
+pg() { local c="$1"; shift; sudo docker exec "$c" psql -U dbadmin -d appdb -tAc "$*" 2>>"$ASSERT_ERRLOG"; }
 pid_of() { "$V" status 2>/dev/null | sed -n "s/^$1: running (pid \([0-9]*\)).*/\1/p"; }
 # `fox version` prints "fox <version>" and then whatever else it has to say —
 # the edition, since the editions split. Compare the version itself rather than
@@ -241,6 +242,8 @@ assert_eq "branch data intact" "$(pg pg-updb 'SELECT x FROM onbranch')" "7"
 assert_eq "a key made before still works" "$(PGPASSWORD="$KEY" psql "postgresql://dbadmin@127.0.0.1:6432/main?sslmode=require" -tAc 'SELECT count(*) FROM updkeep' 2>&1)" "3"
 contains "asking again says it is already Enterprise" "already the Enterprise edition" "$("$V" upgrade --edition enterprise 2>&1)"
 OUT="$("$V" upgrade --edition standard --yes 2>&1)"; CODE=$?
+# Its own words, if it failed: the assertion below reads only its exit status.
+if [ "$CODE" != 0 ]; then assert_note "it exited $CODE and said: $OUT"; fi
 assert_eq "switching back exits 0, with no licence to accept" "$CODE" "0"
 lacks "fox is Standard again" "enterprise edition" "$("$V" version 2>&1)"
 assert_eq "main data still intact" "$(pg pg-main 'SELECT count(*) FROM updkeep')" "3"
@@ -273,5 +276,8 @@ contains "the security log records who switched, and that the licence was accept
 "$V" upgrade --edition standard --yes >/dev/null 2>&1   # back, for whatever runs next
 
 echo
+# Gathered here because this log is long and CI shows its tail.
+assert_replay
 echo "integration-update: $PASS passed, $FAIL failed"
+assert_cleanup
 [ "$FAIL" = 0 ]
