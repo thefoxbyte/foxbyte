@@ -6791,8 +6791,19 @@ OUT="$($S pipeline cdc setup /tmp/cdinc2.json --as cdinc --yes 2>&1)"; RC=$?
 assert_eq "setup again with new limits keeps the slot (reading goes on from where it stands)" \
   "$RC|$(grep -c 'is already there and is kept' <<<"$OUT")|$(grep -c 'pg_create_logical_replication_slot' <<<"$OUT")|$($S pipeline cdc status --json | hjson 'print(d[0]["max_retained_wal"])')" "0|1|0|1024"
 cs "SELECT pg_logical_emit_message(false, 'fill', repeat('x', 200000))" >/dev/null
+# Read until the slot's retained WAL is over the limit, not once: the status
+# is computed live from pg_current_wal_lsn() - restart_lsn on the source.
+for _ in $(seq 1 20); do
+  CDST="$($S pipeline cdc status --json 2>&1)"
+  grep -q 'past its limit' <<<"$CDST" && break
+  sleep 1
+done
 assert_eq "status says the slot is past its limit, and drops nothing" \
-  "$($S pipeline cdc status --json | hjson 'print("past its limit" in d[0].get("warning", ""), d[0]["slot_state"]["exists"])')|$(cs "SELECT count(*) FROM pg_replication_slots WHERE slot_name = 'fox_pl_cdinc'")" "True True|1"
+  "$(hjson 'print("past its limit" in d[0].get("warning", ""), d[0]["slot_state"]["exists"])' <<<"$CDST")|$(cs "SELECT count(*) FROM pg_replication_slots WHERE slot_name = 'fox_pl_cdinc'")" "True True|1"
+grep -q 'past its limit' <<<"$CDST" || {
+  echo "  (11bq diag) status said: $(tr -d '\n' <<<"$CDST" | cut -c1-500)"
+  echo "  (11bq diag) the source holds: $(cs "SELECT slot_name || ' retained=' || pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)) || ' wal_status=' || coalesce(wal_status,'?') || ' active=' || active FROM pg_replication_slots WHERE slot_name = 'fox_pl_cdinc'")"
+}
 OUT="$($S pipeline cdc sweep 2>&1)"
 assert_eq "the sweep drops it, says why, and the security log and fox check say so" \
   "$(grep -c 'dropped now: it kept .* over its limit of 1.0 kB' <<<"$OUT")|$(cs "SELECT count(*) FROM pg_replication_slots WHERE slot_name = 'fox_pl_cdinc'")|$($S audit --limit 20 | grep -c 'pipeline.cdc-slot-dropped.*cdinc')|$($S check 2>&1 | grep -c '^warn  pipeline cdc .*dropped to protect their source.*cdinc')" \
@@ -7341,12 +7352,21 @@ assert_eq "fox ha failover moves the vault too: the standby promoted in the data
   "1|\"db_addr\": \"172.29.213.4\"|1"
 assert_eq "…the values read back from the promoted copy, and new ones go in" \
   "$($S vault detokenise --kind text --purpose 'B1 suite' "$VR1" 2>&1 | tail -1)|$(printf 'after the failover\n' | $S vault tokenise --kind text - 2>&1 | grep -c '[[:space:]]new$')" "b1 suite one|1"
-$S ha failback >/dev/null 2>&1; sleep 2; $S ha disable >/dev/null 2>&1
+# The pointer is waited for, not slept on: ha disable ran two seconds after
+# failback however long the failback took, and on a slow runner main was still
+# the standby when the pointer was read.
+FBO="$($S ha failback 2>&1)"; FBRC=$?
+for _ in $(seq 1 60); do [ "$(cat "$HOME/$BRAND_STATE_DIR/primary" 2>/dev/null)" = main ] && break; sleep 1; done
+$S ha disable >/dev/null 2>&1
 # The vault database may be restarting just after: its newest backup is read
 # from it, so wait for it to answer.
 for _ in $(seq 1 30); do $S vault backup status --json 2>/dev/null | VJ "print('newest' in d)" 2>/dev/null | grep -q True && break; sleep 2; done
 assert_eq "main failed back and its standby gone; the vault stays on its copy, backed up on the new timeline" \
   "$(cat "$HOME/$BRAND_STATE_DIR/primary" 2>/dev/null)|$($S vault backup status --json | VJ "print(d['backed_up'], d['newest']['name'][5:13])")" "main|True 00000002"
+[ "$(cat "$HOME/$BRAND_STATE_DIR/primary" 2>/dev/null)" = main ] || {
+  echo "  (11bu diag) ha failback rc=$FBRC said: $(tr -d '\n' <<<"$FBO" | cut -c1-500)"
+  echo "  (11bu diag) ha status: $($S ha status 2>&1 | tr -d '\n' | cut -c1-300)"
+}
 # The vault alone: a new standby on the other address and volume, failed over.
 $S vault standby enable >/dev/null 2>&1
 assert_eq "a new standby goes on the address and volume the database left" \
@@ -7409,12 +7429,28 @@ assert_eq "…the record is that entry's id and hash, beside the anchors, not an
 # and the chain's head in the database rewound to match: left alone, the next
 # entry would link to a hash that is gone and break the chain, which the chain
 # check already finds. Rewound, only the record outside the database can.
-pg pg-bbh "SET session_replication_role = replica; DELETE FROM bb.schema_ledger WHERE id > (SELECT max(id) - 2 FROM bb.schema_ledger);
-  UPDATE bb.ledger_head h SET last_id = t.id, last_hash = t.row_hash FROM (SELECT id, row_hash FROM bb.schema_ledger ORDER BY id DESC LIMIT 1) t" >/dev/null
+# ON_ERROR_STOP and the output kept: this tamper ran through pg(), which
+# discards stderr, so a statement the branch refused left the Blackbox whole
+# and every assertion below read as "nothing was removed" with no sign why.
+# Removed by the id the record holds, not by a fresh max(id): anything that
+# recorded an entry on bbh between BHMAX being read and this statement (the
+# catalog scan does, when it finds a change the event triggers missed) made
+# max(id) larger, so the two removed were those entries and #BHMAX itself
+# survived. The record then held, and all eight checks below read as though
+# nothing had been removed.
+BHTAMP="$(sudo docker exec -e PGPASSWORD=foxbyte pg-bbh psql -U dbadmin -d appdb -v ON_ERROR_STOP=1 -tAc \
+  "SET session_replication_role = replica; DELETE FROM bb.schema_ledger WHERE id > $((BHMAX - 2));
+   UPDATE bb.ledger_head h SET last_id = t.id, last_hash = t.row_hash FROM (SELECT id, row_hash FROM bb.schema_ledger ORDER BY id DESC LIMIT 1) t" 2>&1)"; BHTRC=$?
+BHSTATE="$(pg pg-bbh "SELECT coalesce(max(id)::text, 'none') || '/' || count(*) FROM bb.schema_ledger")"
 OUT="$($S blackbox verify bbh 2>&1)"; RC=$?
 assert_eq "entries removed from the end: the chain still holds, and verify says TAMPERED, which entry the record had, and what it holds against" \
   "$RC|$(grep -c "ledger TAMPERED — entries removed: the record kept outside the database (.*) has entry #$BHMAX as the newest, and the Blackbox now ends at #$((BHMAX - 2))" <<<"$OUT")|$(grep -c "not against root on this machine; once looked into: fox blackbox head accept bbh" <<<"$OUT")" \
   "1|1|1"
+[ "$RC" = 1 ] || {
+  echo "  (11bv diag) record was #$BHMAX; the Blackbox now reads max/count=$BHSTATE; tamper rc=$BHTRC said: ${BHTAMP:-<nothing>}"
+  echo "  (11bv diag) head: $($S blackbox head bbh --json 2>&1 | tr -d '\n' | cut -c1-300)"
+  echo "  (11bv diag) verify said: $OUT"
+}
 assert_eq "…the integrity report is TAMPERED with it, in every edition" \
   "$($S blackbox integrity bbh 2>&1 | head -1 | grep -o 'TAMPERED')|$($S blackbox integrity bbh 2>&1 | grep -c 'entries removed')" "TAMPERED|1"
 assert_eq "…fox check fails on it and says how to accept it" \
