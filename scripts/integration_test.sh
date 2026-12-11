@@ -435,6 +435,14 @@ $S branch suspend itb >/dev/null 2>&1
 assert_eq "branch suspends" "$(sudo docker inspect -f '{{.State.Status}}' pg-itb 2>/dev/null)" "exited"
 $S branch resume itb >/dev/null 2>&1
 assert_eq "branch resumes" "$(sudo docker inspect -f '{{.State.Status}}' pg-itb 2>/dev/null)" "running"
+# Waking a branch passes nothing of docker's to stdout (its `docker start`
+# printed the container's name): a --json command that woke one printed
+# "pg-…" ahead of its JSON, and the nightly suite's erasure checks read that.
+assert_eq "resume says so in its own words, not with docker's container name" \
+  "$($S branch suspend itb >/dev/null 2>&1; $S branch resume itb 2>/dev/null)" "branch itb is running"
+$S branch suspend itb >/dev/null 2>&1
+assert_eq "a --json command that wakes a suspended branch prints its JSON and nothing before it" \
+  "$($S sessions --branch itb --json 2>/dev/null | python3 -c 'import sys,json; json.load(sys.stdin); print("json")' 2>&1 | tail -1)|$(sudo docker inspect -f '{{.State.Status}}' pg-itb 2>/dev/null)" "json|running"
 $S branch suspend main >/dev/null 2>&1
 assert_eq "suspending main is refused" "$?" "1"
 assert_eq "main keeps running" "$(sudo docker inspect -f '{{.State.Status}}' pg-main 2>/dev/null)" "running"

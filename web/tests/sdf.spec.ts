@@ -70,8 +70,11 @@ test('the SDF status and its cycles, the audit pack signed, checked and given, t
 
     // Cycle 1's audit pack: downloaded, signed.
     await page.getByLabel('Period').selectOption({ label: 'Cycle 1' })
+    // The pack is built and signed before it downloads: on the nightly's
+    // runner that took 18 to 20 s (the inventory's history, the safeguards
+    // evidence, the security log, the Blackbox on every branch), past 15.
     const [download] = await Promise.all([
-      page.waitForEvent('download'),
+      page.waitForEvent('download', { timeout: 90_000 }),
       page.getByTestId('sdf-make-pack').click(),
     ])
     expect(download.suggestedFilename()).toMatch(/^audit-pack-[0-9a-f]{12}\.json$/)
@@ -100,7 +103,7 @@ test('the SDF status and its cycles, the audit pack signed, checked and given, t
 
     // The DPIA for cycle 1, as Markdown, the DPO's part marked.
     const [dpia] = await Promise.all([
-      page.waitForEvent('download'),
+      page.waitForEvent('download', { timeout: 90_000 }),
       page.getByTestId('sdf-dpia').click(),
     ])
     const md = readFileSync((await dpia.path())!, 'utf8')

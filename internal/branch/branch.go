@@ -204,6 +204,24 @@ func run(name string, args ...string) error {
 	return execErr(ctx, execLong, name, cmd.Run())
 }
 
+// runQuiet is run for a command whose output is not for the person running
+// fox: what it prints is kept, and shown only inside the error if it fails.
+// `docker start <c>` prints the container's name; through run, a command that
+// woke a suspended branch put that name on its own stdout, ahead of its JSON
+// (the nightly suite's erasure checks read "pg-…" where JSON should start).
+func runQuiet(name string, args ...string) error {
+	defer noteIfChange(name, args)
+	cmd, ctx, cancel := sudoCmd(execLong, name, args...)
+	defer cancel()
+	out, err := cmd.CombinedOutput()
+	if err = execErr(ctx, execLong, name, err); err != nil {
+		if o := strings.TrimSpace(string(out)); o != "" {
+			return fmt.Errorf("%w: %s", err, o)
+		}
+	}
+	return err
+}
+
 // quiet executes a privileged command, discarding output and errors. Used for
 // best-effort cleanup where "not found" is not a failure.
 func quiet(name string, args ...string) {
@@ -2063,7 +2081,7 @@ func Resume(name string) error {
 		if err := startContainer(name, false); err != nil {
 			return err
 		}
-	} else if err := run("docker", "start", container(name)); err != nil {
+	} else if err := runQuiet("docker", "start", container(name)); err != nil {
 		return err
 	}
 	if err := waitReady(name); err != nil {

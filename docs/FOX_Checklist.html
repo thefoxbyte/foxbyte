@@ -247,7 +247,7 @@
     <tr data-id="C4" data-st="done"><td class="c"><i class="ck done"></i></td><td class="id">C4</td><td><b>Private networking (no host ports)</b><ul class="subs">
       <li class="ok">Branch databases reachable only through the gateway</li><li class="ok">Published ports (object store, restore, debug) on loopback only; standby unpublished</li><li class="ok">An older install's public object store is re-created on start</li></ul></td><td class="tb">Unit (<code>TestParsePublishedPort</code>, <code>TestDSN</code>); VM §1c</td></tr>
     <tr data-id="C5" data-st="done"><td class="c"><i class="ck done"></i></td><td class="id">C5</td><td><b>Scale-to-zero &amp; wake on connect</b><ul class="subs">
-      <li class="ok">Idle branches suspended automatically</li><li class="ok">Next connection wakes the branch (~0.3–0.7 s)</li>
+      <li class="ok">Idle branches suspended automatically</li><li class="ok">Next connection wakes the branch (~0.3–0.7 s)</li><li class="ok">Waking a branch prints nothing of docker&rsquo;s: a <code>--json</code> command that wakes one prints only its JSON; <code>fox branch resume</code> says &ldquo;branch &lt;name&gt; is running&rdquo;</li>
       <li class="ok">HA standby never suspended</li><li class="next">Idle clocks survive a gateway restart</li></ul></td><td class="tb">VM §7</td></tr>
     <tr data-id="C6" data-st="part"><td class="c"><i class="ck part"></i></td><td class="id">C6</td><td><b>Storage quotas</b><ul class="subs">
       <li class="ok">Space reserved for main (ZFS)</li><li class="part">Per-branch cap (opt-in)</li><li class="todo">Quotas on btrfs</li></ul></td><td class="tb">Manual</td></tr>
