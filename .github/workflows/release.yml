@@ -445,11 +445,25 @@ jobs:
           # downgrade — failing the job for the wrong reason. This tag is added
           # to the list because --exclude-pre-releases drops it: it is being
           # held as a prerelease right now.
-          prev="$(
+          #
+          # And only one that is whole. A release that never got its assets
+          # (v2.3.3: release.yml's nightly gate refused the tag, but
+          # wsl-distro.yml had already made the release and attached its
+          # image) has no SHA256SUMS, so install.sh refuses it and this hop
+          # failed on the wrong release. No user can be on such a release, so
+          # it is skipped with a warning and the next one down is used.
+          prev=""
+          for t in $(
             { gh release list --exclude-drafts --exclude-pre-releases --limit 50 --json tagName --jq ".[].tagName"
               echo "$TAG"
-            } | sort -uV | awk -v cur="$TAG" '$0 == cur { print prev; exit } { prev = $0 }'
-          )"
+            } | sort -uV | awk -v cur="$TAG" '$0 == cur { exit } { print }' | sort -rV
+          ); do
+            if gh release view "$t" --json assets --jq ".assets[].name" | grep -qx SHA256SUMS; then
+              prev="$t"
+              break
+            fi
+            echo "::warning::$t is published but has no SHA256SUMS (its release run never finished) -- skipping it. Mark it a prerelease or finish its release run."
+          done
           if [ -z "$prev" ]; then
             echo "::notice::no earlier full release to update from — nothing to check on this hop."
             exit 0
@@ -478,6 +492,13 @@ jobs:
           esac
           if printf '%s' "$out" | grep -qF "engine $want runs"; then
             echo "$prev accepts the $TAG engine."
+          elif printf '%s' "$out" | grep -qE "HTTP (403|429)|rate limit"; then
+            # fox update asks GitHub's API anonymously, and a runner shares its
+            # address with others, so it can run out of anonymous requests
+            # (v2.3.4's first rerun: "listing releases: HTTP 403"). That says
+            # nothing about $prev, so say what it is rather than blame it.
+            echo "::error::GitHub refused fox update's request (rate limit, not $prev refusing the engine). $TAG stays a prerelease; rerun this job."
+            exit 1
           else
             echo "::error::$prev refused the $TAG engine (looked for \"engine $want runs\") — every install on $prev or older would be stuck. $TAG stays a prerelease."
             exit 1
