@@ -131,3 +131,61 @@ func TestRestoreCheckRecording(t *testing.T) {
 		}
 	})
 }
+
+// A restore check that a failback's read-only window interrupted is not a
+// restore that failed either.
+//
+// Seen on 2026-12-11: the nightly integration suite's `fox check` assertions
+// failed with "the last check (0h ago) failed: writing the probe row: exit
+// status 1". `fox ha failback` rebuilds main as a replica of the promoted
+// standby and lets it catch up before promoting it, so for that window main is
+// running and accepting connections but in recovery, and every write is
+// refused. Neither docker's status nor pg_isready says so, so the check wrote
+// the refusal down as the last check and `fox check` reported "restore proven"
+// as FAIL. Four assertions key off that exit code, so one window failed four.
+func TestRestoreCheckPrimaryInRecovery(t *testing.T) {
+	up := primaryState{ID: "c0ffee", Status: "running", StartedAt: "2026-12-11T04:00:00.1Z", Ready: true}
+	readOnly := up
+	readOnly.InRecovery = true
+	probeErr := errors.New("writing the probe row: exit status 1: ERROR:  cannot execute CREATE TABLE in a read-only transaction")
+
+	t.Run("a server in recovery is not up: it cannot take the probe row", func(t *testing.T) {
+		if !up.up() {
+			t.Error("a writable primary must be up")
+		}
+		if readOnly.up() {
+			t.Error("a primary in recovery must not count as up")
+		}
+	})
+
+	t.Run("a write refused while it is in recovery is the failback's doing", func(t *testing.T) {
+		err := onPrimary("main", probeErr, up, readOnly)
+		if !errors.Is(err, ErrPrimaryUnavailable) {
+			t.Fatalf("got %v, want ErrPrimaryUnavailable", err)
+		}
+		if recordable(err) {
+			t.Error("it must not be written down as the last check")
+		}
+		if nextLook(err) != retryAfterUnavailable {
+			t.Errorf("next look %s, want %s: a failback takes seconds", nextLook(err), retryAfterUnavailable)
+		}
+	})
+
+	t.Run("and it says so, with psql's own reason kept", func(t *testing.T) {
+		if d := describeState(readOnly); !strings.Contains(d, "in recovery") {
+			t.Errorf("describeState = %q, want it to name recovery", d)
+		}
+		// The reason psql gave must survive into the error: the bare "exit
+		// status 1" this used to record said nothing at all.
+		if err := onPrimary("main", probeErr, up, readOnly); !strings.Contains(err.Error(), "read-only transaction") {
+			t.Errorf("error = %q, want psql's reason kept", err)
+		}
+	})
+
+	t.Run("a writable primary throughout still records a genuine failure", func(t *testing.T) {
+		err := onPrimary("main", probeErr, up, up)
+		if errors.Is(err, ErrPrimaryUnavailable) || !recordable(err) {
+			t.Error("with main writable throughout, a refused probe is a failed check")
+		}
+	})
+}

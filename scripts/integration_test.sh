@@ -6775,6 +6775,10 @@ assert_eq "run 3: the one update" "$(ccnt)" "items:cdc:0/0/0/0 orders:cdc:0/1/0/
 OUT="$($S pipeline rollback cdinc --to 3 --yes 2>&1)"; RC=$?
 assert_eq "rolled back before run 3: the branch has the old value, and is behind the slot" \
   "$RC|$(pg pg-cdinc 'SELECT total FROM raw.orders WHERE id = 4')|$([ "$(pg pg-cdinc "SELECT watermark FROM fox_pipeline.tables WHERE name = 'orders'")" != "$(cslot)" ] && echo behind)" "0|40|behind"
+# The rollback's own words, which were captured and then thrown away: it
+# failed once on the nightly runner and the log could only say the branch
+# still held the new value, never why the rollback was refused.
+[ "$RC" = 0 ] || { echo "--- what the rollback said ---"; tail -15 <<<"$OUT"; echo "--- snapshots ---"; $S pipeline runs cdinc 2>&1 | tail -8; }
 OUT="$($S pipeline run /tmp/cdinc.json --as cdinc 2>&1)"; RC=$?
 assert_eq "…so the next run reads the cdc tables in full once, says why, and catches up" \
   "$RC|$(ccnt)|$(CR | hjson 'print(sum("read in full: the branch is not where the slot is" in (c.get("note") or "") for c in d["runs"][0]["counts"]))')|$(pg pg-cdinc 'SELECT total FROM raw.orders WHERE id = 4')|$(pg pg-cdinc 'SELECT doubled FROM order_totals WHERE id = 4')" \
