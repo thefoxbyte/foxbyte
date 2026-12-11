@@ -343,6 +343,36 @@ assert_eq "anchor file is read-only" "$(stat -c '%a' "$CP_FILE" 2>/dev/null)" "4
 assert_eq "anchor uses the published format" \
   "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["format"])' "$CP_FILE" 2>/dev/null)" "ledger-anchor/1"
 assert_eq "a checkpoint with nothing new is a no-op" "$($S ledger checkpoint main 2>&1 | grep -c 'nothing new')" "1"
+
+# Two anchor writers at once. Every anchor a command writes is racing one: the
+# scheduler anchors every running branch in the background, every ten minutes
+# or as soon as 500 entries are waiting. from_id and the Merkle root are read
+# moments before the insert, so whoever inserts second was refused by
+# bb.checkpoint_contiguous -- and the refusal killed whatever asked for the
+# anchor. `fox pipeline run` and `fox pipeline rollback` anchor before they
+# snapshot, so a run died having done nothing, saying only "checkpoint must
+# start at ledger id 1525 (got 1513)". Losing the race is not a failure: the
+# entries are anchored, by the writer that won.
+#
+# Both orders pass: if the two happen not to overlap, the second finds nothing
+# new. So this cannot fail for timing -- it can only catch the refusal.
+for t in v2cc_a v2cc_b v2cc_c v2cc_d v2cc_e v2cc_f; do pg pg-main "CREATE TABLE $t(x int)" >/dev/null; done
+rm -f /tmp/cc1.log /tmp/cc1.rc /tmp/cc2.log /tmp/cc2.rc
+( $S ledger checkpoint main >/tmp/cc1.log 2>&1; echo $? >/tmp/cc1.rc ) &
+( $S ledger checkpoint main >/tmp/cc2.log 2>&1; echo $? >/tmp/cc2.rc ) &
+wait
+# The third reading is the chain itself: every checkpoint but the oldest begins
+# exactly where another ended, so neither writer left a gap or a fork. Measured
+# from the oldest checkpoint there is rather than from id 1, so it holds on a
+# branch whose chain starts later, and read from the checkpoints table alone,
+# so nothing another suite did to main's ledger can speak for this one.
+assert_eq "two writers anchoring at once: both succeed, and neither leaves a gap in the chain" \
+  "$(cat /tmp/cc1.rc 2>/dev/null)|$(cat /tmp/cc2.rc 2>/dev/null)|$(pg pg-main "SELECT count(*) FROM bb.ledger_checkpoints c WHERE c.from_id <> (SELECT min(from_id) FROM bb.ledger_checkpoints) AND NOT EXISTS (SELECT 1 FROM bb.ledger_checkpoints p WHERE p.to_id = c.from_id - 1)")" \
+  "0|0|0"
+if [ "$(cat /tmp/cc1.rc 2>/dev/null)" != 0 ] || [ "$(cat /tmp/cc2.rc 2>/dev/null)" != 0 ]; then
+  echo "      what they said:"; tail -4 /tmp/cc1.log /tmp/cc2.log 2>/dev/null | sed 's/^/      /'
+fi
+rm -f /tmp/cc1.log /tmp/cc1.rc /tmp/cc2.log /tmp/cc2.rc
 assert_eq "database refuses a checkpoint that doesn't continue the sequence" \
   "$(pgerr pg-main "INSERT INTO bb.ledger_checkpoints(from_id,to_id,entry_count,merkle_root,prev_root,algorithm) VALUES (1,1,1,'x','','t')" | grep -c 'must start at')" "1"
 assert_eq "checkpoints are append-only" "$(pgerr pg-main "DELETE FROM bb.ledger_checkpoints" | grep -c 'append-only')" "1"
