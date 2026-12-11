@@ -6791,7 +6791,13 @@ OUT="$($S pipeline cdc setup /tmp/cdinc2.json --as cdinc --yes 2>&1)"; RC=$?
 assert_eq "setup again with new limits keeps the slot (reading goes on from where it stands)" \
   "$RC|$(grep -c 'is already there and is kept' <<<"$OUT")|$(grep -c 'pg_create_logical_replication_slot' <<<"$OUT")|$($S pipeline cdc status --json | hjson 'print(d[0]["max_retained_wal"])')" "0|1|0|1024"
 cs "SELECT pg_logical_emit_message(false, 'fill', repeat('x', 200000))" >/dev/null
-CDST="$($S pipeline cdc status --json 2>&1)"
+# Read until the slot's retained WAL is over the limit, not once: the status
+# is computed live from pg_current_wal_lsn() - restart_lsn on the source.
+for _ in $(seq 1 20); do
+  CDST="$($S pipeline cdc status --json 2>&1)"
+  grep -q 'past its limit' <<<"$CDST" && break
+  sleep 1
+done
 assert_eq "status says the slot is past its limit, and drops nothing" \
   "$(hjson 'print("past its limit" in d[0].get("warning", ""), d[0]["slot_state"]["exists"])' <<<"$CDST")|$(cs "SELECT count(*) FROM pg_replication_slots WHERE slot_name = 'fox_pl_cdinc'")" "True True|1"
 grep -q 'past its limit' <<<"$CDST" || {
@@ -7426,8 +7432,14 @@ assert_eq "…the record is that entry's id and hash, beside the anchors, not an
 # ON_ERROR_STOP and the output kept: this tamper ran through pg(), which
 # discards stderr, so a statement the branch refused left the Blackbox whole
 # and every assertion below read as "nothing was removed" with no sign why.
+# Removed by the id the record holds, not by a fresh max(id): anything that
+# recorded an entry on bbh between BHMAX being read and this statement (the
+# catalog scan does, when it finds a change the event triggers missed) made
+# max(id) larger, so the two removed were those entries and #BHMAX itself
+# survived. The record then held, and all eight checks below read as though
+# nothing had been removed.
 BHTAMP="$(sudo docker exec -e PGPASSWORD=foxbyte pg-bbh psql -U dbadmin -d appdb -v ON_ERROR_STOP=1 -tAc \
-  "SET session_replication_role = replica; DELETE FROM bb.schema_ledger WHERE id > (SELECT max(id) - 2 FROM bb.schema_ledger);
+  "SET session_replication_role = replica; DELETE FROM bb.schema_ledger WHERE id > $((BHMAX - 2));
    UPDATE bb.ledger_head h SET last_id = t.id, last_hash = t.row_hash FROM (SELECT id, row_hash FROM bb.schema_ledger ORDER BY id DESC LIMIT 1) t" 2>&1)"; BHTRC=$?
 BHSTATE="$(pg pg-bbh "SELECT coalesce(max(id)::text, 'none') || '/' || count(*) FROM bb.schema_ledger")"
 OUT="$($S blackbox verify bbh 2>&1)"; RC=$?
