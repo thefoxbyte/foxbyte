@@ -44,7 +44,7 @@ jobs:
           check-latest: true  # newest 1.26.x, not the image's cached one
       # `make release-linux` runs `npm ci`, which re-downloads the whole
       # dependency tree on a cold runner. Cache it on the lockfile.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # Node 22: jsdom 30 (the component tests' DOM) declares
           # engines ^22.22.2, and on 20 it fails at import with
