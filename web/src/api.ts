@@ -934,7 +934,7 @@ export const exportQuery = async (name: string, sql: string, format: 'csv' | 'js
 // Recomputes the Blackbox hash chain (GET …/ledger/verify).
 export type LedgerVerify = { legacy: number; chained: number; broken: number; firstBroken: string }
 export const verifyLedger = async (name: string): Promise<LedgerVerify> => {
-  const r = await req('GET', `${API}/api/branches/${name}/ledger/verify`) as QueryResult
+  const r = await getOnceMore(() => req('GET', `${API}/api/branches/${name}/ledger/verify`)) as QueryResult
   if (r.error) throw new Error(r.error)
   const row = r.rows?.[0] ?? []
   const at = (c: string) => row[(r.columns ?? []).indexOf(c)]
@@ -949,8 +949,10 @@ export type BlackboxHeadCheck = {
   record: { id: number; hash: string; at: string; since: string; problem?: string; problem_at?: string }
   started?: boolean; problem?: string; skipped?: string; limit: string
 }
+// Both asked once more if the browser loses them (getOnceMore): Verify said
+// "could not be checked: Failed to fetch" once in the UI suite (11 Dec).
 export const checkBlackboxHead = (name: string) =>
-  req('GET', `${API}/api/branches/${name}/ledger/head`) as Promise<BlackboxHeadCheck>
+  getOnceMore(() => req('GET', `${API}/api/branches/${name}/ledger/head`)) as Promise<BlackboxHeadCheck>
 
 // Base backups in object storage: what a point-in-time restore can start from.
 export type Backup = {

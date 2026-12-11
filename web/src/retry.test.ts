@@ -3,7 +3,7 @@
 // F12: a finding's samples asked once more when the browser lost the request
 // (a TypeError, "Failed to fetch"), and never when the engine answered.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { ApiError, getFinding, getOnceMore, getPipelineHistory, getSamples, retryWaitMs } from './api'
+import { ApiError, checkBlackboxHead, getFinding, getOnceMore, getPipelineHistory, getSamples, retryWaitMs } from './api'
 
 const realFetch = globalThis.fetch
 const ok = (body: unknown) => ({ ok: true, status: 200, text: async () => JSON.stringify(body) })
@@ -38,6 +38,15 @@ it("a pipeline's kept branch history too", async () => {
   globalThis.fetch = f as unknown as typeof fetch
   await expect(getPipelineHistory('p1')).resolves.toEqual({ runs: [] })
   expect(String(f.mock.calls[1][0])).toContain('/api/pipelines/p1/history')
+})
+
+it("the Blackbox's record outside the database too", async () => {
+  const f = vi.fn()
+    .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    .mockResolvedValueOnce(ok({ branch: 'b', limit: 'unsigned' }))
+  globalThis.fetch = f as unknown as typeof fetch
+  await expect(checkBlackboxHead('b')).resolves.toEqual({ branch: 'b', limit: 'unsigned' })
+  expect(String(f.mock.calls[1][0])).toContain('/api/branches/b/ledger/head')
 })
 
 it('asks only once more: a second loss is shown', async () => {
