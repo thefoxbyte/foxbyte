@@ -3,7 +3,7 @@
 // F12: a finding's samples asked once more when the browser lost the request
 // (a TypeError, "Failed to fetch"), and never when the engine answered.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { ApiError, getFinding, getOnceMore, getSamples, retryWaitMs } from './api'
+import { ApiError, getFinding, getOnceMore, getPipelineHistory, getSamples, retryWaitMs } from './api'
 
 const realFetch = globalThis.fetch
 const ok = (body: unknown) => ({ ok: true, status: 200, text: async () => JSON.stringify(body) })
@@ -29,6 +29,15 @@ it('the finding itself too', async () => {
   globalThis.fetch = f as unknown as typeof fetch
   await expect(getFinding('main', 7)).resolves.toEqual({ decisions: [] })
   expect(f).toHaveBeenCalledTimes(2)
+})
+
+it("a pipeline's kept branch history too", async () => {
+  const f = vi.fn()
+    .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    .mockResolvedValueOnce(ok({ runs: [] }))
+  globalThis.fetch = f as unknown as typeof fetch
+  await expect(getPipelineHistory('p1')).resolves.toEqual({ runs: [] })
+  expect(String(f.mock.calls[1][0])).toContain('/api/pipelines/p1/history')
 })
 
 it('asks only once more: a second loss is shown', async () => {

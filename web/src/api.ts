@@ -1171,8 +1171,11 @@ export const runPipelineStream = async (id: string, onEvent: (e: ImportEvent) =>
   const res = await fetch(`${API}/api/pipelines/${encodeURIComponent(id)}/run${qs}`, { method: 'POST', credentials: 'include' })
   return consumeSSE(res, onEvent) as Promise<PipelineRunResult>
 }
+// Asked once more if the browser loses it (getOnceMore): a run starts the
+// pipeline's branch container, and the page opened after it lost its history
+// and showed the plain run list (UI suite, 11 Dec).
 export const getPipelineHistory = (id: string) =>
-  req('GET', `${API}/api/pipelines/${encodeURIComponent(id)}/history`) as Promise<PipelineHistory>
+  getOnceMore(() => req('GET', `${API}/api/pipelines/${encodeURIComponent(id)}/history`)) as Promise<PipelineHistory>
 export const rollbackPipeline = (id: string, run: number) =>
   req('POST', `${API}/api/pipelines/${encodeURIComponent(id)}/rollback`, { run }) as Promise<PipelineRollback>
 
