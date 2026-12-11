@@ -52,6 +52,58 @@ func lastCheckpoint(name string) (int64, string, error) {
 	return to, root, nil
 }
 
+// A checkpoint is an optimistic write, and there is always a second writer
+// about.
+//
+// bb.checkpoint_contiguous refuses a row that does not begin exactly where the
+// last one ended — that is what stops a replayed or forked checkpoint, and it
+// is right to. But from_id and the Merkle root are computed in Go from a read
+// taken moments before the insert, and StartCheckpointer anchors every running
+// branch in the background: every two minutes, or as soon as 500 entries are
+// waiting. A branch a pipeline is running on reaches 500 quickly.
+//
+// Whoever inserts second was refused, and the refusal aborted whatever asked
+// for the anchor: `fox pipeline run` and `fox pipeline rollback` anchor before
+// they snapshot, so the whole operation died having done nothing, saying
+// "checkpoint must start at ledger id 1525 (got 1513)" — a ledger id, to
+// whoever happened to be running a pipeline. `fox blackbox checkpoint` and the
+// console's own button could lose the same race.
+//
+// Losing it is not a failure. The entries this call set out to anchor are
+// anchored, by the writer that won; what is owed is to read the chain again and
+// build on its new head. The second read either finds entries written since —
+// and anchors those — or finds none, which is the "nothing new" answer every
+// caller already handles. Nothing is written before the insert, so an attempt
+// that loses repeats reads only.
+const anchorAttempts = 3
+
+// chainMoved reports whether err is the contiguity trigger refusing a row
+// because another writer got there first. Matched on the message because this
+// arrives as psql's stderr, with no SQLSTATE left by the time it is here.
+//
+// Deliberately only that one of the trigger's two messages. A prev_root that
+// does not match is not this race — from_id would have to line up while the
+// root did not, which the unique index on from_id makes a fork rather than a
+// collision — and quietly retrying a fork would paper over exactly what the
+// Blackbox exists to catch.
+func chainMoved(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "checkpoint must start at ledger id")
+}
+
+// anchorWithRetry runs one until it does not lose that race, at most attempts
+// times. No backoff: the writer that won has already committed, so there is
+// nothing to wait for.
+func anchorWithRetry(name string, attempts int, one func() (*ledger.Anchor, string, error)) (*ledger.Anchor, string, error) {
+	for attempt := 1; ; attempt++ {
+		a, path, err := one()
+		if attempt < attempts && chainMoved(err) {
+			log.Printf("anchor %s: another writer anchored first (%v) — reading the chain again", name, err)
+			continue
+		}
+		return a, path, err
+	}
+}
+
 func write(name string) (*ledger.Anchor, string, error) {
 	name, err := branch.ResolveBranch(name)
 	if err != nil {
@@ -64,6 +116,14 @@ func write(name string) (*ledger.Anchor, string, error) {
 	if !hasCheckpoints {
 		return nil, "", fmt.Errorf("ledger checkpoints are not installed on %q — run: fox ledger upgrade %s", name, name)
 	}
+	return anchorWithRetry(name, anchorAttempts, func() (*ledger.Anchor, string, error) {
+		return writeFrom(name, withExt)
+	})
+}
+
+// writeFrom reads the chain's head and anchors everything after it. One
+// attempt: see anchorAttempts above.
+func writeFrom(name string, withExt bool) (*ledger.Anchor, string, error) {
 	lastTo, prevRoot, err := lastCheckpoint(name)
 	if err != nil {
 		return nil, "", err
