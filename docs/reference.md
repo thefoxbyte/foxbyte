@@ -352,7 +352,10 @@ Windows needs `FOX_ALLOW_UNSIGNED=1` once the key is in the installer.
 **GitHub settings, by hand.** The workflows do what code can do: the signing
 jobs (`release` in release.yml, `distro` in wsl-distro.yml) run only for a `v*`
 tag, in an environment named `release`, and a manual run must be started from
-the tag ("Use workflow from" → Tags). The rest is repository settings:
+the tag ("Use workflow from" → Tags). Only release.yml makes the GitHub
+release, after its nightly gate passes; wsl-distro.yml waits for it and
+publishes nothing for a tag the gate refused, so rerun it from the tag once
+the release exists. The rest is repository settings:
 
 1. **Environment.** Settings → Environments → New environment `release`. Add
    required reviewers (a maintainer other than the one tagging, where there is

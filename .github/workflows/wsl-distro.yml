@@ -24,6 +24,8 @@ on:
 
 permissions:
   contents: write
+  # To read release.yml's run for the same tag (see "Wait for release.yml to make the release").
+  actions: read
 
 jobs:
   # Signs SHA256SUMS.distro, so it is in the `release` environment like
@@ -71,14 +73,39 @@ jobs:
       - name: Build the distro image
         run: make wsl-distro
 
-      # The release may not exist yet if this job gets here before release.yml.
-      - name: Create the release if it does not exist
+      # Only release.yml makes the release, and only once its nightly gate has
+      # passed. This job used to make the release itself when it got here
+      # first, so a tag the gate refused (v2.3.3: the newest nightly had
+      # failed) still became a release, holding only the distro image -- no
+      # binaries, no SHA256SUMS, no installers. Promoted by hand, it was then
+      # "Latest": the install command 404ed, and the next release's
+      # release-verify, which installs the previous release first, failed on
+      # it. So wait for release.yml to make the release, and stop, publishing
+      # nothing, if its run for this tag finishes without one.
+      - name: Wait for release.yml to make the release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 ||
-            gh release create "$TAG" --prerelease --generate-notes --title "$TAG"
+          set -euo pipefail
+          for _ in $(seq 1 120); do
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              echo "release $TAG exists; attaching the distro image to it."
+              exit 0
+            fi
+            # The newest release.yml run started from this tag (a rerun of a
+            # refused run is a new attempt of the same run, so it shows here).
+            run="$(gh run list --workflow release.yml --branch "$TAG" --limit 1 --json status,conclusion,url \
+                     --jq '.[0] | "\(.status) \(.conclusion // "") \(.url)"' || true)"
+            case "$run" in
+              completed\ *)
+                echo "::error::release.yml's run for $TAG finished without making the release (${run#completed }) -- its nightly gate most likely refused the tag. Nothing is published. Once release.yml has made the release, rerun this workflow from the tag."
+                exit 1 ;;
+            esac
+            sleep 60
+          done
+          echo "::error::release $TAG did not appear within two hours; nothing is published. Rerun this workflow from the tag once release.yml has made it."
+          exit 1
 
       # This job's checksums are signed with the release key (audit v2 G22). A
       # missing secret fails the job here, rather than publishing an image with
