@@ -573,13 +573,32 @@ export type PIIDecision = { id: number; state: PIIFinding['state']; actor: strin
 export type PIIFindingDetail = { finding: PIIFinding; decisions: PIIDecision[] | null; auditMarked?: string; auditMarkError?: string; hidden?: string[]; hideError?: string }
 export type PIISamples = { finding: PIIFinding; samples: { masked: string; matches: boolean }[] | null; read: number; as: string }
 const findingURL = (branch: string, id: number) => `${API}/api/branches/${branch}/personal-data/findings/${id}`
-export const getFinding = (branch: string, id: number) => req('GET', findingURL(branch, id)) as Promise<PIIFindingDetail>
+
+// A read the browser could not send or hear back from ("Failed to fetch", a
+// TypeError, never an answer from the engine) is asked once more after a
+// moment. Opening a finding can start the branch's container, and Chromium
+// drops requests in flight when the VM's network changes as one starts: the
+// review dialog then said "Failed to fetch" with nothing wrong (F12). Only
+// reads: a change might have arrived before its answer was lost.
+export const retryWaitMs = { value: 750 }
+export async function getOnceMore<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read()
+  } catch (e) {
+    if (!(e instanceof TypeError)) throw e
+    await new Promise(r => setTimeout(r, retryWaitMs.value))
+    return read()
+  }
+}
+
+export const getFinding = (branch: string, id: number) =>
+  getOnceMore(() => req('GET', findingURL(branch, id))) as Promise<PIIFindingDetail>
 export const markFinding = (branch: string, id: number, state: PIIFinding['state'], note: string) =>
   req('POST', `${findingURL(branch, id)}/mark`, { state, note }) as Promise<PIIFindingDetail>
 export const declareSource = (branch: string, column: string, from: string[], on: { column: string; source: string }[]) =>
   req('POST', `${API}/api/branches/${branch}/personal-data/sources`, { column, from, on }) as Promise<PIIFindingDetail>
 export const getSamples = (branch: string, id: number, n = 5) =>
-  req('GET', `${findingURL(branch, id)}/samples?n=${n}`) as Promise<PIISamples>
+  getOnceMore(() => req('GET', `${findingURL(branch, id)}/samples?n=${n}`)) as Promise<PIISamples>
 
 // Keeping it current (point 4.7): what appeared after a branch's first scan
 // and no one has reviewed yet. Names only.
@@ -915,7 +934,7 @@ export const exportQuery = async (name: string, sql: string, format: 'csv' | 'js
 // Recomputes the Blackbox hash chain (GET …/ledger/verify).
 export type LedgerVerify = { legacy: number; chained: number; broken: number; firstBroken: string }
 export const verifyLedger = async (name: string): Promise<LedgerVerify> => {
-  const r = await req('GET', `${API}/api/branches/${name}/ledger/verify`) as QueryResult
+  const r = await getOnceMore(() => req('GET', `${API}/api/branches/${name}/ledger/verify`)) as QueryResult
   if (r.error) throw new Error(r.error)
   const row = r.rows?.[0] ?? []
   const at = (c: string) => row[(r.columns ?? []).indexOf(c)]
@@ -930,8 +949,10 @@ export type BlackboxHeadCheck = {
   record: { id: number; hash: string; at: string; since: string; problem?: string; problem_at?: string }
   started?: boolean; problem?: string; skipped?: string; limit: string
 }
+// Both asked once more if the browser loses them (getOnceMore): Verify said
+// "could not be checked: Failed to fetch" once in the UI suite (11 Dec).
 export const checkBlackboxHead = (name: string) =>
-  req('GET', `${API}/api/branches/${name}/ledger/head`) as Promise<BlackboxHeadCheck>
+  getOnceMore(() => req('GET', `${API}/api/branches/${name}/ledger/head`)) as Promise<BlackboxHeadCheck>
 
 // Base backups in object storage: what a point-in-time restore can start from.
 export type Backup = {
@@ -1152,8 +1173,11 @@ export const runPipelineStream = async (id: string, onEvent: (e: ImportEvent) =>
   const res = await fetch(`${API}/api/pipelines/${encodeURIComponent(id)}/run${qs}`, { method: 'POST', credentials: 'include' })
   return consumeSSE(res, onEvent) as Promise<PipelineRunResult>
 }
+// Asked once more if the browser loses it (getOnceMore): a run starts the
+// pipeline's branch container, and the page opened after it lost its history
+// and showed the plain run list (UI suite, 11 Dec).
 export const getPipelineHistory = (id: string) =>
-  req('GET', `${API}/api/pipelines/${encodeURIComponent(id)}/history`) as Promise<PipelineHistory>
+  getOnceMore(() => req('GET', `${API}/api/pipelines/${encodeURIComponent(id)}/history`)) as Promise<PipelineHistory>
 export const rollbackPipeline = (id: string, run: number) =>
   req('POST', `${API}/api/pipelines/${encodeURIComponent(id)}/rollback`, { run }) as Promise<PipelineRollback>
 
