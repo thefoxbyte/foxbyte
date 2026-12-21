@@ -117,7 +117,9 @@ start_svc() {
   d rm -f "$SVC" >/dev/null 2>&1
   d run -d --name "$SVC" --network "$NET_V" --ip "$SVC_IP" -v "$WORK/tokens:/var/lib/fox-vault/tokens" \
     -v "$WORK/secret:/etc/fox-vault/secret:ro" -v "$WORK/sock:/run/fox-vault" "$IMG" serve "$@" >/dev/null
-  for i in $(seq 1 60); do sudo test -S "$WORK/sock/vault.sock" && d logs "$SVC" 2>&1 | grep -q 'serving on' && return 0; sleep 1; done
+  # The log is read whole before grep looks at it (pipefail + grep -q can
+  # SIGPIPE docker: see scripts/lib/openldap.sh).
+  for i in $(seq 1 60); do sudo test -S "$WORK/sock/vault.sock" && grep -q 'serving on' <<<"$(d logs "$SVC" 2>&1)" && return 0; sleep 1; done
   echo "the service did not start:"; d logs "$SVC" 2>&1 | tail -5; return 1
 }
 stop_svc() { d stop -t 10 "$SVC" >/dev/null 2>&1; sudo rm -f "$WORK/sock/vault.sock"; }
