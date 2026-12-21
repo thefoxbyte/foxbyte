@@ -61,8 +61,7 @@ func SetAuditOn(on bool) error {
 // lives on. On btrfs it is a directory: there is no quota to set, and `fox
 // check` watches its size instead.
 const (
-	auditDataset   = pool + "/audit"
-	auditZFSMount  = "/" + auditDataset
+	auditZFSMount  = mountRoot + "/audit"
 	auditBtrfsRoot = "/var/lib/dbpool-audit"
 
 	// AuditLogDirInContainer is where a database writes its log.

@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/thefoxbyte/foxbyte/internal/brand"
 )
 
 // The branching engine needs one thing from the filesystem: instant
@@ -165,6 +167,12 @@ func ensurePoolOnly() error {
 	if _, err := exec.LookPath("zfs"); err != nil {
 		return fmt.Errorf("ZFS is not installed — install zfsutils and retry")
 	}
+	if err := checkZFSRoot(pool); err != nil {
+		return err
+	}
+	if Delegated() {
+		return ensureDelegatedRoot()
+	}
 	if poolExists() {
 		return nil
 	}
@@ -183,6 +191,25 @@ func ensurePoolOnly() error {
 	fmt.Printf("Creating ZFS pool %q on %s…\n", pool, vdev)
 	if err := run("zpool", "create", "-f", pool, vdev); err != nil {
 		return fmt.Errorf("creating ZFS pool: %w", err)
+	}
+	return nil
+}
+
+func ensureDelegatedRoot() error {
+	if !datasetExists(pool) {
+		fmt.Printf("Creating ZFS dataset %q, mounted at %s (first run only)…\n", pool, mountRoot)
+		if err := run("zfs", "create", "-p", "-o", "mountpoint="+mountRoot, pool); err != nil {
+			return fmt.Errorf("creating ZFS dataset %s: %w", pool, err)
+		}
+		return nil
+	}
+	mp, err := capture("zfs", "get", "-H", "-o", "value", "mountpoint", pool)
+	if err != nil {
+		return fmt.Errorf("reading where ZFS dataset %s is mounted: %w", pool, err)
+	}
+	if mp != mountRoot {
+		return fmt.Errorf("ZFS dataset %s is mounted at %s, and %s keeps its data under %s: sudo zfs set mountpoint=%s %s",
+			pool, mp, brand.CLI, mountRoot, mountRoot, pool)
 	}
 	return nil
 }

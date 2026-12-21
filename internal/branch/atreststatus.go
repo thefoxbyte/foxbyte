@@ -305,7 +305,7 @@ func AtRestCovers(path string) bool {
 	if err != nil {
 		return false
 	}
-	for _, dir := range []string{atRestStateDir(), mountBase, "/" + auditDataset, objStoreMount} {
+	for _, dir := range []string{atRestStateDir(), mountBase, auditZFSMount, objStoreMount} {
 		if dir != "" && (abs == dir || strings.HasPrefix(abs, dir+"/")) {
 			return true
 		}

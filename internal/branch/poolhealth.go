@@ -67,7 +67,12 @@ func PoolHealthProbe(d time.Duration) PoolHealth {
 		return btrfsHealth(d)
 	}
 	h := PoolHealth{Driver: "zfs"}
-	out, err := captureWithin(d, "zpool", "list", "-Hp", "-o", "health,free", pool)
+	out, err := captureWithin(d, "zpool", "list", "-Hp", "-o", "health,free", Zpool())
+	if err != nil && Delegated() {
+		h.State = OutsideHere
+		h.Free = datasetAvailable(d)
+		return h
+	}
 	if err != nil {
 		if strings.Contains(err.Error(), "no such pool") {
 			h.Missing = true
@@ -80,10 +85,25 @@ func PoolHealthProbe(d time.Duration) PoolHealth {
 		h.Err = fmt.Sprintf("unexpected zpool output: %q", out)
 		return h
 	}
+	if Delegated() {
+		h.Free = datasetAvailable(d)
+		return h
+	}
 	if v, err := captureWithin(d, "zpool", "list", "-vHP", pool); err == nil {
 		h.Backing = zpoolFileVdev(v, isRegularFile)
 	}
 	return h
+}
+
+const OutsideHere = "outside"
+
+func datasetAvailable(d time.Duration) uint64 {
+	v, err := captureWithin(d, "zfs", "get", "-Hp", "-o", "value", "available", pool)
+	if err != nil {
+		return 0
+	}
+	n, _ := strconv.ParseUint(v, 10, 64)
+	return n
 }
 
 func btrfsHealth(d time.Duration) PoolHealth {

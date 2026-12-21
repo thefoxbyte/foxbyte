@@ -76,10 +76,7 @@ func haInfoWithin(d time.Duration) HAState {
 // stopped and seen stopped first (promoteFenced). Across machines that cannot
 // be confirmed, and the promotion says so (fenceRemotePrimary, watch.go).
 
-const (
-	standbyDataset = "dbpool/standby"
-	standbyMount   = "/dbpool/standby"
-)
+const standbyMount = mountRoot + "/standby"
 
 // haDanger says what each HA action would do to a promoted standby.
 var haDanger = map[string]string{

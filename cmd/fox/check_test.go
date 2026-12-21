@@ -562,6 +562,16 @@ func TestParseWindow(t *testing.T) {
 // live on, and every postgres on it hung in the kernel for eight hours. The
 // storage line said "29.5G free" throughout: that is the pool's own count, and a
 // pool in a sparse file counts space its disk no longer has.
+func TestPoolHealthLineOutsideHere(t *testing.T) {
+	got := poolHealthLine(branch.PoolHealth{Driver: "zfs", State: branch.OutsideHere}, nil)
+	if got.state != stateOK {
+		t.Fatalf("state %d, want ok: a pool this machine cannot see is watched where it is", got.state)
+	}
+	if !strings.Contains(got.detail, "cannot see") {
+		t.Errorf("detail %q", got.detail)
+	}
+}
+
 func TestPoolAndDiskLines(t *testing.T) {
 	const gib = uint64(1) << 30
 	full := branch.DiskSpace{Mount: "/", Size: 38 * gib, Avail: gib + gib/2, Holds: []string{branch.HoldsPool, branch.HoldsDocker}}

@@ -33,9 +33,8 @@ import (
 )
 
 const (
-	datasetBase = "dbpool/branches"
-	mountBase   = "/dbpool/branches"
-	network     = "dbnet"
+	mountBase = mountRoot + "/branches"
+	network   = "dbnet"
 	// Throwaway loader images used by the migration adapters, run on the shared
 	// network so they can reach both the source and the target instance.
 	// pgloaderImage is built locally on first use — Debian packages pgloader for
