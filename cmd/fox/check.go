@@ -435,7 +435,7 @@ func poolHealthLine(h branch.PoolHealth, disks []branch.DiskSpace) checkLine {
 	if h.State == "" {
 		return warn(name, "could not be read: "+h.Err, "")
 	}
-	clearCmd := "sudo zpool clear " + branch.Pool
+	clearCmd := "sudo zpool clear " + branch.Zpool()
 	full := ""
 	for _, d := range disks {
 		if holdsPool(d) && diskState(d) == stateFail {
@@ -445,11 +445,13 @@ func poolHealthLine(h branch.PoolHealth, disks []branch.DiskSpace) checkLine {
 	switch h.State {
 	case "ONLINE", "mounted":
 		return ok(name, fmt.Sprintf("%s (%s)", h.State, h.Driver))
+	case branch.OutsideHere:
+		return ok(name, fmt.Sprintf("dataset %s is in pool %s, which this machine cannot see: its health is watched where the pool is", branch.Dataset(), branch.Zpool()))
 	case "DEGRADED":
 		return warn(name, "DEGRADED: a device in the pool has errors, though its data is still served",
-			"sudo zpool status -v "+branch.Pool)
+			"sudo zpool status -v "+branch.Zpool())
 	case "SUSPENDED":
-		fix := clearCmd + "   then   sudo zpool status -v " + branch.Pool + "   (it lists any file a failed write damaged)"
+		fix := clearCmd + "   then   sudo zpool status -v " + branch.Zpool() + "   (it lists any file a failed write damaged)"
 		if full != "" {
 			fix = "free space on " + full + " first (" + diskFix + "), then: " + fix
 		}
@@ -463,7 +465,7 @@ func poolHealthLine(h branch.PoolHealth, disks []branch.DiskSpace) checkLine {
 	case "not mounted":
 		return fail(name, "the btrfs image is not mounted, so no branch has its data", fmt.Sprintf("%s start", brand.CLI))
 	}
-	return fail(name, h.State+": the pool cannot be used", "sudo zpool status -v "+branch.Pool)
+	return fail(name, h.State+": the pool cannot be used", "sudo zpool status -v "+branch.Zpool())
 }
 
 func diskLines(disks []branch.DiskSpace, h branch.PoolHealth, err error) []checkLine {

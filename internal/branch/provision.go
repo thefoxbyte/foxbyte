@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -20,20 +21,76 @@ import (
 // idempotently, so day-to-day use collapses to a single `fox up`/`fox start`.
 
 const (
-	// pool is derived from datasetBase ("dbpool/branches" -> "dbpool").
-	pool = "dbpool"
-	// Pool is the same name, exported for the uninstaller.
-	Pool = pool
+	Pool      = "dbpool"
+	mountRoot = "/" + Pool
 
 	// Defaults for auto-creating the pool on a loopback file when no ZFS pool
 	// exists yet. Overridable via env for operators with a spare block device.
 	defaultZpoolFile = "/var/lib/dbpool-zpool.img"
 	defaultZpoolSize = "30G"
 
+	envZFSDataset   = "FOX_ZFS_DATASET"
 	envZpoolDevice  = "FOX_ZPOOL_DEVICE"  // block device or file for the pool vdev
 	envZpoolSize    = "FOX_ZPOOL_SIZE"    // size when creating a file vdev
 	envImageContext = "FOX_IMAGE_CONTEXT" // docker build context for the image
 )
+
+var (
+	pool            string
+	datasetBase     string
+	standbyDataset  string
+	auditDataset    string
+	objStoreDataset string
+	stateDataset    string
+)
+
+func init() { setZFSRoot(zfsRootSetting()) }
+
+func zfsRootSetting() string {
+	if v := strings.Trim(strings.TrimSpace(brand.GetenvFull(envZFSDataset)), "/"); v != "" {
+		return v
+	}
+	return Pool
+}
+
+func setZFSRoot(root string) {
+	pool = root
+	datasetBase = root + "/branches"
+	standbyDataset = root + "/standby"
+	auditDataset = root + "/audit"
+	objStoreDataset = root + "/objstore"
+	stateDataset = root + "/state"
+}
+
+func Dataset() string { return pool }
+
+func Delegated() bool { return strings.Contains(pool, "/") }
+
+func Zpool() string {
+	name, _, _ := strings.Cut(pool, "/")
+	return name
+}
+
+func mountOf(ds string) string { return mountRoot + strings.TrimPrefix(ds, pool) }
+
+var zfsNamePart = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]*$`)
+
+func checkZFSRoot(root string) error {
+	if root == Pool {
+		return nil
+	}
+	parts := strings.Split(root, "/")
+	if len(parts) < 2 {
+		return fmt.Errorf("%s=%s names a whole pool: name a dataset inside one, such as %s/%s, or leave it unset for %s's own pool",
+			envZFSDataset, root, root, brand.CLI, brand.CLI)
+	}
+	for _, p := range parts {
+		if !zfsNamePart.MatchString(p) {
+			return fmt.Errorf("%s=%s is not a ZFS dataset name", envZFSDataset, root)
+		}
+	}
+	return nil
+}
 
 func envOr(key, def string) string {
 	if v := strings.TrimSpace(brand.GetenvFull(key)); v != "" {
@@ -66,6 +123,9 @@ func ensureDocker() error {
 }
 
 func poolExists() bool {
+	if Delegated() {
+		return datasetExists(pool)
+	}
 	return exec.Command("sudo", "zpool", "list", "-H", "-o", "name", pool).Run() == nil
 }
 

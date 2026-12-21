@@ -52,10 +52,7 @@ func uninstallSteps(o UninstallOptions) []removal {
 	}
 	if !o.KeepData {
 		out = append(out,
-			sh("the databases and their storage pool",
-				`sudo zpool list -H -o name `+branch.Pool+` >/dev/null 2>&1 || test -f /var/lib/`+branch.Pool+`-zpool.img`,
-				`sudo zpool destroy -f `+branch.Pool+` 2>/dev/null || true; `+
-					`sudo rm -f /var/lib/`+branch.Pool+`-zpool.img /var/lib/`+branch.Pool+`-btrfs.img`, true),
+			storageStep(sh),
 			sh("archived WAL and base backups",
 				`[ -n "$(sudo docker volume ls -q --filter name=^`+branch.ObjStoreVolume+`$)" ]`,
 				`sudo docker volume rm -f `+branch.ObjStoreVolume+` 2>/dev/null || true`, true),
@@ -72,6 +69,19 @@ func uninstallSteps(o UninstallOptions) []removal {
 		)
 	}
 	return append(out, hostSteps(o)...)
+}
+
+func storageStep(sh func(what, present, script string, data bool) removal) removal {
+	if branch.Delegated() {
+		ds := branch.Dataset()
+		return sh("the databases and their ZFS dataset "+ds,
+			`sudo zfs list -H -o name '`+ds+`' >/dev/null 2>&1`,
+			`sudo zfs destroy -r '`+ds+`' 2>/dev/null || true`, true)
+	}
+	return sh("the databases and their storage pool",
+		`sudo zpool list -H -o name `+branch.Pool+` >/dev/null 2>&1 || test -f /var/lib/`+branch.Pool+`-zpool.img`,
+		`sudo zpool destroy -f `+branch.Pool+` 2>/dev/null || true; `+
+			`sudo rm -f /var/lib/`+branch.Pool+`-zpool.img /var/lib/`+branch.Pool+`-btrfs.img`, true)
 }
 
 // stopStack stops the background servers and every container, by running this

@@ -38,13 +38,8 @@ import (
 // could not start at boot waits, and `fox start` starts it after the unlock.
 
 const (
-	// objStoreDataset holds the object store's data on an encrypted install,
-	// instead of the objstore-data volume, which ZFS cannot encrypt.
-	objStoreDataset = pool + "/objstore"
-	objStoreMount   = "/" + objStoreDataset
+	objStoreMount   = mountRoot + "/objstore"
 	objStoreDataDir = objStoreMount + "/data"
-	// stateDataset is mounted over the state directory (~/.fox).
-	stateDataset = pool + "/state"
 	// atRestMarker is a file only the mounted state dataset has: its absence
 	// on an encrypted install means the state directory is the empty one
 	// underneath, and nothing may be written there.
@@ -458,7 +453,7 @@ func AtRestSetupCheck() error {
 					data = append(data, "its branches ("+datasetBase+")")
 				}
 			case auditDataset, standbyDataset:
-				if hasFiles("/" + ds) {
+				if hasFiles(mountOf(ds)) {
 					data = append(data, ds)
 				}
 			default:

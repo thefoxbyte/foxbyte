@@ -245,6 +245,15 @@ The first start creates the storage pool (a 30G file at
 the stack up. A disk of its own is the better choice on a server: a pool in a
 file shares the system disk, and a full system disk stops the pool.
 
+To keep everything in a ZFS pool you already have instead, set
+`FOX_ZFS_DATASET` to a dataset inside it, such as `tank/foxbyte`. The first
+start creates that dataset, mounted at `/dbpool`, and never creates or destroys a
+pool. This is how FoxByte runs in a container given one delegated dataset: `fox
+check` reads the pool's health when the container can see the pool, and `fox
+uninstall` destroys only that dataset. The dataset is FoxByte's alone. If it
+already exists, it has to be mounted at `/dbpool`. Set it in the environment of
+every `fox` command, as with the other settings here.
+
 The services listen on `127.0.0.1` only. To reach them from other machines, set
 `FOX_LISTEN=0.0.0.0` — TLS is then required, so give it a real certificate with
 `FOX_TLS_CERT`/`FOX_TLS_KEY` — and put a firewall in front (see
