@@ -26,8 +26,14 @@ ldap_up() {
     -e LDAP_ORGANISATION="Corp" -e LDAP_DOMAIN="corp.example" -e LDAP_ADMIN_PASSWORD="$LDAP_ADMIN_PW" -e LDAP_TLS=false \
     -v "$seed:/container/service/slapd/assets/config/bootstrap/ldif/custom" \
     "$LDAP_IMAGE" --copy-service >/dev/null || return 1
+  # The answer is read whole before grep looks at it: under the suites'
+  # pipefail, `docker exec … | grep -q` fails when grep stops at the match
+  # while docker is still writing (SIGPIPE, exit 141), so a directory that
+  # answers can look like one that does not (the nightlies of 19 and 21 Dec).
+  local out
   for _ in $(seq 1 60); do
-    ldap_admin ldapsearch -b "uid=alice,ou=people,dc=corp,dc=example" -s base dn 2>/dev/null | grep -q '^dn: uid=alice' && return 0
+    out="$(ldap_admin ldapsearch -b "uid=alice,ou=people,dc=corp,dc=example" -s base dn 2>/dev/null)"
+    grep -q '^dn: uid=alice' <<<"$out" && return 0
     sleep 1
   done
   echo "  (openldap did not answer in 60s; its log:)"; sudo docker logs --tail 30 "$LDAP_NAME" 2>&1 | sed 's/^/    /'

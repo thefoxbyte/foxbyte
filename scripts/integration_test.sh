@@ -4433,7 +4433,9 @@ code "$KEY" -X PUT -H 'Content-Type: application/json' -d '{}' "$AQ/audit/tables
 $S audit-log mode forensic --branch aadl --reason 'aadhaar logs test' --yes >/dev/null 2>&1
 PGPASSWORD="$KEY" psql "$GATEWAY/aadl?sslmode=require" -X -q -tA -c "UPDATE uids SET uid = uid WHERE uid IN ('2987 6543 2101', '654321098763')" >/dev/null 2>&1
 # The collector moves raw lines into the store once a minute; collect now.
-for i in $(seq 1 30); do $S audit-log collect >/dev/null 2>&1; forensic_all | grep -q '654321098763' && break; sleep 1; done
+# The files are read whole before grep looks (pipefail + grep -q can SIGPIPE
+# zcat: see scripts/lib/openldap.sh).
+for i in $(seq 1 30); do $S audit-log collect >/dev/null 2>&1; grep -q '654321098763' <<<"$(forensic_all)" && break; sleep 1; done
 assert_eq "(setup) the audit log kept the UPDATE's text" "$(forensic_all | grep -c '654321098763' | awk '{print ($1 >= 1)}')" "1"
 LEDGER_BEFORE="$(pg pg-aadl "SELECT count(*) FROM bb.schema_ledger")"
 LOGGED0="$($S audit --limit 1000 | grep -c 'personal-data.aadhaar')"
@@ -5497,7 +5499,7 @@ as "$KA" -H 'Content-Type: application/json' -X POST -d "{\"name\":\"cp find\",\
 code "$KEY" -X PUT -H 'Content-Type: application/json' -d '{}' "$EQ/audit/tables/public/cp_people" >/dev/null
 $S audit-log mode forensic --branch ecp --reason 'erasure test' --yes >/dev/null 2>&1
 PGPASSWORD="$KEY" psql "$GATEWAY/ecp?sslmode=require" -X -q -tA -c "UPDATE cp_people SET id = id WHERE email = '$CE' OR aadhaar_no = '$CA'" >/dev/null 2>&1
-for i in $(seq 1 30); do $S audit-log collect >/dev/null 2>&1; forensic_all | grep -q "$CE" && break; sleep 1; done
+for i in $(seq 1 30); do $S audit-log collect >/dev/null 2>&1; grep -q "$CE" <<<"$(forensic_all)" && break; sleep 1; done
 $S pii aadhaar run --branch ecp --logs >/dev/null 2>&1
 assert_eq "(setup) the audit log kept the text, the Aadhaar report found the number in the table and in the logs" \
   "$(forensic_all | grep -c "$CE" | awk '{print ($1 >= 1)}')|$(pg pg-ecp "SELECT count(*) FROM bb.aadhaar_places WHERE row_key = 'id=1' AND last4 = '0870'")|$($S pii aadhaar places --logs --branch ecp --json | hjson "print(len([p for p in d if p['last4'] == '0870']) >= 2)")" \
