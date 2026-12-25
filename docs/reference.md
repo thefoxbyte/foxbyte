@@ -1122,6 +1122,16 @@ fox import --from postgres://… --continuous --as live          # logical repli
 fox import-cutover live                                         # finish the cutover
 ```
 
+**The cutover** (`fox import-cutover`, or the console's Import page) refuses while
+a table is still in its initial copy, then waits (up to `FOX_CUTOVER_WAIT`,
+default 2m) for every change the source had written when it began, and refuses
+if they have not arrived: stop the writes to the source first. It then stops the
+replication and moves each sequence (serial and identity columns) past both the
+source's value and the highest key copied, since logical replication copies rows
+and not sequences. `--force` (API `?force=1`) cuts over without waiting, for a
+source that is gone. Run on a branch cut over by an earlier version, it repairs
+the sequences.
+
 **ETL pipelines** (Enterprise) build on the same sources: a spec of models and
 tests, landed on a branch. A table marked incremental is read from a watermark
 and merged by key, each run snapshotted first; one marked cdc is read from a

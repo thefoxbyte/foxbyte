@@ -275,17 +275,37 @@ func ImportCutover(target string) error { return ImportCutoverTo(stdoutProgress(
 
 // ImportCutoverTo is ImportCutover with an explicit progress sink (the API passes
 // one that discards output).
-func ImportCutoverTo(p *Progress, target string) error {
+func ImportCutoverTo(p *Progress, target string) error { return ImportCutoverForce(p, target, false) }
+
+// ImportCutoverForce is ImportCutoverTo, with force cutting over even when the
+// copy has not caught up or the source cannot be reached (F33): what had not
+// arrived is lost, and the sequences are still moved past the copied rows.
+func ImportCutoverForce(p *Progress, target string, force bool) error {
 	// Guard the wrong-instance / never-replicated case before finalizing: an
 	// instance with no tables means continuous replication landed nothing.
 	if TableCount(target) == 0 {
 		return fmt.Errorf("instance %q has no tables — continuous replication never landed anything (the source was empty or the wrong database was named); nothing to finalize", target)
+	}
+	// Everything first: every table past its copy, every change made before now.
+	srcSeqs := ""
+	if r, err := ReplicationStatus(target); err == nil && r.Replicating {
+		if srcSeqs, err = catchUp(p, target, r, force); err != nil {
+			return err
+		}
 	}
 	p.Logf("Finalizing %q — stopping replication, keeping data…\n", target)
 	if err := run("docker", "exec", container(target), "psql", "-U", pgUser, "-d", pgDatabase,
 		"-c", "DROP SUBSCRIPTION IF EXISTS bb_sub;"); err != nil {
 		return err
 	}
+	// Replication copies rows, not sequences: without this the first insert
+	// into a serial or identity column fails with a duplicate key. Run on a
+	// branch cut over before this fix too, it repairs one.
+	n, err := moveSequences(target, srcSeqs)
+	if err != nil {
+		return fmt.Errorf("%q is standalone, but its sequences could not be moved past the copied rows (%v): run `%s import-cutover %s` again", target, err, cliName(), target)
+	}
+	p.Logf("✓ %d sequences moved past the copied rows.\n", n)
 	p.Logf("✓ %q is now a standalone instance (%d tables).\n", target, TableCount(target))
 	return nil
 }

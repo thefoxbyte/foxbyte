@@ -634,10 +634,12 @@ func registerAPI(mux *http.ServeMux) {
 			writeErr(w, 404, err)
 			return
 		}
-		tables, err := branch.CutoverReplication(name)
+		// ?force=1 cuts over even before the copy has caught up (F33).
+		force := r.URL.Query().Get("force") == "1" || r.URL.Query().Get("force") == "true"
+		tables, err := branch.CutoverReplicationForce(name, force)
 		if err != nil {
 			code := 500
-			if errors.Is(err, branch.ErrNotReplicating) {
+			if errors.Is(err, branch.ErrNotReplicating) || errors.Is(err, branch.ErrCutoverNotReady) {
 				code = 409
 			}
 			writeErr(w, code, err)

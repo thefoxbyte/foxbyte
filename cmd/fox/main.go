@@ -680,11 +680,13 @@ func main() {
 	case "import":
 		importCmd(os.Args[2:])
 	case "import-cutover":
-		if len(os.Args) < 3 {
-			fmt.Println("usage: fox import-cutover <instance>")
+		if len(os.Args) < 3 || strings.HasPrefix(os.Args[2], "-") {
+			fmt.Println("usage: fox import-cutover <instance> [--force]")
+			fmt.Println("  waits for every table's copy and the source's last changes, then stops replication")
+			fmt.Println("  and moves the sequences past the copied rows; --force cuts over without waiting")
 			os.Exit(2)
 		}
-		must(branch.ImportCutover(os.Args[2]))
+		must(branch.ImportCutoverForce(&branch.Progress{Log: os.Stdout}, os.Args[2], hasFlag(os.Args[3:], "--force")))
 	case "pipeline":
 		requireFeature(edition.Pipelines)
 		pipelineCmd(os.Args[2:])
