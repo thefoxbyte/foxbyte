@@ -571,14 +571,14 @@ pg pg-itrep2 "ALTER SUBSCRIPTION bb_sub ENABLE" >/dev/null
 assert_eq "once it catches up, the cutover goes through (API), with the last change in" \
   "$(curl -sk -H "$AUTH" -X POST https://localhost:8080/api/branches/itrep2/replication/cutover | python3 -c 'import sys,json; print(json.load(sys.stdin).get("status"))')|$(pg pg-itrep2 'SELECT count(*) FROM seqt')" "standalone|8"
 assert_eq "the first insert into the serial table takes the next id, not a copied one" \
-  "$(pg pg-itrep2 "INSERT INTO seqt(v) VALUES ('new') RETURNING id")" "9"
-assert_eq "…and the identity column too" "$(pg pg-itrep2 "INSERT INTO idt(v) VALUES ('new') RETURNING id")" "5"
+  "$(pg pg-itrep2 "WITH i AS (INSERT INTO seqt(v) VALUES ('new') RETURNING id) SELECT id FROM i")" "9"
+assert_eq "…and the identity column too" "$(pg pg-itrep2 "WITH i AS (INSERT INTO idt(v) VALUES ('new') RETURNING id) SELECT id FROM i")" "5"
 # A branch cut over by an earlier version kept its stale sequences: the CLI's
 # cutover, run again on it, repairs them.
 pg pg-itrep2 "SELECT setval('seqt_id_seq', 1, false)" >/dev/null
 OUT="$($S import-cutover itrep2 2>&1)"
 assert_eq "cutting over again repairs a branch whose sequences were left behind" \
-  "$(grep -c '1 sequences moved past the copied rows' <<<"$OUT")|$(pg pg-itrep2 "INSERT INTO seqt(v) VALUES ('again') RETURNING id")" "1|10"
+  "$(grep -c '1 sequences moved past the copied rows' <<<"$OUT")|$(pg pg-itrep2 "WITH i AS (INSERT INTO seqt(v) VALUES ('again') RETURNING id) SELECT id FROM i")" "1|10"
 $S branch delete itrep2 >/dev/null 2>&1; sudo docker rm -fv itsrc2 >/dev/null 2>&1; rm -f /tmp/itrep2.log
 
 echo "### 6. HA: replication + failover + failback"
