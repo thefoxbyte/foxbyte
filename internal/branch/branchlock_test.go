@@ -26,9 +26,11 @@ func shortLockWait(t *testing.T, d time.Duration) {
 // stubTeardown stands in for docker and the storage driver in Delete.
 func stubTeardown(t *testing.T, fn func(string) error) {
 	t.Helper()
-	old := teardownBranch
+	old, oldDeps := teardownBranch, branchDependents
 	teardownBranch = fn
-	t.Cleanup(func() { teardownBranch = old })
+	// No branch made from it, unless a test says otherwise (F31).
+	branchDependents = func(string) ([]string, error) { return nil, nil }
+	t.Cleanup(func() { teardownBranch, branchDependents = old, oldDeps })
 }
 
 // Two wakes that reach the lock at once — as two processes would, with no

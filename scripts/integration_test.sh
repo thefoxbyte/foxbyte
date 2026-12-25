@@ -400,6 +400,38 @@ assert_eq "REST: create from a branch (201, names the parent)" \
   "$(curl -sk -H "$AUTH" -H 'Content-Type: application/json' -X POST -d '{"name":"itfrom","from":"itb"}' https://localhost:8080/api/branches | jget from)|$(pg pg-itfrom 'SELECT count(*) FROM iso')" "itb|1"
 $S branch delete itfrom >/dev/null 2>&1
 
+echo "### 2b. a branch that others were made from is not deleted or reset (F31)"
+# On ZFS a branch made --from another is a clone of its snapshot, and removing
+# the parent's dataset took every such clone with it: a child suspended by the
+# idle timer lost its data while the delete said nothing was wrong (reproduced
+# 20 Dec on main 675e5de). Now both refuse, name the children, and remove nothing.
+for b in f31g f31k f31p; do $S branch delete "$b" >/dev/null 2>&1; done
+$S branch create f31p >/dev/null 2>&1
+pg pg-f31p "CREATE TABLE f31t(v text); INSERT INTO f31t VALUES ('parent');" >/dev/null
+$S branch create f31k --from f31p >/dev/null 2>&1
+pg pg-f31k "INSERT INTO f31t VALUES ('child');" >/dev/null
+$S branch suspend f31k >/dev/null 2>&1
+assert_eq "(setup) the child is suspended, as the idle timer leaves it" "$(sudo docker inspect -f '{{.State.Status}}' pg-f31k 2>/dev/null)" "exited"
+OUT="$($S branch delete f31p 2>&1)"; rc=$?
+assert_eq "deleting the parent is refused and names the child" \
+  "$([ $rc -ne 0 ] && echo refused)|$(grep -c 'has a branch made from it (f31k)' <<<"$OUT")|$(grep -c 'branch delete f31k' <<<"$OUT")" "refused|1|1"
+assert_eq "…and nothing went: the parent's container, its data, the child's dataset" \
+  "$(sudo docker inspect -f '{{.State.Status}}' pg-f31p 2>/dev/null)|$(pg pg-f31p "SELECT string_agg(v, ',') FROM f31t")|$(sudo zfs list -H -o name "$DB_POOL/branches/f31k" >/dev/null 2>&1 && echo kept)" \
+  "running|parent|kept"
+assert_eq "…and the suspended child wakes with its own data" "$(pg pg-f31k "SELECT string_agg(v, ',' ORDER BY v) FROM f31t")" "child,parent"
+OUT="$($S branch reset f31p 2>&1)"; rc=$?
+assert_eq "resetting the parent is refused too, and its data stays" \
+  "$([ $rc -ne 0 ] && echo refused)|$(grep -c 'made from it (f31k)' <<<"$OUT")|$(pg pg-f31p 'SELECT count(*) FROM f31t')" "refused|1|1"
+assert_eq "REST: deleting the parent is 409, naming the child" \
+  "$(curl -sk -o /tmp/f31.json -w '%{http_code}' -H "$AUTH" -X DELETE https://localhost:8080/api/branches/f31p)|$(grep -c 'f31k' /tmp/f31.json)" "409|1"
+# A grandchild holds its own parent, not the grandparent's other children.
+$S branch create f31g --from f31k >/dev/null 2>&1
+assert_eq "a child with a branch of its own is refused in its turn" "$($S branch delete f31k 2>&1 | grep -c 'made from it (f31g)')" "1"
+$S branch delete f31g >/dev/null 2>&1
+assert_eq "once the children are gone, the delete goes ahead, child then parent" \
+  "$($S branch delete f31k >/dev/null 2>&1 && echo ok)|$($S branch delete f31p >/dev/null 2>&1 && echo ok)|$(sudo docker ps -a --format '{{.Names}}' | grep -c -E '^pg-f31[pkg]$')" "ok|ok|0"
+rm -f /tmp/f31.json
+
 echo "### 3. time-travel / PITR"
 # The guardrail blocks DROP TABLE without the override, which silently kept the
 # previous run's rows (failback now keeps writes made during a failover).
