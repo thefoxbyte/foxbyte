@@ -1170,9 +1170,16 @@ func refuseIfParent(name string) error {
 	if len(kids) > 1 {
 		what, them = strconv.Itoa(len(kids))+" branches", "them"
 	}
-	return fmt.Errorf("%w: %q has %s made from it (%s), which would be destroyed with it. Delete %s first (%s branch delete %s), then try again",
-		ErrHasChildren, name, what, strings.Join(kids, ", "), them, cliName(), kids[0])
+	return hasChildrenError(fmt.Sprintf("%q has %s made from it (%s), which would be destroyed with it, so it was left as it is. Delete %s first (%s branch delete %s), then try again",
+		name, what, strings.Join(kids, ", "), them, cliName(), kids[0]))
 }
+
+// hasChildrenError reads as its sentence alone and is ErrHasChildren to
+// errors.Is, which is what the APIs answer 409 by.
+type hasChildrenError string
+
+func (e hasChildrenError) Error() string        { return string(e) }
+func (e hasChildrenError) Is(target error) bool { return target == ErrHasChildren }
 
 // teardownBranch removes a branch's container and its data, a variable so a
 // test can stand in for docker and the storage driver.
