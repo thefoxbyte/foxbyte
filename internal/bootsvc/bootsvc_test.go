@@ -5,6 +5,7 @@ package bootsvc
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -155,7 +156,9 @@ func TestTheEnvironmentKeepsFoxSettingsAndPathOnly(t *testing.T) {
 			t.Errorf("boot.env has %s:\n%s", not, got)
 		}
 	}
-	if fi, _ := os.Stat(envPath()); fi.Mode().Perm() != 0o600 {
+	// Windows has no Unix modes (Go reports 0666 for any writable file); there
+	// the unit and this file are only ever written inside the WSL distro.
+	if fi, _ := os.Stat(envPath()); runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
 		t.Errorf("boot.env mode %v, want 0600", fi.Mode().Perm())
 	}
 }
