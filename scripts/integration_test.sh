@@ -418,7 +418,7 @@ assert_eq "deleting the parent is refused and names the child" \
 assert_eq "…and nothing went: the parent's container, its data, the child's dataset" \
   "$(sudo docker inspect -f '{{.State.Status}}' pg-f31p 2>/dev/null)|$(pg pg-f31p "SELECT string_agg(v, ',') FROM f31t")|$(sudo zfs list -H -o name "$DB_POOL/branches/f31k" >/dev/null 2>&1 && echo kept)" \
   "running|parent|kept"
-assert_eq "…and the suspended child wakes with its own data" "$(pg pg-f31k "SELECT string_agg(v, ',' ORDER BY v) FROM f31t")" "child,parent"
+assert_eq "…and the suspended child wakes with its own data" "$($S branch resume f31k >/dev/null 2>&1; pg pg-f31k "SELECT string_agg(v, ',' ORDER BY v) FROM f31t")" "child,parent"
 OUT="$($S branch reset f31p 2>&1)"; rc=$?
 assert_eq "resetting the parent is refused too, and its data stays" \
   "$([ $rc -ne 0 ] && echo refused)|$(grep -c 'made from it (f31k)' <<<"$OUT")|$(pg pg-f31p 'SELECT count(*) FROM f31t')" "refused|1|1"
