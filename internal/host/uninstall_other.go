@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/thefoxbyte/foxbyte/internal/atrest"
+	"github.com/thefoxbyte/foxbyte/internal/bootsvc"
 	"github.com/thefoxbyte/foxbyte/internal/branch"
 	"github.com/thefoxbyte/foxbyte/internal/brand"
 )
@@ -31,6 +32,8 @@ func uninstallSteps(o UninstallOptions) []removal {
 	}
 	out := []removal{
 		stopStep(stopStack),
+		// The unit that started the stack at boot (F32).
+		sh("the boot service ("+bootsvc.Unit+")", `test -f '`+bootsvc.UnitPath()+`'`, bootsvc.RemoveScript(), false),
 		sh("the engine's containers and network",
 			`[ -n "$(sudo docker ps -aq --filter label=`+branch.ManagedLabel+`)$(sudo docker ps -a --format '{{.Names}}' | grep -e '^`+branch.ContainerPrefix+`' -e '^`+branch.ObjStore+`$')" ] || `+
 				`sudo docker network inspect `+branch.Network+` >/dev/null 2>&1`,

@@ -7538,6 +7538,42 @@ assert_eq "the standby and a restore are copies of main, with no record of their
 assert_eq "main's record holds (§8's emptying was accepted)" \
   "$($S blackbox verify main 2>&1 | grep -c 'ledger intact.*outside the database (unsigned)')" "1"
 
+echo "### 11zz. after a reboot the stack comes back: the boot service (F32)"
+# Docker restarts the containers on boot; nothing restarted the gateway, the
+# console and the agent API until `fox start` installed a systemd unit that runs
+# it (reproduced 20 Dec: after a reboot of fox-test, 000 and closed). The suites
+# keep it off (lib/test_guard.sh); this section turns it on.
+BUNIT=/etc/systemd/system/dbpool-stack.service; BENV="$HOME/$BRAND_STATE_DIR/boot.env"
+port_up() { for _ in $(seq 1 30); do (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null && { echo up; return; }; sleep 1; done; echo down; }
+if [ ! -d /run/systemd/system ]; then
+  echo "  NOTE: this machine does not run systemd: the boot service is not tested here"
+else
+OUT="$(FOX_BOOT_SERVICE=on $S start 2>&1)"
+assert_eq "fox start installs the boot service, turns it on and says so" \
+  "$(grep -c 'boot service dbpool-stack.service on' <<<"$OUT")|$(systemctl is-enabled dbpool-stack.service 2>/dev/null)" "1|enabled"
+assert_eq "…which runs this binary's start, as this account, with its settings in a 0600 file" \
+  "$(grep -cx "ExecStart=$S start" "$BUNIT")|$(grep -cx "User=$(id -un)" "$BUNIT")|$(stat -c %a "$BENV" 2>/dev/null)|$(grep -c '^PATH=' "$BENV" 2>/dev/null)" "1|1|600|1"
+assert_eq "fox check says the stack comes back after a reboot" "$($S check 2>&1 | grep -c 'boot service.*on: the stack comes back')" "1"
+# A reboot, as far as the servers go: their processes are gone and the
+# containers are not (Docker brings those back). Then systemd runs the unit,
+# as it does at boot.
+for svc in controlplane gateway api; do p="$(cat "$HOME/$BRAND_STATE_DIR/$svc.pid" 2>/dev/null)"; [ -n "$p" ] && kill "$p" 2>/dev/null; done
+sleep 2
+assert_eq "(setup) the servers are down, as after a reboot" \
+  "$(curl -sk -m 5 -o /dev/null -w '%{http_code}' https://localhost:8080/api/status)" "000"
+sudo systemctl stop dbpool-stack.service >/dev/null 2>&1; sudo systemctl start dbpool-stack.service
+assert_eq "the boot service brings the console, the gateway and the agent API back" \
+  "$(port_up 8080)|$(port_up 6432)|$(port_up 8088)|$(systemctl is-active dbpool-stack.service)" "up|up|up|active"
+assert_eq "…and they answer: SQL through the gateway on main" \
+  "$(for _ in $(seq 1 20); do r="$(gwr "$KEY" main 'SELECT 1')"; [ "$r" = 1 ] && break; sleep 1; done; echo "$r")" "1"
+OUT="$($S stop 2>&1)"
+assert_eq "fox stop turns it off, so a stopped stack stays stopped after a reboot" \
+  "$(grep -c 'boot service off' <<<"$OUT")|$(systemctl is-enabled dbpool-stack.service 2>/dev/null)" "1|disabled"
+$S start >/dev/null 2>&1
+assert_eq "…and a start with it switched off leaves it off (the suites' own starts)" \
+  "$(systemctl is-enabled dbpool-stack.service 2>/dev/null)|$($S check 2>&1 | grep -c 'boot service.*off: after a reboot')" "disabled|1"
+fi
+
 echo "### 12. fox uninstall (B1)"
 # Removal used to be a list of commands to run by hand. This runs last: it takes
 # the stack apart, so nothing after it has a stack to use.
@@ -7545,6 +7581,8 @@ echo "### 12. fox uninstall (B1)"
 # WAL in an encrypted dataset rather than the object store's volume.
 ENC_AT_REST="$(sudo test -f /etc/dbengine/encryption.json && echo yes || echo no)"
 $S uninstall --keep-data --yes >/tmp/uninstall-keep.log 2>&1
+[ -d /run/systemd/system ] && assert_eq "uninstall --keep-data removes the boot service (F32)" \
+  "$(test -e /etc/systemd/system/dbpool-stack.service && echo there || echo gone)|$(test -e "$HOME/$BRAND_STATE_DIR/boot.env" && echo there || echo gone)" "gone|gone"
 assert_eq "uninstall --keep-data removes the containers" \
   "$(sudo docker ps -aq --filter "label=$DB_MANAGED_LABEL" | wc -l | tr -d ' ')" "0"
 assert_eq "…and keeps the storage pool" "$(sudo zpool list -H -o name "$DB_POOL" 2>/dev/null)" "$DB_POOL"
