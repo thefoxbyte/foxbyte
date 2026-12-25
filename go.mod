@@ -11,9 +11,9 @@ require (
 	github.com/go-webauthn/webauthn v0.18.2
 	github.com/jackc/pglogrepl v0.0.0-20261003132456-662581bb6bb6
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/klauspost/compress v1.20.5
+	github.com/klauspost/compress v1.21.0
 	github.com/miekg/pkcs11 v1.1.2
-	golang.org/x/crypto v0.61.0
+	golang.org/x/crypto v0.62.0
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sys v0.51.0
 	modernc.org/sqlite v1.64.0
