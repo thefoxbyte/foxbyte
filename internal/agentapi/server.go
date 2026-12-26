@@ -117,6 +117,10 @@ func Serve(addr string) error {
 			return
 		}
 		if err := branch.DeleteAgentBranch(id); err != nil {
+			if errors.Is(err, branch.ErrHasChildren) { // refused, nothing removed (F31)
+				writeErr(w, http.StatusConflict, err)
+				return
+			}
 			writeErr(w, http.StatusInternalServerError, err)
 			return
 		}

@@ -1114,6 +1114,11 @@ func deleteBranch(name string, keepKeys bool) error {
 // queued behind it looks again once it has the lock, finds no data, and says
 // the branch does not exist rather than starting it again.
 func deleteLocked(name string, keepKeys bool) error {
+	// First of all, before a key is revoked or a role forgotten: a branch with
+	// branches made from it cannot go without taking them along (F31).
+	if err := refuseIfParent(name); err != nil {
+		return err
+	}
 	defer noteStateChange() // after the dataset goes, which the console lists
 	// Before anything is removed, so a delete that fails part way still leaves
 	// no key behind.
@@ -1133,6 +1138,48 @@ func deleteLocked(name string, keepKeys bool) error {
 	_ = unmarkReapplying(name)
 	return nil
 }
+
+// ErrHasChildren is a delete or reset refused because other branches were made
+// from the branch. On ZFS a branch made from another is a clone of a snapshot
+// of it, and removing the parent's dataset removes every such clone with it:
+// before F31 that was done without a word, and a child suspended at the time
+// lost its data while the delete reported success.
+var ErrHasChildren = errors.New("other branches were made from this branch")
+
+// branchDependents names the branches made from name that its removal would
+// take with it; a variable so a test can stand in for the storage driver.
+var branchDependents = func(name string) ([]string, error) {
+	if d, ok := activeStorage().(interface {
+		dependents(string) ([]string, error)
+	}); ok {
+		return d.dependents(name)
+	}
+	return nil, nil // btrfs snapshots are independent copies: nothing goes with a parent
+}
+
+// refuseIfParent is the refusal: it names the children and what to do.
+func refuseIfParent(name string) error {
+	kids, err := branchDependents(name)
+	if err != nil {
+		return fmt.Errorf("could not check which branches were made from %q, so it was left as it is: %w", name, err)
+	}
+	if len(kids) == 0 {
+		return nil
+	}
+	what, them := "a branch", "it"
+	if len(kids) > 1 {
+		what, them = strconv.Itoa(len(kids))+" branches", "them"
+	}
+	return hasChildrenError(fmt.Sprintf("%q has %s made from it (%s), which would be destroyed with it, so it was left as it is. Delete %s first (%s branch delete %s), then try again",
+		name, what, strings.Join(kids, ", "), them, cliName(), kids[0]))
+}
+
+// hasChildrenError reads as its sentence alone and is ErrHasChildren to
+// errors.Is, which is what the APIs answer 409 by.
+type hasChildrenError string
+
+func (e hasChildrenError) Error() string        { return string(e) }
+func (e hasChildrenError) Is(target error) bool { return target == ErrHasChildren }
 
 // teardownBranch removes a branch's container and its data, a variable so a
 // test can stand in for docker and the storage driver.

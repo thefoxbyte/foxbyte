@@ -103,6 +103,13 @@ for b in "$BRANCH" "$TARGET_BRANCH" "$VMIG_BRANCH"; do
 	"$S" branch create "$b" >/dev/null 2>&1
 	"$S" branch owner "$b" "$EMAIL" >/dev/null 2>&1
 done
+# F31: a parent and a branch made from it, for the delete the dashboard must
+# refuse. Made here, not by the test: a container starting mid-test makes
+# Chromium abort what is in flight. The child first, so a parent left by an
+# earlier run can go.
+"$S" branch delete e2euikid >/dev/null 2>&1; "$S" branch delete e2euipar >/dev/null 2>&1
+"$S" branch create e2euipar >/dev/null 2>&1 && "$S" branch owner e2euipar "$EMAIL" >/dev/null 2>&1
+"$S" branch create e2euikid --from e2euipar >/dev/null 2>&1
 # main is left alone by these tests, deliberately: a change applied to main would
 # be inherited by every branch made afterwards, and the next run's `CREATE TABLE`
 # would fail as a duplicate. The promotion test's target is $TARGET_BRANCH, above.
@@ -326,7 +333,7 @@ kc_down
 "$S" mask account e2e-masked@foxbyte.dev --off --yes >/dev/null 2>&1
 "$S" user delete e2e-masked@foxbyte.dev >/dev/null 2>&1
 "$S" mask key drop e2e_tenant --yes >/dev/null 2>&1
-for b in "$BRANCH" "$NEW_BRANCH" e2eui3 e2emb e2emask "$VMIG_BRANCH"; do "$S" branch delete "$b" >/dev/null 2>&1; done
+for b in "$BRANCH" "$NEW_BRANCH" e2eui3 e2emb e2emask "$VMIG_BRANCH" e2euikid e2euipar; do "$S" branch delete "$b" >/dev/null 2>&1; done
 sudo docker rm -fv "$PL_SRC" >/dev/null 2>&1
 cd "$ROOT" || exit 1
 # A failure leaves the screenshots and traces where CI can collect them.
