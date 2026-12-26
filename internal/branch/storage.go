@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -244,6 +245,37 @@ func (zfsStorage) clone(src, dst string) error {
 	}
 	// A clone shares the parent's blocks, so cap only after it exists.
 	return setBranchRefquota(dataset(dst))
+}
+
+// dependents names the branches cloned from one of branch's snapshots: what
+// the `zfs destroy -R` below would destroy with it, data and all (F31). Every
+// clone FoxByte makes lands under datasetBase (clone above), so that is where
+// it looks.
+func (zfsStorage) dependents(branch string) ([]string, error) {
+	if !datasetExists(datasetBase) {
+		return nil, nil
+	}
+	out, err := capture("zfs", "list", "-H", "-o", "name,origin", "-t", "filesystem,volume", "-r", datasetBase)
+	if err != nil {
+		return nil, err
+	}
+	return clonesOf(out, branch), nil
+}
+
+// clonesOf reads `zfs list -H -o name,origin` output for the branches whose
+// origin is a snapshot of branch, sorted.
+func clonesOf(list, branch string) []string {
+	prefix := dataset(branch) + "@"
+	var kids []string
+	for _, line := range strings.Split(list, "\n") {
+		name, origin, ok := strings.Cut(strings.TrimSpace(line), "\t")
+		if !ok || !strings.HasPrefix(origin, prefix) || !strings.HasPrefix(name, datasetBase+"/") {
+			continue
+		}
+		kids = append(kids, strings.TrimPrefix(name, datasetBase+"/"))
+	}
+	sort.Strings(kids)
+	return kids
 }
 
 func (zfsStorage) destroy(branch string) error {

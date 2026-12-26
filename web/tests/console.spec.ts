@@ -70,6 +70,20 @@ test('a branch made in the dashboard appears in the list', async ({ page }) => {
   await expect(page.getByRole('cell', { name: newBranch, exact: true })).toBeVisible({ timeout: 60_000 })
 })
 
+// F31: deleting a branch that others were made from would destroy them too, so
+// the dashboard's Delete is refused with their names, and nothing goes. The
+// harness (scripts/integration_ui.sh) makes e2euipar and e2euikid from it.
+test('deleting a branch that another was made from is refused, and both stay', async ({ page }) => {
+  await signIn(page)
+  const row = page.getByRole('row').filter({ has: page.getByRole('cell', { name: 'e2euipar', exact: true }) })
+  await expect(row).toBeVisible({ timeout: 30_000 })
+  await row.getByRole('button', { name: 'Delete' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click()
+  await expect(page.locator('.err')).toContainText('has a branch made from it (e2euikid)', { timeout: 30_000 })
+  await expect(page.getByRole('cell', { name: 'e2euipar', exact: true })).toBeVisible()
+  await expect(page.getByRole('cell', { name: 'e2euikid', exact: true })).toBeVisible()
+})
+
 test('the console runs SQL on that branch, and the Blackbox shows the change', async ({ page }) => {
   await signIn(page)
   await page.goto('/console', { waitUntil: 'domcontentloaded' })

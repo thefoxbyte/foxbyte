@@ -256,7 +256,7 @@ Branching:
   branch create <name> --masked [--from <branch>]
                        A branch whose marked columns hold their masks, closed until masked and verified (Enterprise)
   branch list           List branches and their containers
-  branch delete <name>  Stop and destroy a branch
+  branch delete <name>  Stop and destroy a branch (refused while branches were made from it)
   branch owner <name> [email]  Show who owns a branch, or give it to an account
   branch reset <name>   Re-clone from parent, discarding everything done on it
   branch suspend <name> Stop a branch (data preserved); resumes on next connect
