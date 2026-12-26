@@ -433,6 +433,11 @@ func registerAPI(mux *http.ServeMux) {
 		// The console's pooled sessions first: they would hold the branch open.
 		closeConsolePools(r.PathValue("name"))
 		if err := branch.Delete(r.PathValue("name")); err != nil {
+			// Branches made from it: refused, nothing removed (F31).
+			if errors.Is(err, branch.ErrHasChildren) {
+				writeErr(w, http.StatusConflict, err)
+				return
+			}
 			writeErr(w, 500, err)
 			return
 		}
