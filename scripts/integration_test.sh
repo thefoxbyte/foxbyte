@@ -577,6 +577,42 @@ assert_eq "cutover of a branch that never replicated is refused (409)" \
   "$(curl -sk -o /dev/null -w '%{http_code}' -H "$AUTH" -X POST https://localhost:8080/api/branches/itb/replication/cutover)" "409"
 $S branch delete itrep >/dev/null 2>&1; sudo docker rm -fv itsrc >/dev/null 2>&1
 
+echo "### 5c. a cutover waits for the source and moves the sequences (F33)"
+# Logical replication copies rows, not sequences, and the cutover used to only
+# drop the subscription: the first insert into a serial column then failed with
+# a duplicate key (reproduced 20 Dec: 5 rows, cutover 0, then 23505). Nor did it
+# ask whether the source's last changes had arrived.
+sudo docker rm -fv itsrc2 >/dev/null 2>&1; $S branch delete itrep2 >/dev/null 2>&1
+sudo docker run -d $(fox_aa) --name itsrc2 --network "$DB_NETWORK" -e POSTGRES_PASSWORD=srcpw "$IMG" postgres -c wal_level=logical >/dev/null
+for i in $(seq 1 60); do sudo docker exec itsrc2 pg_isready -h 127.0.0.1 -U postgres -q && break; sleep 1; done
+sudo docker exec itsrc2 psql -U postgres -q -c "CREATE TABLE seqt(id serial PRIMARY KEY, v text); INSERT INTO seqt(v) SELECT 'r' || g FROM generate_series(1,5) g;
+  CREATE TABLE idt(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, v text); INSERT INTO idt(v) VALUES ('a'),('b'),('c');" >/dev/null
+$S import --from postgresql://postgres:srcpw@itsrc2:5432/postgres --as itrep2 --continuous >/tmp/itrep2.log 2>&1
+r2() { curl -sk -H "$AUTH" https://localhost:8080/api/branches/itrep2/replication | python3 -c 'import sys,json; d=json.load(sys.stdin); print(d["replicating"], d["tables_ready"], d["tables"])'; }
+for i in $(seq 1 60); do [ "$(r2)" = "True 2 2" ] && break; sleep 1; done
+assert_eq "(setup) a continuous import of a serial and an identity table has copied both" "$(r2)|$(pg pg-itrep2 'SELECT count(*) FROM seqt')" "True 2 2|5"
+sudo docker exec itsrc2 psql -U postgres -q -c "INSERT INTO seqt(v) VALUES ('r6'),('r7'); INSERT INTO idt(v) VALUES ('d')" >/dev/null
+for i in $(seq 1 30); do [ "$(pg pg-itrep2 'SELECT count(*) FROM seqt')" = 7 ] && break; sleep 1; done
+# The apply worker paused: what the source writes now cannot arrive.
+pg pg-itrep2 "ALTER SUBSCRIPTION bb_sub DISABLE" >/dev/null
+sudo docker exec itsrc2 psql -U postgres -q -c "INSERT INTO seqt(v) VALUES ('r8')" >/dev/null
+OUT="$(FOX_CUTOVER_WAIT=6s $S import-cutover itrep2 2>&1)"; rc=$?
+assert_eq "a cutover that has not received the source's last change is refused, and replication stays" \
+  "$([ $rc -ne 0 ] && echo refused)|$(grep -c 'has still not received everything the source had written' <<<"$OUT")|$(r2 | cut -d' ' -f1)" "refused|1|True"
+pg pg-itrep2 "ALTER SUBSCRIPTION bb_sub ENABLE" >/dev/null
+assert_eq "once it catches up, the cutover goes through (API), with the last change in" \
+  "$(curl -sk -H "$AUTH" -X POST https://localhost:8080/api/branches/itrep2/replication/cutover | python3 -c 'import sys,json; print(json.load(sys.stdin).get("status"))')|$(pg pg-itrep2 'SELECT count(*) FROM seqt')" "standalone|8"
+assert_eq "the first insert into the serial table takes the next id, not a copied one" \
+  "$(pg pg-itrep2 "WITH i AS (INSERT INTO seqt(v) VALUES ('new') RETURNING id) SELECT id FROM i")" "9"
+assert_eq "…and the identity column too" "$(pg pg-itrep2 "WITH i AS (INSERT INTO idt(v) VALUES ('new') RETURNING id) SELECT id FROM i")" "5"
+# A branch cut over by an earlier version kept its stale sequences: the CLI's
+# cutover, run again on it, repairs them.
+pg pg-itrep2 "SELECT setval('seqt_id_seq', 1, false)" >/dev/null
+OUT="$($S import-cutover itrep2 2>&1)"
+assert_eq "cutting over again repairs a branch whose sequences were left behind" \
+  "$(grep -c '1 sequences moved past the copied rows' <<<"$OUT")|$(pg pg-itrep2 "WITH i AS (INSERT INTO seqt(v) VALUES ('again') RETURNING id) SELECT id FROM i")" "1|10"
+$S branch delete itrep2 >/dev/null 2>&1; sudo docker rm -fv itsrc2 >/dev/null 2>&1; rm -f /tmp/itrep2.log
+
 echo "### 6. HA: replication + failover + failback"
 $S ha enable >/dev/null 2>&1; sleep 2
 assert_eq "standby is streaming" "$(pg pg-main "SELECT count(*) FROM pg_stat_replication WHERE state='streaming'")" "1"

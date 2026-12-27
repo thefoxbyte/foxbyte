@@ -93,7 +93,10 @@ func Replicating() ([]Replication, error) {
 // CutoverReplication finishes a continuous import from the API: unlike the CLI's
 // ImportCutover, it refuses a branch that isn't replicating, so a cutover
 // request can't silently succeed against the wrong branch.
-func CutoverReplication(name string) (int, error) {
+func CutoverReplication(name string) (int, error) { return CutoverReplicationForce(name, false) }
+
+// CutoverReplicationForce is CutoverReplication with ImportCutoverForce's force.
+func CutoverReplicationForce(name string, force bool) (int, error) {
 	r, err := ReplicationStatus(name)
 	if err != nil {
 		return 0, err
@@ -102,7 +105,7 @@ func CutoverReplication(name string) (int, error) {
 		return 0, fmt.Errorf("%w: branch %q has no replication to cut over", ErrNotReplicating, name)
 	}
 	defer noteStateChange() // the import page must stop listing it
-	if err := ImportCutoverTo(&Progress{}, name); err != nil {
+	if err := ImportCutoverForce(&Progress{}, name, force); err != nil {
 		return 0, err
 	}
 	return TableCount(name), nil

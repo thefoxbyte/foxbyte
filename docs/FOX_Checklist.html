@@ -526,8 +526,8 @@
       <li class="ok">Table from the header, exact column names</li><li class="lim">Typed columns (all text today)</li></ul></td><td class="tb">Manual</td></tr>
     <tr data-id="I8" data-st="done"><td class="c"><i class="ck done"></i></td><td class="id">I8</td><td><b>Continuous replication &amp; cutover</b><ul class="subs">
       <li class="ok">Initial copy + streaming (logical replication)</li><li class="ok">Cutover keeps data (CLI)</li>
-      <li class="ok">Status and cutover from REST and the Import page</li><li class="ok">A replicating branch is never auto-suspended</li>
-      <li class="ok">Automated test (VM §5b) and driven in the browser</li></ul></td><td class="tb">Unit; VM §5b</td></tr>
+      <li class="ok">Status and cutover from REST and the Import page</li><li class="ok">A replicating branch is never auto-suspended</li><li class="ok">Cutover waits for every table&rsquo;s copy and the source&rsquo;s last changes (409 if not), then moves the sequences past the copied rows; <code>--force</code>; repairs an earlier cutover (F33)</li>
+      <li class="ok">Automated test (VM §5b) and driven in the browser</li></ul></td><td class="tb">Unit; VM §5b, §5c</td></tr>
     <tr data-id="I9" data-st="man"><td class="c"><i class="ck man"></i></td><td class="id">I9</td><td><b>Guard handling during import</b><ul class="subs">
       <li class="ok">Guardrail paused, recording stays on</li><li class="ok">Re-armed even after a crash</li>
       <li class="ok">The target keeps the grants <code>db_client</code> needs: preparing it drops and recreates <code>public</code>, which had left imported data readable by the import's own superuser and by no gateway client at all</li><li class="ok">The guardrail's <code>dblink</code> survives the reset (and a pipeline's rename); older imported branches mend on their next start</li></ul></td><td class="tb">Manual; integration_test.sh &sect;5b, &sect;9, &sect;11i</td></tr>
