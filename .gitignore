@@ -75,3 +75,10 @@ auth.db
 release-signing.key
 license-signing.key
 /eval-licences/
+
+# The feature doc and checklist PDFs are rendered from their HTML sources by
+# `make feature-doc`, for reading locally. Every change to the HTML rewrote
+# both binaries, so any two open pull requests conflicted on them; the HTML
+# is what is kept.
+/docs/FOX_Feature_Implemented.pdf
+/docs/FOX_Checklist.pdf
