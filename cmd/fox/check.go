@@ -15,6 +15,7 @@ import (
 
 	"github.com/thefoxbyte/foxbyte/internal/access"
 	"github.com/thefoxbyte/foxbyte/internal/auth"
+	"github.com/thefoxbyte/foxbyte/internal/bootsvc"
 	"github.com/thefoxbyte/foxbyte/internal/branch"
 	"github.com/thefoxbyte/foxbyte/internal/brand"
 	"github.com/thefoxbyte/foxbyte/internal/daemon"
@@ -539,7 +540,22 @@ func checkServers() []checkLine {
 		}
 		out = append(out, fail(s.label, st, fmt.Sprintf("%s start   (then `%s logs %s`)", brand.CLI, brand.CLI, s.svc)))
 	}
-	return out
+	return append(out, checkBootService())
+}
+
+// checkBootService says whether the stack comes back after a reboot (F32).
+// Only Linux runs the stack itself; elsewhere the line is not shown.
+func checkBootService() checkLine {
+	switch st := bootsvc.State(); st {
+	case "on":
+		return ok("boot service", bootsvc.Unit+" on: the stack comes back after a reboot")
+	case "no systemd":
+		return warn("boot service", "this machine does not run systemd: nothing restarts the servers after a reboot",
+			fmt.Sprintf("%s start   after each reboot", brand.CLI))
+	default:
+		return warn("boot service", bootsvc.Unit+" "+st+": after a reboot the servers stay down",
+			fmt.Sprintf("%s start   (installs and turns it on)", brand.CLI))
+	}
 }
 
 // A server can be alive and still not listening where clients look, so the ports

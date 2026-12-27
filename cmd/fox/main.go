@@ -20,6 +20,7 @@ import (
 
 	"github.com/thefoxbyte/foxbyte/internal/agentapi"
 	"github.com/thefoxbyte/foxbyte/internal/auth"
+	"github.com/thefoxbyte/foxbyte/internal/bootsvc"
 	"github.com/thefoxbyte/foxbyte/internal/branch"
 	"github.com/thefoxbyte/foxbyte/internal/controlplane"
 	"github.com/thefoxbyte/foxbyte/internal/daemon"
@@ -495,6 +496,11 @@ func main() {
 		for name, args := range services {
 			must(daemon.Start(name, args))
 		}
+		// And again after a reboot (F32): a systemd unit that runs this start.
+		bootNote := ""
+		if exe, err := os.Executable(); err == nil {
+			bootNote = bootsvc.Enable(exe)
+		}
 		fmt.Println("\nFoxByte is up (background):")
 		if web.FS() != nil {
 			fmt.Println("  web UI       https://localhost:8080")
@@ -513,6 +519,9 @@ func main() {
 		fmt.Println("\nFor the connection string above, make an API key: the API keys page in the")
 		fmt.Println("web UI, or `fox apikey create <email> <name>`. It is shown once.")
 		fmt.Println("Stop everything with: fox stop")
+		if bootNote != "" {
+			fmt.Println("\n" + bootNote)
+		}
 		notice()
 	case "update":
 		updateCmd(os.Args[2:])
@@ -530,6 +539,10 @@ func main() {
 		}
 		must(branch.Down())
 		fmt.Println("stopped: control API, agent API, gateway, and all containers")
+		// Stopped stays stopped across a reboot (F32).
+		if n := bootsvc.Disable(); n != "" {
+			fmt.Println(n)
+		}
 	case "logs":
 		svc := "gateway"
 		if len(os.Args) > 2 {
