@@ -23,6 +23,11 @@ MSG
 	exit 2
 fi
 
+# A suite's starts install no boot service (F32). The test VM is shared and
+# kept, and a unit left enabled would start whatever build was last installed
+# at its next boot. integration_test.sh §11zz turns it on to test it.
+export FOX_BOOT_SERVICE=off
+
 # The suites count Blackbox entries and list tables, so sample data appearing on
 # its own would change what they see. They check the seed explicitly instead
 # (integration_test.sh §12), on a branch of their own.

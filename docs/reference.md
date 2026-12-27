@@ -515,6 +515,16 @@ fox logs gateway # tail a background server's log
 fox stop         # stop servers and containers (data preserved)
 ```
 
+**After a reboot.** On Linux with systemd (a server, the macOS VM, the Windows
+WSL distro), `fox start` installs and turns on one systemd unit,
+`dbpool-stack.service`, which runs `fox start` at boot as the account that ran
+it, with the `FOX_` settings it ran with (kept in `~/.fox/boot.env`, mode 0600).
+So the stack comes back on its own after the machine restarts. `fox stop` turns
+it off, so a stack you stopped stays stopped across a reboot; the next
+`fox start` turns it on again, and `fox uninstall` removes it. `fox check` says
+which. `FOX_BOOT_SERVICE=off` skips it for one start. Without systemd, run
+`fox start` after each reboot.
+
 **Branching**
 
 ```bash

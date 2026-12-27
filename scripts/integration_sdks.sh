@@ -349,8 +349,10 @@ assert_eq "the Blackbox records what the clients ran as made for alice" \
 assert_eq "…a refused token ran nothing" "$(RTQ "SELECT to_regclass('public.sdk_f1_no') IS NULL")" "t"
 assert_eq "…and a tracked row keeps whom it was changed for" \
   "$(RTQ "SELECT last_modified_for FROM public.sdk_f1_rows")" "asserted:sdkapp:alice"
+# -e: the slice is base64url, which starts with '-' one time in 64, and grep
+# then took it for an option and printed nothing (seen 25 Dec, "invalid option").
 assert_eq "…and no token is in the account's query history" \
-  "$("$S" history --user "$EMAIL" --limit 200 2>/dev/null | grep -c -F "$(cut -d. -f3 <<<"$TOK" | cut -c1-24)")" "0"
+  "$("$S" history --user "$EMAIL" --limit 200 2>/dev/null | grep -c -F -e "$(cut -d. -f3 <<<"$TOK" | cut -c1-24)")" "0"
 "$S" app remove sdkapp >/dev/null 2>&1
 RTSQL "SET bb.allow_destructive=on; DROP TABLE IF EXISTS public.sdk_f1_py, public.sdk_f1_ts, public.sdk_f1_rows, public.sdk_f1_no"
 rm -rf "$F1D"
