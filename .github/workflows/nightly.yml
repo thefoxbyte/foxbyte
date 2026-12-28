@@ -11,6 +11,9 @@
 # of its own, which is thrown away afterwards: that is what
 # FOX_TEST_ALLOW_REAL_INSTALL is for (scripts/lib/test_guard.sh).
 name: nightly
+# A run given one suite says so in its title, so a partial run is not read as a
+# full one in the list (the release gate checks the jobs' steps as well, F36).
+run-name: ${{ inputs.suite && format('nightly ({0} only)', inputs.suite) || 'nightly' }}
 
 on:
   schedule:

@@ -46,13 +46,15 @@ mkdir -p "$TMP/bin"
 cat > "$TMP/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 # Two calls now: the newest run, then that run's jobs. Routed on the path so the
-# jobs check can be given a full matrix or a partial one independently.
+# jobs check can be given a full matrix or a partial one independently. A jobs
+# fixture named "ERROR" makes the call fail, as the API can.
 #
 # --jq is applied with real jq rather than ignored, so the filter in the gate is
 # what gets exercised. Ignoring it made a full matrix look like a list of skipped
 # suites — the fixture came back whole and every name was "missing".
 fixture="$GATE_TEST_RUN_JSON"
 case "$*" in */jobs*) fixture="${GATE_TEST_JOBS_JSON:-/dev/null}" ;; esac
+[ "$fixture" = ERROR ] && { echo "HTTP 502: Bad Gateway" >&2; exit 1; }
 filter=""
 prev=""
 for arg in "$@"; do
@@ -74,20 +76,36 @@ echo one > a; git add a; git commit -qm one
 OLD_SHA="$(git rev-parse HEAD)"
 echo two > b; git add b; git commit -qm two
 NEW_SHA="$(git rev-parse HEAD)"
+# The gate reads the suite list from the tag's own nightly.yml.
+mkdir -p .github/workflows && cp "$ROOT/.github/workflows/nightly.yml" .github/workflows/
 
-# Every suite the nightly runs. A full run reports all of them; a run given a
-# `suite` input skips the rest, which is what the gate must now refuse.
-SUITES="integration ledger-v2 update pg-upgrade sdks ui"
+# Every suite the nightly runs, read from nightly.yml as the gate reads it, so a
+# suite added there is one this test expects too.
+SUITES="$(sed -n 's/^ *suite: \[\(.*\)\]$/\1/p' "$ROOT/.github/workflows/nightly.yml" | head -1 | tr -d ' ' | tr ',' ' ')"
+[ -n "$SUITES" ] || { echo "FAIL: no suite list in nightly.yml"; exit 1; }
 
-jobs_json() { # <ran suite, or "all"> -> the jobs API's answer for that run
-	local only="$1" name c first=1
+# The jobs API's answer for a run, shaped as GitHub gives it. A run given a
+# `suite` input skips *steps*: every job still concludes success, and only the
+# others' "Run the <suite> suite" step says skipped (run 51827737165, 25 Dec
+# 2026). The first version of this test skipped whole jobs instead, which never
+# happens, and so it passed a gate that took that real run for a full one (F36).
+#   jobs_json all              every suite ran
+#   jobs_json steps <suite>    one suite ran, the real shape
+#   jobs_json jobs <suite>     one suite ran, the others' jobs skipped
+#   jobs_json drop <suite>     every suite ran but <suite> has no job at all
+jobs_json() {
+	local mode="$1" only="${2:-}" name jc sc first=1
 	printf '{"jobs":['
 	for name in $SUITES; do
-		c=success
-		[ "$only" = all ] || [ "$only" = "$name" ] || c=skipped
+		jc=success sc=success
+		case "$mode" in
+			steps) [ "$name" = "$only" ] || sc=skipped ;;
+			jobs) [ "$name" = "$only" ] || { jc=skipped sc=skipped; } ;;
+			drop) [ "$name" = "$only" ] && continue ;;
+		esac
 		[ "$first" = 1 ] || printf ','
 		first=0
-		printf '{"name":"suite (%s)","conclusion":"%s"}' "$name" "$c"
+		printf '{"name":"suite (%s)","conclusion":"%s","steps":[{"name":"Set up job","conclusion":"success"},{"name":"Run the %s suite","conclusion":"%s"}]}' "$name" "$jc" "$name" "$sc"
 	done
 	printf ']}\n'
 }
@@ -107,7 +125,9 @@ nightly_json() { # <conclusion> <hours ago> <head_sha>
 }
 
 jobs_json all > "$TMP/jobs-all.json"
-jobs_json ui  > "$TMP/jobs-ui-only.json"
+jobs_json jobs ui > "$TMP/jobs-ui-only.json"
+jobs_json steps sdks > "$TMP/jobs-sdks-steps.json"
+jobs_json drop realtime > "$TMP/jobs-no-realtime.json"
 
 echo "### a green, recent nightly lets the release through"
 nightly_json success 2 "$NEW_SHA" > "$TMP/green.json"
@@ -160,6 +180,21 @@ echo "### a full nightly still passes that check"
 OUT="$(run_gate "$TMP/green.json" false "$TMP/jobs-all.json")"; RC=$?
 [ "$RC" = 0 ] && ok "a full nightly is accepted" || { bad "a full nightly was refused (exit $RC)"; echo "$OUT" | sed 's/^/      /'; }
 grep -q "every suite in that run reported" <<<"$OUT" && ok "…and says so" || bad "…without confirming it"
+
+echo "### a one-suite nightly as GitHub reports it: every job green, the other suites' steps skipped (F36)"
+OUT="$(run_gate "$TMP/green.json" false "$TMP/jobs-sdks-steps.json")"; RC=$?
+[ "$RC" != 0 ] && ok "a run whose only suite step that ran was sdks is refused" || bad "a one-suite run with every job green was accepted"
+grep -q "ran only part of the matrix" <<<"$OUT" && grep -q "integration" <<<"$OUT" && ! grep -q "skipped: .*sdks" <<<"$OUT" \
+	&& ok "…naming the suites it did not run, and not the one it did" || { bad "…without naming the right suites"; echo "$OUT" | sed 's/^/      /'; }
+
+echo "### a suite with no job in the run at all is not taken as run"
+OUT="$(run_gate "$TMP/green.json" false "$TMP/jobs-no-realtime.json")"; RC=$?
+[ "$RC" != 0 ] && grep -q "skipped: realtime" <<<"$OUT" && ok "a run missing the realtime job is refused, and says so" || { bad "a run missing a suite's job was accepted (exit $RC)"; echo "$OUT" | sed 's/^/      /'; }
+
+echo "### jobs that cannot be read are not evidence either"
+OUT="$(run_gate "$TMP/green.json" false ERROR)"; RC=$?
+[ "$RC" != 0 ] && grep -q "could not read that nightly's jobs" <<<"$OUT" && ok "an API error on the jobs refuses the release, and says why" || { bad "an unreadable jobs list let the release through (exit $RC)"; echo "$OUT" | sed 's/^/      /'; }
+! grep -q "every suite in that run reported" <<<"$OUT" && ok "…and it does not claim every suite reported" || bad "…while claiming every suite reported"
 
 echo "### the override covers a partial run too, since it covers a red one"
 OUT="$(run_gate "$TMP/green.json" true "$TMP/jobs-ui-only.json")"; RC=$?
