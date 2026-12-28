@@ -85,6 +85,13 @@ printf '%s\n' "$PASSWORD" | "$S" user create e2e-mfa@foxbyte.dev >/dev/null 2>&1
 "$S" user delete e2e-review@foxbyte.dev >/dev/null 2>&1
 printf '%s\n' "$PASSWORD" | "$S" user create e2e-review@foxbyte.dev >/dev/null 2>&1
 "$S" admin grant e2e-mfa@foxbyte.dev >/dev/null 2>&1
+# F35: a second admin for the promotion test in console.spec.ts. The console's
+# account may not approve its own request while another admin could, so this
+# one asks for the change the console's account then applies. Made afresh each
+# run; an admin grant left under a deleted account's email is not inherited.
+"$S" user delete e2e-approver@foxbyte.dev >/dev/null 2>&1
+printf '%s\n' "$PASSWORD" | "$S" user create e2e-approver@foxbyte.dev >/dev/null 2>&1
+"$S" admin grant e2e-approver@foxbyte.dev >/dev/null 2>&1
 "$S" user mfa reset e2e-mfa@foxbyte.dev --reason "a fresh run of the UI suite" >/dev/null 2>&1
 # Point 14.1: a Keycloak of the suite's own (scripts/lib/keycloak.sh), started
 # here before Chromium exists, as realtime is below: a container coming up

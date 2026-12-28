@@ -69,6 +69,23 @@ type ChangeRequest struct {
 	UID string `json:"-"`
 }
 
+// SelfApproved reports whether the account that made a request is the one
+// that approved it (F35). An approval is refused to the request's maker while
+// another account could give it, so this is true only where nobody else
+// managed the target then, and it is said wherever the request is shown.
+// Derived rather than stored: change_requests keeps its fixed columns for the
+// HA standby (requestMetaSchema). The local CLI is the host's operator, not an
+// account, and is never counted as one.
+func (c ChangeRequest) SelfApproved() bool {
+	if c.Status != RequestApproved && c.Status != RequestFailed {
+		return false
+	}
+	if c.CreatedBy == "" || c.CreatedBy == cliLabel || c.CreatedBy == deletedLabel {
+		return false
+	}
+	return c.DecidedBy == c.CreatedBy
+}
+
 // requestMetaSchema is what a request carries beside the columns it was first
 // made with. A table of its own rather than new columns on change_requests:
 // the HA standby is sent change_requests with a fixed set of columns
@@ -206,6 +223,9 @@ func (s *Store) openChangeRequestOnce(userID int64, n NewChangeRequest) (int64, 
 const CLIUser int64 = 0
 
 const cliLabel = "the local CLI"
+
+// deletedLabel is what a request shows for an account deleted since.
+const deletedLabel = "(deleted account)"
 
 const requestColumns = `r.id, r.source, r.target,
 	CASE WHEN r.created_by = 0 THEN '` + cliLabel + `' ELSE coalesce(u.email,'(deleted account)') END,

@@ -32,6 +32,9 @@ type requestView struct {
 	// Existing is set when asking found an open request for exactly the same
 	// changes and returned it rather than making a second one.
 	Existing bool `json:"existing,omitempty"`
+	// SelfApproved is set when the account that made the request approved it,
+	// which it may only where nobody else could (F35, mayApproveOwn).
+	SelfApproved bool `json:"self_approved,omitempty"`
 }
 
 func viewOf(c auth.ChangeRequest) requestView {
@@ -41,7 +44,64 @@ func viewOf(c auth.ChangeRequest) requestView {
 		omitted = []branch.OmittedEntry{}
 	}
 	c.Entries, c.Omitted = "", "" // they are below, decoded; sending both is noise
-	return requestView{ChangeRequest: c, Entries: entries, Omitted: omitted}
+	return requestView{ChangeRequest: c, Entries: entries, Omitted: omitted, SelfApproved: c.SelfApproved()}
+}
+
+// mainAdmins lists main's admins by role (an account's email). A seam for
+// tests, which have no running main.
+var mainAdmins = func() ([]string, error) { return branch.ListAdmins("main") }
+
+// otherApprovers counts the accounts other than u that may approve a request
+// into target: its owner, off main, and every admin, each only while it is an
+// account that can sign in. An error is returned only when nobody else was
+// found and the admins could not be read, so the count may be short.
+func otherApprovers(store *auth.Store, target string, u auth.User) (int, error) {
+	seen := map[string]bool{u.Email: true}
+	n := 0
+	if target != "" && target != "main" {
+		if owner, ok := store.BranchOwner(target); ok && owner != u.ID {
+			if e := store.EmailOf(owner); e != "" && !seen[e] {
+				seen[e] = true
+				n++
+			}
+		}
+	}
+	roles, err := mainAdmins()
+	for _, r := range roles {
+		if seen[r] {
+			continue
+		}
+		if v, ok := store.UserByEmail(r); ok && acl.Admin(v) {
+			seen[r] = true
+			n++
+		}
+	}
+	if n == 0 && err != nil {
+		return 0, err
+	}
+	return n, nil
+}
+
+// mayApproveOwn is F35's rule for an approval by the account that made the
+// request: refused while another account could approve it, so an approval is
+// a second person's check; allowed where nobody else manages the target (an
+// install with one admin), and then recorded as self-approved. It writes the
+// refusal and returns false, or returns the note the decision is logged with.
+// Rejecting one's own request is always allowed: it changes nothing.
+func mayApproveOwn(w http.ResponseWriter, r *http.Request, store *auth.Store, c auth.ChangeRequest, u auth.User) (string, bool) {
+	n, err := otherApprovers(store, c.Target, u)
+	if err != nil {
+		writeErr(w, 503, fmt.Errorf("request #%d is yours, and who else may approve it could not be read: %w", c.ID, err))
+		return "", false
+	}
+	if n > 0 {
+		secLog.Audit(auth.EvDenied, u.Email, fmt.Sprintf("request #%d on %s", c.ID, c.Target), remoteIP(r),
+			"approving one's own change request")
+		writeErr(w, 403, fmt.Errorf("request #%d is yours, so another account that manages %q must approve it "+
+			"(%d other account(s) can); you may still reject it", c.ID, c.Target, n))
+		return "", false
+	}
+	return fmt.Sprintf("; self-approved: no other account manages %s", c.Target), true
 }
 
 // Seams for tests: the paid half's build and apply, which need running
@@ -206,9 +266,16 @@ func decideRequest(w http.ResponseWriter, r *http.Request, store *auth.Store, de
 		writeErr(w, 500, err)
 		return
 	}
+	self := ""
+	if decision == auth.RequestApproved && u.Email != "" && u.Email == c.CreatedBy {
+		var ok bool
+		if self, ok = mayApproveOwn(w, r, store, c, u); !ok {
+			return
+		}
+	}
 	ip := remoteIP(r)
 	decided, err := store.BeginPrivileged(auth.EvChangeDecideStarted, auth.EvChangeDecided, auth.EvChangeDecideFailed,
-		u.Email, fmt.Sprintf("request #%d %s", c.ID, decision), ip, body.Note)
+		u.Email, fmt.Sprintf("request #%d %s%s", c.ID, decision, self), ip, body.Note)
 	if err != nil {
 		writeErr(w, 503, err)
 		return

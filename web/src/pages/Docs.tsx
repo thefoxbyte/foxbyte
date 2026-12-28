@@ -95,7 +95,7 @@ export default function Docs() {
           <tr><td><code>POST /api/branches/{'{name}'}/impact</code></td><td>What a change would affect, before running it</td></tr>
           <tr><td><code>POST /api/branches/{'{name}'}/request</code></td><td>Offer this branch's schema changes for review — {'{ "target": "main" }'} (409 conflict, 422 blocked by policy)</td></tr>
           <tr><td><code>GET /api/requests</code> · <code>GET /api/requests/{'{id}'}</code></td><td>Change requests, with the statements each holds</td></tr>
-          <tr><td><code>POST /api/requests/{'{id}'}/approve|reject</code></td><td>Apply them to the target in one transaction, or decline — needs the right to manage the target</td></tr>
+          <tr><td><code>POST /api/requests/{'{id}'}/approve|reject</code></td><td>Apply them to the target in one transaction, or decline — needs the right to manage the target; the account that asked may approve only where nobody else could, and the request is then marked self-approved</td></tr>
           <tr><td><code>GET /api/ledger/diff</code> · <code>GET /api/blackbox/diff</code></td><td>Schema changes distinguishing two branches (<code>?a=&amp;b=</code>)</td></tr>
           <tr><td><code>POST /api/import</code> · <code>POST /api/import/file</code></td><td>Migrate from a connection string ({'{ "source", "target", "continuous" }'}) or an upload</td></tr>
           <tr><td><code>GET /api/backups</code></td><td>Base backups in object storage, newest first — the oldest is the earliest point <code>fox restore --to</code> can reach</td></tr>

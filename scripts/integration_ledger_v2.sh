@@ -1182,6 +1182,11 @@ done
 assert_eq "approving applies them" \
   "$(python3 -c 'import sys,json;d=json.loads(sys.argv[1]);print(d["status"], d["applied"])' "$APPLIED" 2>/dev/null)" \
   "approved 2"
+# This suite's admin is main's only one, and asked for the request itself: with
+# nobody else to approve it, it may, and it is recorded as self-approved (F35).
+assert_eq "…the only admin approving their own request is recorded as self-approved" \
+  "$(python3 -c 'import sys,json;d=json.loads(sys.argv[1]);print(d.get("self_approved", False))' "$APPLIED" 2>/dev/null)|$($S audit --limit 50 | grep 'branch.change_decide_started' | grep "request #$RID approved" | grep -c 'self-approved: no other account manages main')|$($S request list | grep "^#$RID " | grep -c 'self-approved')" \
+  "True|1|1"
 assert_eq "…the target has the change now" \
   "$(pg pg-main "SELECT count(*) FROM information_schema.columns WHERE table_name='$PT' AND column_name='note'")" "1"
 assert_eq "…recorded in the target's Blackbox, attributed to the person who wrote it" \

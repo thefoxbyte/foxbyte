@@ -32,4 +32,14 @@ describe('Change requests page', () => {
     expect(screen.getAllByText(run)).toHaveLength(1)
     expect(screen.getByTestId('same-run-42').textContent).toBe('Made by the same run as #41, above: it runs once, there.')
   })
+
+  it('says when a request was approved by the account that asked for it (F35)', async () => {
+    const self: ChangeRequest = { ...req, id: 8, status: 'approved', applied: 2, decided_by: 'ada@example.com', self_approved: true }
+    const other: ChangeRequest = { ...req, id: 9, status: 'approved', applied: 2, decided_by: 'bo@example.com' }
+    vi.mocked(listRequests).mockResolvedValue([self, other])
+    render(<MemoryRouter><ConfirmProvider><Requests /></ConfirmProvider></MemoryRouter>)
+    const badge = await screen.findByText('self-approved')
+    expect(badge.getAttribute('title')).toBe('Nobody else managed main when it was approved')
+    expect(screen.getAllByText('self-approved')).toHaveLength(1)
+  })
 })

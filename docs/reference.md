@@ -177,6 +177,16 @@ An agent can ask (MCP `request_changes`) and cannot approve its own: approving
 needs the right to manage the target. There is a **Requests** page in the
 console.
 
+An approval is a second person's check. The account that made a request may
+not approve it while another account could: the target's owner, off main, or
+any other admin. It is refused (403), with the refusal in the security log, and
+the asker may still reject their own request. Where nobody else manages the
+target, as on an install with one admin, the asker may approve it; the request
+is then marked **self-approved** (`self_approved` in the API, in `fox request
+list` and `show`, and on the Requests page), and the decision's entry in the
+security log says so. `fox request approve` at the server is the host
+operator's own path and is not counted as an account.
+
 Beside it, a **security log** records what happens at the doors — sign-ins and
 failed ones, sign-ups, API keys made and revoked, password changes, deleted
 accounts, admin grants and every refused request — chained and anchored the
