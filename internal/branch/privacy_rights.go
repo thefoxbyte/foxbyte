@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/thefoxbyte/foxbyte/internal/auth"
+	"github.com/thefoxbyte/foxbyte/internal/brand"
 	"github.com/thefoxbyte/foxbyte/internal/edition"
 )
 
@@ -31,6 +32,11 @@ type PrivacyBranch struct {
 	Tables  []string `json:"tables"`
 	Skipped []string `json:"skipped,omitempty"` // tables whose rows cannot be named: no primary key or replica identity
 	Note    string   `json:"note,omitempty"`    // why it was not reached
+	// Keys are the rows restricted, by key: main's, which a masked branch is
+	// restricted by (F34). Held for the request's run, never stored.
+	Keys ErasureSeed `json:"-"`
+	// Masked: the branch is masked, so its rows were found by main's keys.
+	Masked bool `json:"masked,omitempty"`
 }
 
 // RectifySet is one correction: a column of the person's rows, and its value.
@@ -68,12 +74,25 @@ type PrivacyEngine struct {
 	Restricted func(branch, uid string) ([]AccessTable, error)
 	// Rectify finds the person's rows on a branch and sets the columns.
 	Rectify func(branch string, values []ErasureValue, sets []RectifySet, actor string) (PrivacyBranch, error)
+	// RestrictKeys restricts, under uid, the rows of a branch with these keys
+	// and no others: on a masked branch, the rows main's restriction took,
+	// since its values are masked and a search by them finds nothing (F34).
+	RestrictKeys func(branch, uid string, keys ErasureSeed) (PrivacyBranch, error)
 }
 
 var privacyEng *PrivacyEngine
 
 // SetPrivacyEngine installs it. Called from enterprise/dpdp's init.
 func SetPrivacyEngine(e PrivacyEngine) { privacyEng = &e }
+
+// privacyEngOrEmpty is the engine, or one with nothing in it: a consent
+// withdrawal needs only its RestrictKeys, for masked branches.
+func privacyEngOrEmpty() *PrivacyEngine {
+	if privacyEng != nil {
+		return privacyEng
+	}
+	return &PrivacyEngine{}
+}
 
 // The grounds a restriction is made on (Art. 18(1)) and a restricted row is
 // used on (Art. 18(2)).
@@ -138,27 +157,52 @@ func privacyReady(features ...edition.Feature) (*PrivacyEngine, *ErasureEngine, 
 	return privacyEng, erasure, nil
 }
 
-// everyBranch runs fn on main and then every other branch that is not an
-// agent's, started if it is not running; a branch that cannot be reached is
-// listed with why.
+// everyBranch runs fn on main and then every other branch, started if it is
+// not running; a branch that cannot be reached is listed with why.
 func everyBranch(fn func(b string) (PrivacyBranch, error)) []PrivacyBranch {
-	names := []string{"main"}
-	if infos, err := Branches(); err == nil {
-		for _, bi := range infos {
-			if bi.Name != "main" && !bi.Agent && !bi.Primary {
-				names = append(names, bi.Name)
+	return everyBranchOf(func(bi BranchInfo) (PrivacyBranch, error) { return fn(bi.Name) })
+}
+
+// privacyBranchList and privacyWake are everyBranchOf's sources, variables so
+// a test need not have a stack.
+var (
+	privacyBranchList = Branches
+	privacyWake       = func(name string) error { _, err := EnsureRunning(name); return err }
+)
+
+// everyBranchOf is everyBranch, with each branch's facts. It covers the
+// branches an erasure covers: every one, the HA standby apart (it follows main
+// by replication). Agent branches were left out until review follow-up F34,
+// though the record of processing says every branch, as an erasure does. A
+// masked branch still being made, or whose making failed, is listed as not
+// reached, as an erasure lists it.
+func everyBranchOf(fn func(bi BranchInfo) (PrivacyBranch, error)) []PrivacyBranch {
+	infos := []BranchInfo{{Name: "main", Primary: true}}
+	if all, err := privacyBranchList(); err == nil {
+		for _, bi := range all {
+			if bi.Name != "main" && bi.Name != "standby" {
+				infos = append(infos, bi)
 			}
 		}
 	}
 	var out []PrivacyBranch
-	for _, b := range names {
+	for _, bi := range infos {
+		b := bi.Name
 		if b != "main" {
-			if _, err := EnsureRunning(b); err != nil {
-				out = append(out, PrivacyBranch{Branch: b, Tables: []string{}, Note: "not reached: " + err.Error()})
+			switch bi.Masked {
+			case MaskedMaking:
+				out = append(out, PrivacyBranch{Branch: b, Tables: []string{}, Masked: true, Note: "not reached: a masked branch being made; ask again once it is open"})
+				continue
+			case MaskedFailed:
+				out = append(out, PrivacyBranch{Branch: b, Tables: []string{}, Masked: true, Note: "not reached: a masked branch whose making failed, which is never opened; delete it (" + brand.CLI + " branch delete " + b + ")"})
+				continue
+			}
+			if err := privacyWake(b); err != nil {
+				out = append(out, PrivacyBranch{Branch: b, Tables: []string{}, Masked: bi.Masked != "", Note: "not reached: " + err.Error()})
 				continue
 			}
 		}
-		pb, err := fn(b)
+		pb, err := fn(bi)
 		pb.Branch = b
 		if pb.Tables == nil {
 			pb.Tables = []string{}
@@ -169,6 +213,32 @@ func everyBranch(fn func(b string) (PrivacyBranch, error)) []PrivacyBranch {
 		out = append(out, pb)
 	}
 	return out
+}
+
+// restrictEveryBranch restricts the person on main with onMain and then on
+// every other branch: by value with onBranch, and a masked one by the keys of
+// the rows main's restriction took (F34). main's result is first.
+func restrictEveryBranch(eng *PrivacyEngine, uid string, onMain, onBranch func(b string) (PrivacyBranch, error)) []PrivacyBranch {
+	var mainKeys ErasureSeed
+	return everyBranchOf(func(bi BranchInfo) (PrivacyBranch, error) {
+		switch {
+		case bi.Name == "main":
+			pb, err := onMain(bi.Name)
+			mainKeys = pb.Keys
+			return pb, err
+		case bi.Masked != "":
+			if eng.RestrictKeys == nil {
+				return PrivacyBranch{Masked: true}, errors.New("a masked branch, whose values are masked, and this build cannot restrict one by main's keys")
+			}
+			if len(mainKeys) == 0 {
+				return PrivacyBranch{Masked: true}, nil // nothing was restricted on main
+			}
+			pb, err := eng.RestrictKeys(bi.Name, uid, mainKeys)
+			pb.Masked = true
+			return pb, err
+		}
+		return onBranch(bi.Name)
+	})
 }
 
 // NewRestriction restricts a person's rows on main and every branch (GDPR).
@@ -194,7 +264,8 @@ func NewRestriction(s *auth.Store, values []ErasureValue, ground, note, actor st
 	if err != nil {
 		return PrivacyView{}, err
 	}
-	bs := everyBranch(func(b string) (PrivacyBranch, error) { return eng.Restrict(b, uid, values, actor) })
+	byValue := func(b string) (PrivacyBranch, error) { return eng.Restrict(b, uid, values, actor) }
+	bs := restrictEveryBranch(eng, uid, byValue, byValue)
 	if bs[0].Note != "" {
 		return PrivacyView{}, errors.New("main could not be restricted: " + strings.TrimPrefix(bs[0].Note, "not reached: "))
 	}

@@ -72,6 +72,12 @@ has to answer (Art. 12(3)).
 
 Decided 1 Dec 2026: both apply on main and every branch, as an erasure does;
 branches made later carry them, and a branch that cannot be reached is listed.
+Every branch includes agents' branches (they were left out until 28 Dec 2026,
+review follow-up F34), the HA standby apart, which follows main. On a masked
+branch the person's values are masked, so a restriction there takes the rows
+restricted on main, by their keys, and no others; a table that is not there,
+or has no primary key there, is listed as not done. A consent withdrawal's
+restriction (A3) reaches the same branches the same way.
 
 **Restriction (Art. 18).** `fox privacy restrict --value … --ground 18a|18b|18c|18d`
 (Art. 18(1)(a)–(d)): the person's rows, found as an erasure finds them, are kept
