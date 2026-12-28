@@ -98,19 +98,32 @@ jobs:
           [ "$conclusion" = "success" ] || { echo "::error::the newest nightly concluded '$conclusion'. Fix it, or re-run it, before tagging a release."; fail=1; }
           [ "$age_hours" -le "$MAX_AGE_HOURS" ] || { echo "::error::the newest nightly is ${age_hours}h old (limit ${MAX_AGE_HOURS}h), so it says little about this tag. Re-run it."; fail=1; }
           # Green is not enough: the nightly takes a `suite` input, and a run of one
-          # suite skips the other five and still concludes 'success'. Such a run
-          # would satisfy every check above while having tested almost nothing,
-          # which is worse than a red gate because it looks like evidence. A full
-          # nightly skips no job, so any skipped job means this run cannot speak for
-          # the release.
+          # suite still concludes 'success'. Such a run would satisfy every check
+          # above while having tested almost nothing, which is worse than a red gate
+          # because it looks like evidence. The input skips *steps*, not jobs: every
+          # job of a one-suite run reports success, and only its "Run the <suite>
+          # suite" step says skipped (seen 25 Dec 2026, run 51827737165, review F36;
+          # this check used to look for skipped jobs, and found none). So each suite
+          # in nightly.yml's matrix, as of this tag, must have a job here whose run
+          # step succeeded; a jobs list that cannot be read counts as nothing run.
           if [ -n "$run_id" ]; then
-            skipped="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs?per_page=100" \
-              --jq '[.jobs[] | select(.conclusion == "skipped") | .name] | join(", ")' 2>/dev/null || echo "")"
-            if [ -n "$skipped" ]; then
-              echo "::error::that nightly ran only part of the matrix (skipped: $skipped). Run the whole nightly — no 'suite' input — before tagging."
+            expected="$(sed -n 's/^ *suite: \[\(.*\)\]$/\1/p' .github/workflows/nightly.yml | head -1 | tr -d ' ' | tr ',' ' ')"
+            [ -n "$expected" ] || { echo "::error::could not read the suite list from .github/workflows/nightly.yml"; fail=1; }
+            if ! ran="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs?per_page=100" \
+              --jq '[.jobs[] | select(.conclusion == "success" and ([.steps[]? | select(.name | startswith("Run the ")) | .conclusion] | index("success") != null)) | .name] | join("\n")')"; then
+              echo "::error::could not read that nightly's jobs, so nothing shows which suites it ran. Re-run the release once the API answers."
               fail=1
             else
-              echo "  every suite in that run reported."
+              skipped=""
+              for s in $expected; do
+                grep -qxF "suite ($s)" <<<"$ran" || skipped="${skipped:+$skipped, }$s"
+              done
+              if [ -n "$skipped" ]; then
+                echo "::error::that nightly ran only part of the matrix (skipped: $skipped). Run the whole nightly — no 'suite' input — before tagging."
+                fail=1
+              elif [ -n "$expected" ]; then
+                echo "  every suite in that run reported."
+              fi
             fi
           fi
           # Whether the code being released is actually what the nightly ran. Not a
