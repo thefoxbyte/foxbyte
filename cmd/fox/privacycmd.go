@@ -240,6 +240,8 @@ func privacyRightsCmd(sub string, ps, args []string, audit func(kind, subject, d
 			}
 			if b.Note != "" {
 				line += "; " + b.Note
+			} else if b.Masked {
+				line += "; masked, so found by main's keys"
 			}
 			fmt.Println(line)
 		}

@@ -403,7 +403,8 @@ func ActOnWithdrawal(s *auth.Store, id int64, values []ErasureValue, consentIDs 
 	if err != nil {
 		return out, err
 	}
-	bs := everyBranch(func(b string) (PrivacyBranch, error) { return eng.RestrictIn(b, uid, values, plan.Tables, by) })
+	byValue := func(b string) (PrivacyBranch, error) { return eng.RestrictIn(b, uid, values, plan.Tables, by) }
+	bs := restrictEveryBranch(privacyEngOrEmpty(), uid, byValue, byValue)
 	if bs[0].Note != "" {
 		return out, errors.New("main could not be restricted: " + strings.TrimPrefix(bs[0].Note, "not reached: "))
 	}

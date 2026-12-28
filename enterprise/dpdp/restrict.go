@@ -30,7 +30,8 @@ import (
 // was. All of it lives in the branch, so a branch made later carries it.
 
 func init() {
-	branch.SetPrivacyEngine(branch.PrivacyEngine{Restrict: restrictOn, Lift: liftOn, Restricted: restrictedOn, Rectify: rectifyOn})
+	branch.SetPrivacyEngine(branch.PrivacyEngine{Restrict: restrictOn, Lift: liftOn, Restricted: restrictedOn, Rectify: rectifyOn,
+		RestrictKeys: restrictKeysOn})
 }
 
 const privacySQL = `
@@ -133,6 +134,68 @@ func restrictOn(name, uid string, values []branch.ErasureValue, actor string) (b
 			pb.Skipped = append(pb.Skipped, k.String())
 			continue
 		}
+		var keys []string
+		for _, id := range t.order {
+			if r := t.rows[id]; r.key != "" {
+				keys = append(keys, r.key)
+			}
+		}
+		if len(keys) == 0 {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO bb.restricted_rows (uid, rel, key) SELECT $1, $2, unnest($3::text[]) ON CONFLICT DO NOTHING`,
+			uid, k.String(), keys); err != nil {
+			return pb, err
+		}
+		if err := guard(ctx, tx, t.rel); err != nil {
+			return pb, fmt.Errorf("%s: %w", k, err)
+		}
+		pb.Rows += len(keys)
+		pb.Tables = append(pb.Tables, k.String())
+		if pb.Keys == nil {
+			pb.Keys = branch.ErasureSeed{}
+		}
+		pb.Keys[k.String()] = keys
+	}
+	sort.Strings(pb.Tables)
+	return pb, tx.Commit(ctx)
+}
+
+// restrictKeysOn restricts, under uid, a branch's rows with the keys given and
+// no others: on a masked branch, the rows main's restriction took (F34). Its
+// values are masked, so a search by them finds nothing; its keys are main's,
+// as an erasure finds them (matchKeys). No foreign key is followed, so it
+// takes exactly what main took and never more (a consent withdrawal restricts
+// only the tables resting on consent). A table that is not there, or has no
+// primary key there, is listed as skipped.
+func restrictKeysOn(name, uid string, seed branch.ErasureSeed) (branch.PrivacyBranch, error) {
+	pb := branch.PrivacyBranch{Branch: name, Tables: []string{}, Masked: true}
+	ctx, cancel, conn, err := openPrivacy(name)
+	if err != nil {
+		return pb, err
+	}
+	defer cancel()
+	defer conn.Close(context.Background())
+	tx, err := conn.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
+	if err != nil {
+		return pb, err
+	}
+	defer tx.Rollback(context.Background())
+	st := &state{cat: &catalog{ctx: ctx, tx: tx, rels: map[tkey]*relInfo{}}, tables: map[tkey]*tableRows{}}
+	if err := st.matchKeys(seed); err != nil {
+		return pb, err
+	}
+	// Skipped names tables, as it does by value: here, one of main's that is
+	// not a table on this branch, or has no primary key to find its rows by.
+	for n := range seed {
+		sc, tb, _ := strings.Cut(n, ".")
+		if t, ok := st.tables[tkey{sc, tb}]; !ok || len(t.rel.keyCols) == 0 {
+			pb.Skipped = append(pb.Skipped, n)
+		}
+	}
+	sort.Strings(pb.Skipped)
+	for _, k := range st.order {
+		t := st.tables[k]
 		var keys []string
 		for _, id := range t.order {
 			if r := t.rows[id]; r.key != "" {

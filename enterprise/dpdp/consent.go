@@ -115,6 +115,10 @@ func restrictInOn(name, uid string, values []branch.ErasureValue, tables []branc
 		}
 		pb.Rows += len(ks)
 		pb.Tables = append(pb.Tables, rel)
+		if pb.Keys == nil {
+			pb.Keys = branch.ErasureSeed{}
+		}
+		pb.Keys[rel] = ks
 	}
 	sort.Strings(pb.Tables)
 	return pb, tx.Commit(ctx)

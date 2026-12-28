@@ -6306,6 +6306,50 @@ assert_eq "the security log has the restriction, its use, the correction and the
   "$($S audit --limit 60 2>/dev/null | grep -cE 'privacy\.(restrict|restricted_read|rectify|lift)' | awk '{print ($1 >= 5)}')|$($S audit --limit 60 2>/dev/null | grep 'privacy\.' | grep -c 'ana.rs@\|ben.rs@\|99999999')" "1|0"
 RSOFF
 
+echo "### 11bk2. a restriction reaches agent branches, and a masked branch by main's keys (F34)"
+# Restriction used to skip agent branches, though the record of processing says
+# every branch, as an erasure does; and on a masked branch it searched by the
+# person's values, which are masked there, so it restricted nothing. Masking
+# on main is set up by §11ai.
+RTOFF() {
+  for id in $($S privacy restriction list --json 2>/dev/null | hjson "print(' '.join(str(r['id']) for r in d if r['kind']=='restrict' and r['state']=='active'))" 2>/dev/null); do
+    $S privacy restriction lift "$id" --reason "§11bk2 cleanup" >/dev/null 2>&1
+  done
+  curl -sk -o /dev/null -H "$AUTH" -X DELETE https://localhost:8088/agents/rtag/branch
+  for b in rtmask agent-rtag; do $S branch delete "$b" >/dev/null 2>&1; done
+  for c in rt_people.email rt_people.phone rt_orders.email; do $S mask rule "$c" --off >/dev/null 2>&1; done
+  pg pg-main "SET bb.allow_destructive=on; DROP TABLE IF EXISTS rt_orders; DROP TABLE IF EXISTS rt_people" >/dev/null
+  $S privacy laws dpdp --reason "§11bk2 cleanup" >/dev/null 2>&1
+}
+RTOFF
+pg pg-main "CREATE TABLE rt_people (id int PRIMARY KEY, email text, phone text);
+  INSERT INTO rt_people VALUES (1, 'ana.rt@example.eu', '+49 151 33333333'), (2, 'ben.rt@example.eu', '+49 151 44444444');
+  CREATE TABLE rt_orders (id int PRIMARY KEY, person int REFERENCES rt_people(id), email text);
+  INSERT INTO rt_orders VALUES (10, 1, 'ana.rt@example.eu'), (11, 2, 'ben.rt@example.eu');
+  GRANT SELECT ON rt_people, rt_orders TO db_client" >/dev/null
+$S pii scan --branch main >/dev/null 2>&1
+for id in $($S pii --branch main --json | hjson "print(' '.join(str(f['id']) for f in d['findings'] if f['table'] in ('rt_people', 'rt_orders') and f['state']=='suggested'))"); do
+  $S pii mark "$id" confirm --branch main >/dev/null 2>&1
+done
+for c in rt_people.email rt_people.phone rt_orders.email; do $S mask rule "$c" --yes >/dev/null 2>&1 || bad "masking $c"; done
+$S branch create rtmask --masked >/tmp/rtmask.log 2>&1
+RTAG="$(code "$KEY" -X POST https://localhost:8088/agents/rtag/branch)"
+assert_eq "(setup) a masked branch, open, holding masks; an agent's branch" \
+  "$($S mask branches --json | hjson "print([b['state'] for b in d if b['name']=='rtmask'])")|$(pg pg-rtmask "SELECT count(*) FROM rt_people WHERE email LIKE '%.rt@example.eu'")|$RTAG" "['open']|0|201"
+$S privacy laws gdpr --reason "§11bk2" >/dev/null 2>&1
+OUT="$($S privacy restrict --value email:ana.rt@example.eu --ground 18a --note "§11bk2" 2>&1)"
+RTID="$(grep -o '^#[0-9]*' <<<"$OUT" | head -1 | tr -d '#')"
+assert_eq "restricted on main, on the agent's branch, and on the masked branch by main's keys: her row and her order each" \
+  "$(grep -cE '^  main: 2 row\(s\) in public.rt_orders, public.rt_people' <<<"$OUT")|$(grep -cE '^  agent-rtag: 2 row\(s\) in public.rt_orders, public.rt_people' <<<"$OUT")|$(grep -cE "^  rtmask: 2 row\(s\) in public.rt_orders, public.rt_people; masked, so found by main's keys" <<<"$OUT")" \
+  "1|1|1"
+rt_client() { sudo docker exec -e PGPASSWORD=foxbyte "$1" psql -q -U dbadmin -d appdb -tAc "SET ROLE db_client; $2" 2>/dev/null; }
+assert_eq "…and no client sees her rows there: ben's only, on the agent's branch and the masked one" \
+  "$(rt_client pg-agent-rtag "SELECT string_agg(id::text, ',' ORDER BY id) FROM rt_people")|$(rt_client pg-agent-rtag "SELECT string_agg(id::text, ',' ORDER BY id) FROM rt_orders")|$(rt_client pg-rtmask "SELECT string_agg(id::text, ',' ORDER BY id) FROM rt_people")|$(rt_client pg-rtmask "SELECT string_agg(id::text, ',' ORDER BY id) FROM rt_orders")" \
+  "2|11|2|11"
+assert_eq "lifted, she is seen again on both" \
+  "$($S privacy restriction lift "$RTID" --reason "§11bk2 done" 2>&1 | grep -c 'restriction, lifted')|$(rt_client pg-agent-rtag "SELECT count(*) FROM rt_people")|$(rt_client pg-rtmask "SELECT count(*) FROM rt_people")" "1|2|2"
+RTOFF; rm -f /tmp/rtmask.log
+
 echo "### 11bl. the GDPR's erasure, retention and breaches: Article 17's ground, the year of Rule 8(3), the breach register and its warnings, Article 32 (points 16.4, 16.5)"
 # Synthetic people only. bl_people holds them; a webhook on this machine
 # receives the breach warnings, which the control plane's sweep sends
@@ -7162,6 +7206,8 @@ assert_eq "an unverified withdrawal is filed in the register and waits; nothing 
 assert_eq "acting on it before the verification is refused" \
   "$($S privacy consent withdraw --request "$CW" --value email:asha.cs@example.in --consent c-1 2>&1 | grep -c "request #$CW is not verified")|$(cs_client "SELECT count(*) FROM cs_news")" "1|4"
 $S privacy request verify "$CW" --method code --by 'support desk' >/dev/null 2>&1
+# An agent's branch, which a withdrawal used to skip (F34).
+CSAG="$(code "$KEY" -X POST https://localhost:8088/agents/csag/branch)"
 OUT="$($S privacy consent withdraw --request "$CW" --value email:asha.cs@example.in --consent c-1 2>&1)"
 CE="$(csid 'erasure' "$OUT")"
 assert_eq "verified, it plans: cs_news by consent ID, cs_profile by her values; the s.7(a) table and the one a law keeps are left, with why" \
@@ -7170,6 +7216,10 @@ assert_eq "verified, it plans: cs_news by consent ID, cs_profile by her values; 
 assert_eq "…restricts at once: her c-1 row and her profile; her c-2 row, ravi's and meera's rows, and the tables left are seen as before" \
   "$(grep -cE '^  main: 2 row\(s\) in public.cs_news, public.cs_profile' <<<"$OUT")|$(cs_client "SELECT string_agg(id::text, ',' ORDER BY id) FROM cs_news")|$(cs_client "SELECT string_agg(id::text, ',' ORDER BY id) FROM cs_profile")|$(cs_client "SELECT count(*) FROM cs_people")|$(cs_client "SELECT count(*) FROM cs_kyc")" \
   "1|2,3,4|2|2|1"
+assert_eq "…on an agent's branch too: the same two rows restricted, the same rows seen (F34)" \
+  "$CSAG|$(grep -cE '^  agent-csag: 2 row\(s\) in public.cs_news, public.cs_profile' <<<"$OUT")|$(sudo docker exec -e PGPASSWORD=foxbyte pg-agent-csag psql -q -U dbadmin -d appdb -tAc "SET ROLE db_client; SELECT string_agg(id::text, ',' ORDER BY id) FROM cs_news" 2>/dev/null)" \
+  "201|1|2,3,4"
+curl -sk -o /dev/null -H "$AUTH" -X DELETE https://localhost:8088/agents/csag/branch; $S branch delete agent-csag >/dev/null 2>&1
 assert_eq "…the restriction's ground is the withdrawal; the request links it and the erasure" \
   "$($S privacy restriction list | grep -c "ground: consent withdrawn (rights request #$CW)")|$($S privacy request show "$CW" | grep -cE ' (restrict|erasure) by ')" "1|2"
 assert_eq "a consent ID never widens: another person's ID with her values restricts none of his rows" \
