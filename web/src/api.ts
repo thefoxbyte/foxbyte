@@ -1019,6 +1019,9 @@ export type ChangeRequest = {
   status: 'open' | 'approved' | 'rejected' | 'failed'
   fork_after_id: number; decided_by?: string; decided?: string; note?: string
   applied: number; entries: RequestEntry[]
+  // self_approved: approved by the account that asked, which the server allows
+  // only where nobody else manages the target (F35).
+  self_approved?: boolean
 }
 export const listRequests = (status = '') =>
   req('GET', `${API}/api/requests${status ? '?status=' + status : ''}`) as Promise<ChangeRequest[]>

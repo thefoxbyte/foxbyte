@@ -4091,6 +4091,41 @@ $S mask rule b_people.prefs --path '$.contact.mobile' --off >/dev/null 2>&1
 pg pg-main "SET bb.allow_destructive = on; DROP TABLE IF EXISTS b_people, b_orders, b_logins, b_feature CASCADE" >/dev/null
 $S user delete mb-analyst@foxbyte.dev >/dev/null 2>&1
 
+echo "### 11am2. one's own change request needs another approver (F35)"
+# Approving is a second person's check: while another account manages the
+# target, the one who asked may not approve, and may still reject.
+printf 'password123\n' | $S user create f35rev@foxbyte.dev >/dev/null 2>&1 || true
+KR="$($S apikey create f35rev@foxbyte.dev it 2>/dev/null | grep -o 'key_[A-Za-z0-9_-]*')"
+$S admin grant f35rev@foxbyte.dev >/dev/null 2>&1; sleep 2
+$S branch create f35b >/dev/null 2>&1
+gwm "$KEY" f35b "CREATE TABLE f35_t (id int PRIMARY KEY)" >/dev/null
+RQ35="$(as "$KEY" -X POST -H 'Content-Type: application/json' -d '{"target":"main"}' https://localhost:8080/api/branches/f35b/request)"
+# hjson reads a request's entries; these checks read the request itself.
+rqj() { python3 -c 'import sys,json; d=json.load(sys.stdin); '"$1"; }
+R35="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])' <<<"$RQ35" 2>/dev/null)"
+OWN35="$(curl -sk -w '\n%{http_code}' -X POST -H "$AUTH" -H 'content-type: application/json' -d '{}' "https://localhost:8080/api/requests/$R35/approve")"
+assert_eq "the admin who asked may not approve it while another admin could (403), and main is untouched" \
+  "$(tail -1 <<<"$OWN35")|$(grep -c 'another account that manages' <<<"$OWN35")|$(pg pg-main "SELECT to_regclass('public.f35_t') IS NULL")" "403|1|t"
+assert_eq "…the refusal is in the security log, and the request is still open" \
+  "$($S audit --limit 50 | grep 'access.denied' | grep "request #$R35 on main" | grep -c "one's own change request")|$(as "$KEY" "https://localhost:8080/api/requests/$R35" | rqj "print(d['status'])")" "1|open"
+APR35=""
+for _ in $(seq 10); do
+  APR35="$(as "$KR" -X POST -H 'content-type: application/json' -d '{}' "https://localhost:8080/api/requests/$R35/approve")"
+  grep -q '"status":"approved"' <<<"$APR35" && break
+  sleep 3
+done
+assert_eq "another admin approves it: applied, not marked self-approved" \
+  "$(rqj "print(d['status'], d['decided_by'], d.get('self_approved', False))" <<<"$APR35")|$(pg pg-main "SELECT to_regclass('public.f35_t') IS NOT NULL")" \
+  "approved f35rev@foxbyte.dev False|t"
+gwm "$KEY" f35b "CREATE TABLE f35_u (id int PRIMARY KEY)" >/dev/null
+RQ35B="$(as "$KEY" -X POST -H 'Content-Type: application/json' -d '{"target":"main"}' https://localhost:8080/api/branches/f35b/request)"
+R35B="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])' <<<"$RQ35B" 2>/dev/null)"
+assert_eq "…and the one who asked may still reject their own request" \
+  "$(as "$KEY" -X POST -H 'content-type: application/json' -d '{}' "https://localhost:8080/api/requests/$R35B/reject" | rqj "print(d['status'])")|$(pg pg-main "SELECT to_regclass('public.f35_u') IS NULL")" "rejected|t"
+pg pg-main "SET bb.allow_destructive=on; DROP TABLE IF EXISTS f35_t" >/dev/null
+$S branch delete f35b >/dev/null 2>&1
+$S admin revoke f35rev@foxbyte.dev >/dev/null 2>&1; $S user delete f35rev@foxbyte.dev >/dev/null 2>&1; sleep 2
+
 echo "### 11an. sessions and upkeep (point 12.5)"
 # Who is connected to a branch and what each runs; a query cancelled, a
 # session ended; a table vacuumed and analysed. The branch's owner and an

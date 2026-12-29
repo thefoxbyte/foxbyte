@@ -222,6 +222,9 @@ func FormatRequest(c auth.ChangeRequest, entries []RequestEntry) string {
 	fmt.Fprintf(&b, "  asked by %s at %s (%s)\n", c.CreatedBy, c.Created, c.Status)
 	if c.DecidedBy != "" {
 		fmt.Fprintf(&b, "  decided by %s at %s\n", c.DecidedBy, c.Decided)
+		if c.SelfApproved() {
+			fmt.Fprintf(&b, "  self-approved: nobody else managed %s then\n", c.Target)
+		}
 	}
 	if c.Note != "" {
 		fmt.Fprintf(&b, "  note: %s\n", c.Note)
@@ -313,8 +316,12 @@ func RequestSummary(c auth.ChangeRequest) string {
 	case c.OmittedCount > 0:
 		data = fmt.Sprintf(", %d data change(s) left out", c.OmittedCount)
 	}
-	return fmt.Sprintf("#%-4d %-9s %s → %s  %d statement(s)%s%s%s  asked by %s",
-		c.ID, c.Status, c.Source, c.Target, len(entries), risky, data, applied, c.CreatedBy)
+	self := ""
+	if c.SelfApproved() {
+		self = ", self-approved"
+	}
+	return fmt.Sprintf("#%-4d %-9s %s → %s  %d statement(s)%s%s%s%s  asked by %s",
+		c.ID, c.Status, c.Source, c.Target, len(entries), risky, data, applied, self, c.CreatedBy)
 }
 
 // RequestHistory is this source's requests to this target that were, or may

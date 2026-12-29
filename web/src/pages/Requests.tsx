@@ -147,6 +147,7 @@ export default function Requests() {
               <span className="muted">
                 · {c.entries.length} statement(s) · asked by {c.created_by}
                 {c.decided_by && <> · decided by {c.decided_by}</>}
+                {c.self_approved && <> · <span title={`Nobody else managed ${c.target} when it was approved`}>self-approved</span></>}
                 {c.status === 'approved' && c.applied > 0 && <> · {c.applied} applied</>}
               </span>
             </div>

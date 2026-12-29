@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, request, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 
@@ -13,6 +13,11 @@ const table = process.env.FOX_E2E_TABLE ?? 'e2e_notes'
 // interaction being measured — and a container starting changes the host's
 // network interfaces, so Chromium aborts whatever is in flight.
 const targetBranch = process.env.FOX_E2E_TARGET_BRANCH ?? 'e2eui3'
+// F35: a second admin, made by the harness, who asks for the change the
+// promotion test applies: an account may not approve its own request while
+// another could.
+const approver = 'e2e-approver@foxbyte.dev'
+const baseURL = process.env.FOX_E2E_URL ?? 'https://localhost:8080'
 
 // Each test signs in and works on its own: the branch the console and Blackbox
 // tests use is made by scripts/integration_ui.sh, so no test depends on
@@ -382,8 +387,41 @@ test('a branch\'s changes can be reviewed and applied to another branch', async 
 
   expect(await has(table, target)).toBe('0')
 
-  // Approving applies it, through the confirmation that says what will happen.
-  await page.getByRole('button', { name: new RegExp(`apply to ${target}`, 'i') }).first().click()
+  // F35: an approval is a second person's check. This account asked, and
+  // another admin exists (integration_ui.sh makes e2e-approver), so applying its
+  // own request is refused, with why, and the target is untouched. It may still
+  // reject it.
+  const them = await request.newContext({ baseURL, ignoreHTTPSErrors: true })
+  try {
+    expect((await them.post('/auth/login', { data: { email: approver, password } })).ok()).toBeTruthy()
+    const openFor = async () => {
+      const r = await them.get('/api/requests?status=open')
+      const list = (await r.json()) as { id: number; source: string; target: string; created_by: string; entries: { object: string }[] }[]
+      return list.filter(c => c.source === branch && c.target === target && c.entries.some(e => e.object === `public.${table}`))
+    }
+    const mine = (await openFor()).find(c => c.created_by === email)
+    expect(mine).toBeTruthy()
+    const minePanel = page.locator('.panel').filter({ has: page.locator('b', { hasText: new RegExp(`^#${mine!.id}$`) }) })
+    await minePanel.getByRole('button', { name: new RegExp(`apply to ${target}`, 'i') }).click()
+    await page.getByRole('dialog').getByRole('button', { name: /^apply$/i }).click()
+    await expect(page.locator('.err')).toContainText(/is yours, so another account that manages/i, { timeout: 30_000 })
+    expect(await has(table, target)).toBe('0')
+    await minePanel.getByRole('button', { name: /^reject$/i }).click()
+    await page.getByRole('dialog').getByRole('button', { name: /^reject$/i }).click()
+    await expect(page.locator('.okmsg')).toContainText(new RegExp(`Request #${mine!.id} rejected`, 'i'), { timeout: 30_000 })
+
+    // The other admin asks for the same change, and this account applies it.
+    expect((await them.post(`/api/branches/${branch}/request`, { data: { target } })).ok()).toBeTruthy()
+    const theirs = (await openFor()).find(c => c.created_by === approver)
+    expect(theirs).toBeTruthy()
+    await page.getByRole('button', { name: 'Refresh' }).click()
+    const theirPanel = page.locator('.panel').filter({ has: page.locator('b', { hasText: new RegExp(`^#${theirs!.id}$`) }) })
+    await expect(theirPanel).toContainText(`asked by ${approver}`)
+    // Approving applies it, through the confirmation that says what will happen.
+    await theirPanel.getByRole('button', { name: new RegExp(`apply to ${target}`, 'i') }).click()
+  } finally {
+    await them.dispose()
+  }
   await expect(page.getByRole('dialog')).toContainText(/no data is moved/i)
   await page.getByRole('dialog').getByRole('button', { name: /^apply$/i }).click()
   // However many statements the source has accumulated from the tests before this
